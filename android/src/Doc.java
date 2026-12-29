@@ -1,0 +1,121 @@
+package dev.bloodnative.tour;
+
+import android.graphics.*;
+import android.os.Build;
+import java.util.*;
+import org.json.*;
+
+/** One page as the canvas sees it. Blood owns the document; this is the read-only copy that gets drawn. */
+final class Doc {
+    static final class Layer {
+        final JSONObject json;
+        final long id, group;
+        final String kind, src, mask, shape, text, font, align, effect, blend, filter, path, pen, list;
+        float x, y, w, h, rot, cropX, cropY, cropW, cropH;
+        final float opacity, radius, angle, strokeW, dash, spacing, leading, amount, curve;
+        final float shadowDist, shadowAngle, shadowBlur, shadowAlpha, outlineW, filterAmount, boxW, boxH;
+        float size;
+        final boolean flipX, flipY, locked, hidden, bold, italic, underline, upper, shadow;
+        final int fill, fill2, stroke, effectColor, shadowColor, outlineColor, duoA, duoB;
+        final float[] fx;
+        final String look;
+        Painter.Words words;
+        Object node;
+        String nodeKey = "";
+
+        Layer(JSONObject o) {
+            json = o;
+            id = o.optLong("id"); group = o.optLong("group");
+            kind = o.optString("kind"); src = o.optString("src"); mask = o.optString("mask"); shape = o.optString("shape");
+            text = o.optString("text"); font = o.optString("font", "inter"); align = o.optString("align", "center"); effect = o.optString("effect");
+            blend = o.optString("blend"); filter = o.optString("filter"); path = o.optString("path"); pen = o.optString("pen"); list = o.optString("list");
+            x = f(o, "x", 0); y = f(o, "y", 0); w = f(o, "w", 100); h = f(o, "h", 100); rot = f(o, "rot", 0); size = f(o, "size", 48);
+            opacity = f(o, "opacity", 1);
+            JSONObject crop = o.optJSONObject("crop");
+            cropX = f(crop, "x", 0); cropY = f(crop, "y", 0); cropW = f(crop, "w", 1); cropH = f(crop, "h", 1);
+            radius = f(o, "radius", 0); angle = f(o, "angle", 0); strokeW = f(o, "stroke_w", 0); dash = f(o, "dash", 0);
+            spacing = f(o, "spacing", 0); leading = f(o, "leading", 1.2f); amount = f(o, "amount", .5f); curve = f(o, "curve", 0);
+            shadowDist = f(o, "shadow_dist", .3f); shadowAngle = f(o, "shadow_angle", 45); shadowBlur = f(o, "shadow_blur", .4f); shadowAlpha = f(o, "shadow_alpha", .4f);
+            outlineW = f(o, "outline_w", 0); filterAmount = f(o, "filter_amount", 1); boxW = f(o, "box_w", 100); boxH = f(o, "box_h", 100);
+            flipX = o.optBoolean("flip_x"); flipY = o.optBoolean("flip_y"); locked = o.optBoolean("locked"); hidden = o.optBoolean("hidden");
+            bold = o.optBoolean("bold"); italic = o.optBoolean("italic"); underline = o.optBoolean("underline"); upper = o.optBoolean("upper"); shadow = o.optBoolean("shadow");
+            fill = color(o, "fill", 0xff14263a); fill2 = color(o, "fill2", 0); stroke = color(o, "stroke", 0xff14263a);
+            effectColor = color(o, "effect_color", 0xffff6a4d); shadowColor = color(o, "shadow_color", 0xff000000); outlineColor = color(o, "outline_color", 0xffffffff);
+            duoA = color(o, "duo_a", 0); duoB = color(o, "duo_b", 0);
+            fx = Fx.read(o.optJSONObject("fx"));
+            look = kind.equals("image") ? src + "|" + mask + "|" + Arrays.hashCode(fx) + "|" + filter + filterAmount + "|" + duoA + "," + duoB : "";
+        }
+
+        boolean image() { return kind.equals("image"); }
+        boolean words() { return kind.equals("text"); }
+
+        /** The same layer with one value changed, for showing a slider while it moves. */
+        Layer with(String key, Object value) {
+            try {
+                JSONObject o = new JSONObject(json.toString());
+                o.put("x", x).put("y", y).put("w", w).put("h", h).put("rot", rot).put("size", size);
+                int dot = key.indexOf('.');
+                if (dot < 0) o.put(key, value);
+                else {
+                    JSONObject in = o.optJSONObject(key.substring(0, dot));
+                    if (in == null) o.put(key.substring(0, dot), in = new JSONObject());
+                    in.put(key.substring(dot + 1), value);
+                }
+                return new Layer(o);
+            } catch (JSONException e) { return this; }
+        }
+    }
+
+    static float f(JSONObject o, String k, float d) { return o == null ? d : (float) o.optDouble(k, d); }
+    static int color(JSONObject o, String k, int d) { return o.has(k) ? (int) o.optLong(k, d) : d; }
+
+    final float width, height;
+    int color, color2;
+    float angle;
+    final Layer photo;
+    final List<Layer> layers = new ArrayList<>();
+
+    /** Keeps the old Layer objects, and what was recorded for them, wherever nothing changed. */
+    Doc(JSONObject o, float width, float height, Doc old) {
+        this.width = width; this.height = height;
+        color = color(o, "color", 0xffffffff); color2 = color(o, "color2", 0); angle = f(o, "angle", 0);
+        String src = o.optString("photo");
+        Layer back = null;
+        if (!src.isEmpty()) {
+            back = reuse(cover(src, f(o, "photo_w", 1), f(o, "photo_h", 1), width, height, f(o, "photo_dim", 0)), old == null ? null : old.photo);
+        }
+        photo = back;
+        Map<Long, Layer> before = new HashMap<>();
+        if (old != null) for (Layer l : old.layers) before.put(l.id, l);
+        JSONArray list = o.optJSONArray("layers");
+        for (int i = 0; list != null && i < list.length(); i++) {
+            JSONObject item = list.optJSONObject(i);
+            if (item != null) layers.add(reuse(item, before.get(item.optLong("id"))));
+        }
+    }
+
+    private static Layer reuse(JSONObject o, Layer old) {
+        if (old != null && old.json.length() == o.length() && old.json.toString().equals(o.toString())) {
+            JSONObject crop = o.optJSONObject("crop");
+            old.cropX = f(crop, "x", 0); old.cropY = f(crop, "y", 0); old.cropW = f(crop, "w", 1); old.cropH = f(crop, "h", 1);
+            old.x = f(o, "x", 0); old.y = f(o, "y", 0); old.w = f(o, "w", 100); old.h = f(o, "h", 100); old.rot = f(o, "rot", 0); old.size = f(o, "size", 48);
+            old.node = null;
+            return old;
+        }
+        return new Layer(o);
+    }
+
+    static JSONObject cover(String src, float pw, float ph, float w, float h, float dim) {
+        float cw = 1, ch = 1, a = w / h, p = pw / ph;
+        if (p > a) cw = a / p; else ch = p / a;
+        try {
+            return new JSONObject().put("id", -1).put("kind", "image").put("src", src).put("x", w / 2).put("y", h / 2).put("w", w).put("h", h).put("fx", new JSONObject().put("brightness", -dim))
+                .put("crop", new JSONObject().put("x", (1 - cw) / 2).put("y", (1 - ch) / 2).put("w", cw).put("h", ch));
+        } catch (JSONException e) { throw new IllegalStateException(e); }
+    }
+
+    Layer find(long id) {
+        for (Layer l : layers) if (l.id == id) return l;
+        return null;
+    }
+}

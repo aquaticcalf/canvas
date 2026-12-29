@@ -1,0 +1,280 @@
+namespace app
+
+/// What a design is made of. The same words are used in design.json, so the files can be read by anyone.
+@derive(Eq, std.Json)
+pub struct Crop { x: f64 = 0.0, y: f64 = 0.0, w: f64 = 1.0, h: f64 = 1.0 }
+
+@derive(Eq, std.Json)
+pub struct Fx {
+    brightness: f64 = 0.0
+    contrast: f64 = 0.0
+    saturation: f64 = 0.0
+    warmth: f64 = 0.0
+    tint: f64 = 0.0
+    highlights: f64 = 0.0
+    shadows: f64 = 0.0
+    fade: f64 = 0.0
+    vignette: f64 = 0.0
+    blur: f64 = 0.0
+    sharpen: f64 = 0.0
+    hue: f64 = 0.0
+    grain: f64 = 0.0
+}
+
+/// x and y are the middle of the layer. Colors are 0xAARRGGBB.
+@derive(Eq, std.Json)
+pub struct Layer {
+    id: i64 = 0
+    kind: str = ""
+    @std.Json(omit_empty) name: str = ""
+    x: f64 = 0.0
+    y: f64 = 0.0
+    w: f64 = 100.0
+    h: f64 = 100.0
+    rot: f64 = 0.0
+    opacity: f64 = 1.0
+    flip_x: bool = false
+    flip_y: bool = false
+    locked: bool = false
+    hidden: bool = false
+    group: i64 = 0
+    @std.Json(omit_empty) blend: str = ""
+    @std.Json(omit_empty) src: str = ""
+    @std.Json(omit_empty) mask: str = ""
+    crop: Crop = Crop {}
+    fx: Fx = Fx {}
+    @std.Json(omit_empty) filter: str = ""
+    filter_amount: f64 = 1.0
+    duo_a: i64 = 0
+    duo_b: i64 = 0
+    outline_w: f64 = 0.0
+    outline_color: i64 = 0xFFFFFFFF
+    @std.Json(omit_empty) shape: str = ""
+    radius: f64 = 0.0
+    fill: i64 = 0xFF14263A
+    fill2: i64 = 0
+    angle: f64 = 180.0
+    stroke: i64 = 0xFF14263A
+    stroke_w: f64 = 0.0
+    dash: f64 = 0.0
+    @std.Json(omit_empty) text: str = ""
+    font: str = "inter"
+    size: f64 = 48.0
+    align: str = "center"
+    bold: bool = false
+    italic: bool = false
+    underline: bool = false
+    upper: bool = false
+    @std.Json(omit_empty) list: str = ""
+    spacing: f64 = 0.0
+    leading: f64 = 1.2
+    @std.Json(omit_empty) effect: str = ""
+    effect_color: i64 = 0xFFFF6A4D
+    amount: f64 = 0.5
+    curve: f64 = 0.0
+    shadow: bool = false
+    shadow_dist: f64 = 0.3
+    shadow_angle: f64 = 45.0
+    shadow_blur: f64 = 0.4
+    shadow_alpha: f64 = 0.4
+    shadow_color: i64 = 0xFF000000
+    @std.Json(omit_empty) path: str = ""
+    @std.Json(omit_empty) pen: str = ""
+    box_w: f64 = 100.0
+    box_h: f64 = 100.0
+}
+
+@derive(Eq, std.Json)
+pub struct Page {
+    id: i64 = 1
+    color: i64 = 0xFFFFFFFF
+    color2: i64 = 0
+    angle: f64 = 180.0
+    @std.Json(omit_empty) photo: str = ""
+    photo_w: f64 = 1.0
+    photo_h: f64 = 1.0
+    photo_dim: f64 = 0.0
+    layers: Vec<Layer> = []
+}
+
+@derive(Eq, std.Json)
+pub struct Design {
+    name: str = "Untitled"
+    width: f64 = 1080.0
+    height: f64 = 1080.0
+    pages: Vec<Page> = []
+}
+
+pub fn Layer.label(l: Layer) -> str {
+    if l.name != "" { return l.name.clone() }
+    if l.kind == "text" {
+        let row = l.text.replace("\n", " ")
+        return if row.len() > 32 { "${row[0..row.floor_char_boundary(32)]}…" } else if row == "" { "Empty text" } else { row }
+    }
+    if l.kind == "image" { return if l.mask != "" { "Cutout" } else if l.src == "" { "Photo frame" } else { "Photo" } }
+    if l.kind == "draw" { return "Drawing" }
+    if l.kind == "line" { return "Line" }
+    if l.kind == "emoji" { return "Emoji" }
+    if (l.kind == "sticker" || l.kind == "shape") && l.shape.len() > 1 { return "${l.shape[0..1].upper()}${l.shape[1..l.shape.len()]}" }
+    if l.kind == "code" { return "QR code" }
+    "Shape"
+}
+
+/// The numbers a slider can change. The names are the same as in design.json.
+pub fn Layer.number(l: Layer, key: str) -> f64 {
+    match key {
+        "opacity" => l.opacity
+        "filter_amount" => l.filter_amount
+        "outline_w" => l.outline_w
+        "radius" => l.radius
+        "angle" => l.angle
+        "stroke_w" => l.stroke_w
+        "dash" => l.dash
+        "size" => l.size
+        "spacing" => l.spacing
+        "leading" => l.leading
+        "amount" => l.amount
+        "curve" => l.curve
+        "rot" => l.rot
+        "shadow_dist" => l.shadow_dist
+        "shadow_angle" => l.shadow_angle
+        "shadow_blur" => l.shadow_blur
+        "shadow_alpha" => l.shadow_alpha
+        "fx.brightness" => l.fx.brightness
+        "fx.contrast" => l.fx.contrast
+        "fx.saturation" => l.fx.saturation
+        "fx.warmth" => l.fx.warmth
+        "fx.tint" => l.fx.tint
+        "fx.highlights" => l.fx.highlights
+        "fx.shadows" => l.fx.shadows
+        "fx.fade" => l.fx.fade
+        "fx.vignette" => l.fx.vignette
+        "fx.blur" => l.fx.blur
+        "fx.sharpen" => l.fx.sharpen
+        "fx.hue" => l.fx.hue
+        "fx.grain" => l.fx.grain
+        _ => 0.0
+    }
+}
+
+pub fn Layer.set_number(mut l: Layer, key: str, v: f64) {
+    match key {
+        "opacity" => { l.opacity = v }
+        "filter_amount" => { l.filter_amount = v }
+        "outline_w" => { l.outline_w = v }
+        "radius" => { l.radius = v }
+        "angle" => { l.angle = v }
+        "stroke_w" => { l.stroke_w = v }
+        "dash" => { l.dash = v }
+        "size" => { l.size = v }
+        "spacing" => { l.spacing = v }
+        "leading" => { l.leading = v }
+        "amount" => { l.amount = v }
+        "curve" => { l.curve = v }
+        "rot" => { l.rot = v }
+        "shadow_dist" => { l.shadow_dist = v }
+        "shadow_angle" => { l.shadow_angle = v }
+        "shadow_blur" => { l.shadow_blur = v }
+        "shadow_alpha" => { l.shadow_alpha = v }
+        "fx.brightness" => { l.fx.brightness = v }
+        "fx.contrast" => { l.fx.contrast = v }
+        "fx.saturation" => { l.fx.saturation = v }
+        "fx.warmth" => { l.fx.warmth = v }
+        "fx.tint" => { l.fx.tint = v }
+        "fx.highlights" => { l.fx.highlights = v }
+        "fx.shadows" => { l.fx.shadows = v }
+        "fx.fade" => { l.fx.fade = v }
+        "fx.vignette" => { l.fx.vignette = v }
+        "fx.blur" => { l.fx.blur = v }
+        "fx.sharpen" => { l.fx.sharpen = v }
+        "fx.hue" => { l.fx.hue = v }
+        "fx.grain" => { l.fx.grain = v }
+        _ => ()
+    }
+}
+
+pub fn Layer.color(l: Layer, key: str) -> i64 {
+    match key {
+        "fill" => l.fill
+        "fill2" => l.fill2
+        "stroke" => l.stroke
+        "effect_color" => l.effect_color
+        "shadow_color" => l.shadow_color
+        "outline_color" => l.outline_color
+        _ => 0
+    }
+}
+
+pub fn Layer.set_color(mut l: Layer, key: str, v: i64) {
+    match key {
+        "fill" => { l.fill = v }
+        "fill2" => { l.fill2 = v }
+        "stroke" => { l.stroke = v }
+        "effect_color" => { l.effect_color = v }
+        "shadow_color" => { l.shadow_color = v }
+        "outline_color" => { l.outline_color = v }
+        _ => ()
+    }
+}
+
+/// Fills a frame with a photo without stretching it.
+pub fn cover(box_w: f64, box_h: f64, w: f64, h: f64) -> Crop {
+    if w <= 0.0 || h <= 0.0 || box_w <= 0.0 || box_h <= 0.0 { return Crop {} }
+    let frame = box_w / box_h
+    let photo = w / h
+    if photo > frame {
+        let part = frame / photo
+        Crop { x: (1.0 - part) / 2.0, w: part, ..Crop {} }
+    } else {
+        let part = photo / frame
+        Crop { y: (1.0 - part) / 2.0, h: part, ..Crop {} }
+    }
+}
+
+pub fn Page.next_id(p: Page) -> i64 {
+    let top: i64 = 0
+    for l in p.layers { if l.id > top { top = l.id } }
+    top + 1
+}
+
+pub fn Page.next_group(p: Page) -> i64 {
+    let top: i64 = 0
+    for l in p.layers { if l.group > top { top = l.group } }
+    top + 1
+}
+
+pub fn Page.find(p: Page, id: i64) -> Option<u64> {
+    for i in 0..p.layers.len() { if p.layers[i].id == id { return .Some(i) } }
+    .None
+}
+
+/// Fits everything into a new size. What filled the page still fills it.
+pub fn Design.resize(mut d: Design, w: f64, h: f64) {
+    if w == d.width && h == d.height { return }
+    let k = std.num.min(w / d.width, h / d.height)
+    for p in mut d.pages {
+        for l in mut p.layers {
+            let whole = l.w >= d.width * 0.98 && l.h >= d.height * 0.98 && l.rot == 0.0
+            l.x = (l.x - d.width / 2.0) * k + w / 2.0
+            l.y = (l.y - d.height / 2.0) * k + h / 2.0
+            if whole {
+                if l.kind == "image" {
+                    let pw = l.w / l.crop.w
+                    let ph = l.h / l.crop.h
+                    l.crop = cover(w, h, pw, ph)
+                }
+                l.x = w / 2.0
+                l.y = h / 2.0
+                l.w = w
+                l.h = h
+            } else {
+                l.w = l.w * k
+                l.h = l.h * k
+                l.size = l.size * k
+                if l.kind != "draw" { l.stroke_w = l.stroke_w * k }
+            }
+        }
+    }
+    d.width = w
+    d.height = h
+}

@@ -1,0 +1,177 @@
+package dev.bloodnative.tour;
+
+import android.graphics.*;
+import android.media.ExifInterface;
+import android.os.*;
+import android.util.LruCache;
+import java.io.*;
+import java.util.*;
+import java.util.concurrent.*;
+
+/** Decoded photos with their adjustments applied. Nothing here runs on the UI thread except looking in the cache. */
+final class Photos {
+    static final int SCREEN = 1440, DRAFT = 480;
+    static volatile File folder = new File("/");
+    private static final Handler main = new Handler(Looper.getMainLooper());
+    private static final ExecutorService worker = Executors.newFixedThreadPool(2, r -> { Thread t = new Thread(r, "photos"); t.setDaemon(true); return t; });
+    private static final LruCache<String, Bitmap> cache = new LruCache<String, Bitmap>((int) Math.min(192L << 20, Runtime.getRuntime().maxMemory() / 3)) {
+        @Override protected int sizeOf(String key, Bitmap b) { return b.getAllocationByteCount(); }
+    };
+    private static final Set<String> busy = new HashSet<>();
+    private static final Map<String, List<Runnable>> waiting = new HashMap<>();
+
+    static File file(String src) { return src.startsWith("/") ? new File(src) : new File(folder, src); }
+    static void forget() { cache.evictAll(); }
+    static Bitmap peek(String key) { return cache.get(key); }
+
+    /** Returns the picture if it is there. If not, makes it in the background and calls done on the UI thread. */
+    static Bitmap get(String key, Callable<Bitmap> make, Runnable done) {
+        Bitmap b = cache.get(key);
+        if (b != null) return b;
+        if (done != null) waiting.computeIfAbsent(key, k -> new ArrayList<>()).add(done);
+        if (!busy.add(key)) return null;
+        worker.execute(() -> {
+            Bitmap made = null;
+            try { made = make.call(); }
+            catch (OutOfMemoryError e) { cache.evictAll(); }
+            catch (Exception e) { android.util.Log.w("Canvas", "Could not make " + key, e); }
+            Bitmap ready = made;
+            if (ready != null) cache.put(key, ready);
+            main.post(() -> {
+                busy.remove(key);
+                List<Runnable> list = waiting.remove(key);
+                if (list != null && ready != null) for (Runnable r : list) r.run();
+            });
+        });
+        return null;
+    }
+
+    static Bitmap look(Doc.Layer l, int side, Runnable done) {
+        File at = folder;
+        return get(at.getName() + "|" + l.look + "@" + side, () -> make(at, l, side), done);
+    }
+
+    static Bitmap make(File at, Doc.Layer l, int side) throws IOException {
+        Bitmap raw = decode(l.src.startsWith("/") ? new File(l.src) : new File(at, l.src), side);
+        float[] fx = Fx.mix(l.fx, l.filter, l.filterAmount);
+        boolean duo = l.duoA != 0 || l.duoB != 0;
+        if (Fx.plain(fx) && !duo && l.mask.isEmpty()) return raw;
+        int w = raw.getWidth(), h = raw.getHeight();
+        int[] px = new int[w * h];
+        raw.getPixels(px, 0, w, 0, 0, w, h);
+        raw.recycle();
+        if (!Fx.plain(fx) || duo) Fx.apply(px, w, h, fx, l.duoA, l.duoB);
+        if (!l.mask.isEmpty()) mask(px, w, h, decodeMask(new File(at, l.mask), w, h));
+        return Bitmap.createBitmap(px, w, h, Bitmap.Config.ARGB_8888);
+    }
+
+    private static void mask(int[] px, int w, int h, int[] m) {
+        Fx.rows(h, (a, b) -> {
+            for (int i = a * w; i < b * w; i++) px[i] = px[i] & 0xffffff | ((px[i] >>> 24) * (m[i] >> 8 & 255) / 255) << 24;
+        });
+    }
+
+    /** Masks are grey pictures: white stays, black goes. */
+    static int[] decodeMask(File f, int w, int h) throws IOException {
+        Bitmap m = BitmapFactory.decodeFile(f.getPath());
+        if (m == null) throw new IOException("No mask " + f);
+        Bitmap fit = m.getWidth() == w && m.getHeight() == h ? m : Bitmap.createScaledBitmap(m, w, h, true);
+        int[] px = new int[w * h];
+        fit.getPixels(px, 0, w, 0, 0, w, h);
+        return px;
+    }
+
+    static int[] size(File f) {
+        BitmapFactory.Options o = new BitmapFactory.Options();
+        o.inJustDecodeBounds = true;
+        BitmapFactory.decodeFile(f.getPath(), o);
+        int turn = turn(f);
+        return turn == 90 || turn == 270 ? new int[]{o.outHeight, o.outWidth} : new int[]{o.outWidth, o.outHeight};
+    }
+
+    private static int turn(File f) {
+        try {
+            int v = new ExifInterface(f.getPath()).getAttributeInt(ExifInterface.TAG_ORIENTATION, 1);
+            return v == 6 ? 90 : v == 3 ? 180 : v == 8 ? 270 : 0;
+        } catch (IOException | RuntimeException e) { return 0; }
+    }
+
+    static Bitmap decode(File f, int side) throws IOException {
+        BitmapFactory.Options o = new BitmapFactory.Options();
+        o.inJustDecodeBounds = true;
+        BitmapFactory.decodeFile(f.getPath(), o);
+        int big = Math.max(o.outWidth, o.outHeight);
+        if (big <= 0) throw new IOException("Not a picture: " + f);
+        o.inJustDecodeBounds = false;
+        o.inSampleSize = 1;
+        while (big / (o.inSampleSize * 2) >= side) o.inSampleSize *= 2;
+        Bitmap b = BitmapFactory.decodeFile(f.getPath(), o);
+        if (b == null) throw new IOException("Not a picture: " + f);
+        float k = Math.min(1, side / (float) Math.max(b.getWidth(), b.getHeight()));
+        int turn = turn(f);
+        if (k < 1 || turn != 0) {
+            Matrix m = new Matrix();
+            m.postScale(k, k);
+            m.postRotate(turn);
+            b = Bitmap.createBitmap(b, 0, 0, b.getWidth(), b.getHeight(), m, true);
+        }
+        return b;
+    }
+
+    /** A soft silhouette for shadows, or a hard and wider one for sticker outlines. Alpha only and small. */
+    static Bitmap halo(Doc.Layer l, Bitmap from, String look, float spread, float soft, Runnable done, boolean now) {
+        String key = folder.getName() + "|halo|" + look + "|" + spread + "|" + soft;
+        Bitmap b = cache.get(key);
+        if (b != null) return b;
+        if (now) return cacheNow(key, halo(from, spread, soft));
+        return get(key, () -> halo(from, spread, soft), done);
+    }
+    private static Bitmap cacheNow(String key, Bitmap b) { cache.put(key, b); return b; }
+
+    static final float ROOM = .25f;
+
+    /** The result has a quarter of the longer side as extra room on every edge. */
+    static Bitmap halo(Bitmap from, float spread, float soft) {
+        int side = spread > 0 ? 640 : 256;
+        float k = Math.min(1, side / (float) Math.max(from.getWidth(), from.getHeight()));
+        int iw = Math.max(1, Math.round(from.getWidth() * k)), ih = Math.max(1, Math.round(from.getHeight() * k));
+        int room = Math.round(Math.max(iw, ih) * ROOM), w = iw + 2 * room, h = ih + 2 * room;
+        Bitmap small = Bitmap.createScaledBitmap(from, iw, ih, true);
+        int[] in = new int[iw * ih];
+        small.getPixels(in, 0, iw, 0, 0, iw, ih);
+        float[] a = new float[w * h];
+        for (int y = 0; y < ih; y++) for (int x = 0; x < iw; x++) a[(y + room) * w + x + room] = (in[y * iw + x] >>> 24) / 255f;
+        if (spread > 0) {
+            float r = spread * Math.max(iw, ih);
+            float[] d = distance(a, w, h);
+            for (int i = 0; i < a.length; i++) a[i] = Math.max(0, Math.min(1, r - d[i] + .5f));
+        }
+        int s = Math.round(soft * Math.max(iw, ih));
+        if (s > 0) for (int pass = 0; pass < 3; pass++) Fx.box(a.clone(), a, w, h, s);
+        int[] out = new int[w * h];
+        for (int i = 0; i < out.length; i++) out[i] = Math.round(a[i] * 255) << 24;
+        return Bitmap.createBitmap(out, w, h, Bitmap.Config.ARGB_8888);
+    }
+
+    /** Distance from every pixel to the shape. Two sweeps, close enough to round. */
+    private static float[] distance(float[] a, int w, int h) {
+        float far = 1e6f, diag = 1.4142f;
+        float[] d = new float[a.length];
+        for (int i = 0; i < d.length; i++) d[i] = a[i] > .5f ? 1 - a[i] : a[i] > .02f ? 1 - a[i] : far;
+        for (int y = 0; y < h; y++) for (int x = 0; x < w; x++) {
+            int i = y * w + x; float v = d[i];
+            if (x > 0) v = Math.min(v, d[i - 1] + 1);
+            if (y > 0) { v = Math.min(v, d[i - w] + 1); if (x > 0) v = Math.min(v, d[i - w - 1] + diag); if (x < w - 1) v = Math.min(v, d[i - w + 1] + diag); }
+            d[i] = v;
+        }
+        for (int y = h - 1; y >= 0; y--) for (int x = w - 1; x >= 0; x--) {
+            int i = y * w + x; float v = d[i];
+            if (x < w - 1) v = Math.min(v, d[i + 1] + 1);
+            if (y < h - 1) { v = Math.min(v, d[i + w] + 1); if (x > 0) v = Math.min(v, d[i + w - 1] + diag); if (x < w - 1) v = Math.min(v, d[i + w + 1] + diag); }
+            d[i] = v;
+        }
+        return d;
+    }
+
+    static void run(Runnable work) { worker.execute(work); }
+}

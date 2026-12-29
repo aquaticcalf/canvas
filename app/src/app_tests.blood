@@ -1,0 +1,252 @@
+namespace app
+
+priv fn opened() -> native.Test<State, Msg> {
+    let t = native.Test.open<State, Msg>(State {}, draw, on)
+    t.wait(1.0)
+    t.reply("store", 200, "[]")
+    t.reply("store", 200, "[]")
+    t.reply("store", 200, "true")
+    t
+}
+
+/// Opens a design with a text, a photo and a shape.
+priv fn editing() -> native.Test<State, Msg> {
+    let page = Page { layers: [
+        Layer { id: 1, kind: "shape", shape: "circle", x: 200.0, y: 200.0 }
+        Layer { id: 2, kind: "image", src: "a.jpg", x: 500.0, y: 500.0, w: 400.0, h: 200.0 }
+        Layer { id: 3, kind: "text", text: "hey", x: 300.0, y: 800.0 }
+    ] }
+    let t = native.Test.open<State, Msg>(State { ready: true, access: true, place: .Editor, slug: "hey", doc: Design { pages: [page] } }, draw, on)
+    t
+}
+
+const STAGE: str = "nav/main/stage"
+
+priv fn pick(mut t: native.Test<State, Msg>, ids: str) { t.view_event(STAGE, "onPicked", "{\"ids\":$ids}") }
+
+priv fn ids(s: State) -> Vec<i64> {
+    let out: Vec<i64> = []
+    for l in s.doc.pages[s.page].layers { out.push(l.id) }
+    out
+}
+
+test "a new design opens in the editor, and going back saves and lists it" {
+    let t = opened()
+    assert t.app.state.ready && t.app.state.access
+    t.tap("nav/main/home/kinds/k0")
+    t.reply("store", 200, "{\"slug\":\"square-post\",\"doc\":{\"name\":\"Square post\",\"width\":1080,\"height\":1080,\"pages\":[{\"id\":1}]}}")
+    assert t.app.state.place is .Editor
+    assert t.app.state.doc.name == "Square post"
+    assert t.called("stage", "load").starts_with("[\"square-post\",{")
+    t.back()
+    assert t.app.state.place is .Home
+    assert t.called("stage", "close") == "[]"
+}
+
+test "moving a layer is one step, and undo and redo walk over it" {
+    let t = editing()
+    t.view_event(STAGE, "onMoved", "{\"items\":[{\"id\":1,\"x\":40.5,\"y\":60,\"w\":100,\"h\":100,\"rot\":15,\"size\":48,\"crop\":{\"x\":0,\"y\":0,\"w\":1,\"h\":1}}]}")
+    assert t.app.state.doc.pages[0].layers[0].x == 40.5
+    assert t.app.state.doc.pages[0].layers[0].rot == 15.0
+    assert t.app.state.undo.len() == 1
+    t.tap("nav/main/top/undo")
+    assert t.app.state.doc.pages[0].layers[0].x == 200.0
+    t.tap("nav/main/top/redo")
+    assert t.app.state.doc.pages[0].layers[0].x == 40.5
+    assert t.app.state.undo.len() == 1 && t.app.state.redo.is_empty()
+}
+
+test "a photo offers photo tools and filters can be undone" {
+    let t = editing()
+    pick(mut t, "[2]")
+    t.settle()
+    assert t.has("nav/main/tools/room/strip-image/cutout")
+    t.tap("nav/main/tools/room/strip-image/filters")
+    t.tap("nav/main/panel/body-Filters/filters/f-ember")
+    assert t.app.state.doc.pages[0].layers[1].filter == "ember"
+    t.back()
+    assert t.app.state.panel is .None
+    assert t.app.state.picked == [2]
+    t.tap("nav/main/top/undo")
+    assert t.app.state.doc.pages[0].layers[1].filter == ""
+}
+
+test "a slider changes one number when the finger lifts" {
+    let t = editing()
+    pick(mut t, "[2]")
+    t.tap("nav/main/tools/room/strip-image/adjust")
+    t.view_event("nav/main/panel/body-Adjust/amount/slide-fx.brightness", "onSlid", "{\"value\":0.4}")
+    assert t.app.state.doc.pages[0].layers[1].fx.brightness == 0.4
+    assert t.app.state.undo.len() == 1
+}
+
+test "a lifted piece becomes its own layer right above the photo" {
+    let t = editing()
+    pick(mut t, "[2]")
+    t.tap("nav/main/tools/room/strip-image/magic")
+    assert t.prop(STAGE, "mode") == "magic"
+    t.view_event(STAGE, "onMagic", "{\"state\":\"found\",\"count\":1,\"sizes\":3,\"size\":1}")
+    t.tap("nav/main/panel/body-Lift a piece out/go/lift")
+    assert t.called("stage", "magic") == "[\"lift\",0]"
+    t.view_event(STAGE, "onLifted", "{\"id\":2,\"src\":\"b.jpg\",\"pieces\":[{\"mask\":\"m.png\",\"x\":480,\"y\":510,\"w\":90,\"h\":80,\"crop\":{\"x\":0.2,\"y\":0.1,\"w\":0.3,\"h\":0.4}}]}")
+    let s = t.app.state
+    assert ids(s) == [1, 2, 4, 3]
+    assert s.doc.pages[0].layers[1].src == "b.jpg"
+    assert s.doc.pages[0].layers[2].src == "a.jpg" && s.doc.pages[0].layers[2].mask == "m.png"
+    assert s.doc.pages[0].layers[2].crop.w == 0.3
+    assert s.picked == [4] && s.panel is .None
+}
+
+test "the background remover keeps the photo and adds a mask" {
+    let t = editing()
+    pick(mut t, "[2]")
+    t.tap("nav/main/tools/room/strip-image/cutout")
+    t.reply("store", 200, "cut-1.png")
+    assert t.app.state.doc.pages[0].layers[1].mask == "cut-1.png"
+    assert t.app.state.doc.pages[0].layers[1].src == "a.jpg"
+}
+
+test "ordering moves layers and never past the ends" {
+    let t = editing()
+    pick(mut t, "[1]")
+    t.tap("nav/main/float/pill/more")
+    t.tap("nav/main/panel/body-More/more/front")
+    assert ids(t.app.state) == [2, 3, 1]
+    t.tap("nav/main/panel/body-More/more/front")
+    assert ids(t.app.state) == [2, 3, 1]
+    t.tap("nav/main/panel/body-More/more/last")
+    assert ids(t.app.state) == [1, 2, 3]
+}
+
+test "forward and backward are one place each" {
+    let s = State { place: .Editor, doc: Design { pages: [Page { layers: [Layer { id: 1 }, Layer { id: 2 }, Layer { id: 3 }] }] }, picked: [2] }
+    let c = native.Cmds<Msg> {}
+    on(mut s, .Order("forward"), mut c)
+    assert ids(s) == [1, 3, 2]
+    on(mut s, .Order("backward"), mut c)
+    assert ids(s) == [1, 2, 3]
+    on(mut s, .Order("backward"), mut c)
+    assert ids(s) == [2, 1, 3]
+}
+
+test "duplicate, group and delete" {
+    let t = editing()
+    pick(mut t, "[1,3]")
+    t.tap("nav/main/tools/room/strip-many/group")
+    assert t.app.state.doc.pages[0].layers[0].group == 1 && t.app.state.doc.pages[0].layers[2].group == 1
+    t.tap("nav/main/float/pill/twin")
+    assert ids(t.app.state) == [1, 2, 3, 4, 5]
+    assert t.app.state.doc.pages[0].layers[3].group == 2
+    assert t.app.state.picked == [4, 5]
+    t.tap("nav/main/float/pill/remove")
+    assert ids(t.app.state) == [1, 2, 3]
+}
+
+test "typing is one step back" {
+    let t = editing()
+    t.view_event(STAGE, "onOpened", "{\"id\":3}")
+    t.type_text("nav/main/panel/body-Edit text/write", "hey you")
+    assert t.app.state.doc.pages[0].layers[2].text == "hey you"
+    t.back()
+    t.tap("nav/main/top/undo")
+    assert t.app.state.doc.pages[0].layers[2].text == "hey"
+}
+
+test "pages are added, copied, moved and taken away" {
+    let t = editing()
+    t.tap("nav/main/float/pill/add")
+    assert t.app.state.doc.pages.len() == 2 && t.app.state.page == 1
+    assert t.app.state.doc.pages[1].layers.is_empty()
+    t.tap("nav/main/float/pill/page")
+    t.tap("nav/main/panel/body-Pages/do/left")
+    assert t.app.state.page == 0 && t.app.state.doc.pages[1].layers.len() == 3
+    t.tap("nav/main/panel/body-Pages/do/remove")
+    assert t.app.state.doc.pages.len() == 1
+    t.back()
+    t.tap("nav/main/top/undo")
+    assert t.app.state.doc.pages.len() == 2
+}
+
+test "resizing keeps the middle in the middle and full photos full" {
+    let d = Design { width: 1000.0, height: 1000.0, pages: [Page { layers: [
+        Layer { id: 1, kind: "text", x: 500.0, y: 500.0, w: 400.0, h: 100.0, size: 50.0 }
+        Layer { id: 2, kind: "image", x: 500.0, y: 500.0, w: 1000.0, h: 1000.0 }
+    ] }] }
+    d.resize(500.0, 2000.0)
+    assert d.pages[0].layers[0].x == 250.0 && d.pages[0].layers[0].y == 1000.0
+    assert d.pages[0].layers[0].size == 25.0
+    let l = d.pages[0].layers[1].clone()
+    assert l.w == 500.0 && l.h == 2000.0
+    assert l.crop == Crop { x: 0.375, w: 0.25, ..Crop {} }
+}
+
+test "a photo fills an empty frame, and otherwise lands in the middle" {
+    let s = State { place: .Editor, doc: Design { pages: [Page { layers: [Layer { id: 1, kind: "image", w: 100.0, h: 100.0 }] }] }, picked: [1] }
+    let c = native.Cmds<Msg> {}
+    on(mut s, .Use("p.jpg", 200.0, 100.0), mut c)
+    assert s.doc.pages[0].layers.len() == 1
+    assert s.doc.pages[0].layers[0].crop == Crop { x: 0.25, w: 0.5, ..Crop {} }
+    s.picked = []
+    on(mut s, .Use("q.jpg", 200.0, 100.0), mut c)
+    assert s.doc.pages[0].layers.len() == 2
+    assert s.doc.pages[0].layers[1].w == 2.0 * s.doc.pages[0].layers[1].h
+}
+
+test "hex colors" {
+    assert hex(0xFF0A5BFF) == "0A5BFF"
+    let s = State { place: .Editor, doc: Design { pages: [Page { layers: [Layer { id: 1, kind: "shape" }] }] }, picked: [1], target: "fill" }
+    let c = native.Cmds<Msg> {}
+    on(mut s, .Hex("#ff5a3c"), mut c)
+    assert s.doc.pages[0].layers[0].fill == 0xFFFF5A3C
+    on(mut s, .Hex("nope"), mut c)
+    assert s.undo.len() == 1
+}
+
+test "a design survives being written and read" {
+    let l = Layer { id: 7, kind: "text", text: "a \"b\"\nc 🐮", fill: 0xFFFF5A3C, curve: -0.25, fx: Fx { warmth: 0.5 } }
+    let d = Design { name: "é", pages: [Page { layers: [move l] }] }
+    assert std.json.decode<Design>(std.json.encode(d))? == d
+}
+
+test "every panel opens on every kind of layer" {
+    let all: [Panel; 28] = [
+        .Elements, .Text, .Photos, .Draw, .Page, .Size, .Pages, .Layers, .More, .Color, .Adjust, .Filters, .Shape, .Border
+        .Shadow, .Outline, .Position, .Opacity, .Font, .Style, .Effect, .Write, .Crop, .Magic, .Brush, .Export, .Rename, .None
+    ]
+    for picked in [1i64, 2, 3] {
+        for p in all {
+            let page = Page { layers: [Layer { id: 1, kind: "shape" }, Layer { id: 2, kind: "image", src: "a.jpg" }, Layer { id: 3, kind: "text" }] }
+            let t = native.Test.open<State, Msg>(State { place: .Editor, doc: Design { pages: [move page] }, picked: [picked], panel: p, tab: "plain" }, draw, on)
+            t.settle()
+            assert t.has("nav/main/panel") == (p != .None)
+            t.back()
+            assert t.app.state.panel is .None
+        }
+    }
+}
+
+test "a crop is one step, and a crop that changes nothing is none" {
+    let t = editing()
+    pick(mut t, "[2]")
+    t.tap("nav/main/tools/room/strip-image/crop")
+    t.tap("nav/main/panel/head/done")
+    assert t.app.state.panel is .Crop
+    t.view_event(STAGE, "onMoved", "{\"items\":[{\"id\":2,\"x\":500,\"y\":500,\"w\":400,\"h\":200,\"rot\":0,\"size\":48,\"crop\":{\"x\":0,\"y\":0,\"w\":1,\"h\":1}}]}")
+    assert t.app.state.panel is .None && t.app.state.undo.is_empty()
+    t.tap("nav/main/tools/room/strip-image/crop")
+    t.tap("nav/main/panel/head/done")
+    t.view_event(STAGE, "onMoved", "{\"items\":[{\"id\":2,\"x\":500,\"y\":500,\"w\":200,\"h\":200,\"rot\":0,\"size\":48,\"crop\":{\"x\":0.25,\"y\":0,\"w\":0.5,\"h\":1}}]}")
+    assert t.app.state.undo.len() == 1 && t.app.state.doc.pages[0].layers[1].crop.w == 0.5
+}
+
+test "coming back reads the folder again, every time" {
+    let t = opened()
+    for turn in 0..3 {
+        t.leave()
+        t.come_back()
+        assert t.app.state.asks.len() == 2
+        t.reply("store", 200, "true")
+        t.reply("store", 200, "[]")
+        assert t.app.state.asks.is_empty()
+    }
+}

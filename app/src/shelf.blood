@@ -174,7 +174,7 @@ fn answered(mut s: State, ask: Ask, body: str, mut cmds: native.Cmds<Msg>) {
         }
         "sticker_drop" | "pack_drop" => s.ask("packs", "[]", "")
         "pack_send" => { if body == "yes" { s.say("Added to WhatsApp") } }
-        _ => ()
+        _ => smart_answer(mut s, ask, body, mut cmds)
     }
 }
 
@@ -208,7 +208,7 @@ fn refused(mut s: State, ask: Ask, body: str) {
             "refused" => "WhatsApp didn't accept the pack"
             _ => "Couldn't open WhatsApp"
         })
-        _ => ()
+        _ => smart_refused(mut s, ask, body)
     }
 }
 

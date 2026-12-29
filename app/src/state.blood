@@ -1,14 +1,14 @@
 namespace app
 
 @derive(Copy, Eq, std.Json)
-pub enum Place { Home, Designs, Templates, Editor, Trash, Settings, Uploads, Brand }
+pub enum Place { Home, Designs, Templates, Editor, Trash, Settings, Uploads, Brand, Ideas, Idea }
 
 @derive(Copy, Eq, std.Json)
 pub enum Panel {
     None, Elements, Text, Photos, Draw, Page, Size, Pages, Layers, More
     Color, Adjust, Filters, Shape, Border, Shadow, Outline, Position, Opacity
     Font, Style, Effect, Write, Crop, Magic, Brush, Export, Rename
-    Wipe, Film, Music, Clip, Motion, Stickers, Key
+    Wipe, Film, Music, Clip, Motion, Stickers, Key, Captions, Depth, Someone
 }
 
 @derive(Eq, std.Json)
@@ -130,6 +130,23 @@ pub struct State {
     chose: str = ""
     chose_id: i64 = 0
     progress: f64 = 0.0
+    ideas: Vec<Idea> = []
+    /// The idea that is open, whether something in it isn't saved yet, and how often it changed.
+    idea: Idea = Idea {}
+    idea_new: bool = false
+    idea_turn: i64 = 0
+    dropped: Idea = Idea {}
+    /// The camera is open, and what it is doing: off, ready, counting, filming, filmed or failed.
+    filming: bool = false
+    lens: str = "off"
+    film_path: str = ""
+    filmed: i64 = 0
+    selfie: bool = true
+    wait: i64 = 3
+    pace: i64 = 150
+    scripting: bool = false
+    /// The main colors of a photo on the page.
+    tones: Vec<i64> = []
     /// The moment of the page that is looked at while making a path.
     when: f64 = 0.0
     lines: i64 = 1080
@@ -313,6 +330,45 @@ pub enum Msg {
     StyleKeep
     StyleUse(u64)
     StyleDrop(u64)
+
+    Caption
+    CapStyle(str)
+    CapAt(str)
+    CapPick(i64)
+    CapDrop
+    IdeaOpen(str)
+    IdeaName(str)
+    IdeaNotes(str)
+    IdeaKeep
+    IdeaDrop(str)
+    IdeaBack
+    SceneAdd
+    SceneText(u64, str)
+    SceneTime(u64, f64)
+    SceneMove(u64, u64)
+    SceneDrop(u64)
+    Story
+    Film
+    FilmEnd
+    FilmAgain
+    FilmUse
+    Lens(str)
+    Tick
+    Shutter
+    Selfie
+    Wait
+    Pace(i64)
+    Script
+    Note(str)
+    Clean(str, str)
+    Sharpen
+    Deep(str)
+    Behind
+    PackFrom
+    Follow
+    MatteHow(str)
+    MatteOff
+    MatteTag
 }
 
 @derive(std.Json)
@@ -334,7 +390,7 @@ struct Moves { items: Vec<Moved> = [] }
 struct Moved { id: i64 = 0, x: f64 = 0.0, y: f64 = 0.0, w: f64 = 1.0, h: f64 = 1.0, rot: f64 = 0.0, size: f64 = 1.0, crop: Crop = Crop {} }
 
 @derive(std.Json)
-struct Pieces { id: f64 = 0.0, src: str = "", pieces: Vec<Piece> = [] }
+struct Pieces { id: f64 = 0.0, src: str = "", pieces: Vec<Piece> = [], boom: bool = false }
 
 @derive(std.Json)
 struct Piece { mask: str = "", x: f64 = 0.0, y: f64 = 0.0, w: f64 = 1.0, h: f64 = 1.0, crop: Crop = Crop {} }
@@ -444,7 +500,7 @@ priv fn State.prune(mut s: State) {
 pub fn Panel.needs_layer(p: Panel) -> bool {
     match p {
         .Color => false
-        .Adjust | .Filters | .Shape | .Border | .Shadow | .Outline | .Position | .Opacity | .Font | .Style | .Effect | .Write | .Crop | .Magic | .Brush | .Wipe | .Clip | .Motion | .Key => true
+        .Adjust | .Filters | .Shape | .Border | .Shadow | .Outline | .Position | .Opacity | .Font | .Style | .Effect | .Write | .Crop | .Magic | .Brush | .Wipe | .Clip | .Motion | .Key | .Depth | .Someone => true
         _ => false
     }
 }
@@ -488,6 +544,7 @@ pub fn on(mut s: State, move msg: Msg, mut cmds: native.Cmds<Msg>) {
                 s.ask("uploads", "[]", "")
             }
             if place is .Brand { s.ask("brand", "[]", "") }
+            if place is .Ideas { s.ask("ideas", "[]", "") }
             if place is .Designs { s.folder = "" }
         }
         .Search(t) => { s.search = move t }
@@ -559,7 +616,15 @@ pub fn on(mut s: State, move msg: Msg, mut cmds: native.Cmds<Msg>) {
             else if !s.erasing.is_empty() { s.erasing = [] }
             else if s.bin != "" { s.bin = "" }
             else if s.offering { cmds.send(.NotNow) }
-            else if s.place is .Trash || s.place is .Uploads || s.place is .Brand { s.place = .Designs }
+            else if s.place is .Idea {
+                s.keep_idea()
+                s.place = .Ideas
+            }
+            else if s.filming && s.scripting { cmds.send(.Script) }
+            else if s.filming {
+                if s.lens == "filming" || s.lens == "counting" { cmds.send(.Shutter) } else { cmds.send(.FilmEnd) }
+            }
+            else if s.place is .Trash || s.place is .Uploads || s.place is .Brand || s.place is .Ideas { s.place = .Designs }
             else if s.place is .Settings { s.place = .Home }
             else if s.sizing { s.sizing = false }
             else if s.place is .Designs && s.folder != "" { s.folder = up(s.folder) }
@@ -596,6 +661,14 @@ fn side(t: str) -> i64 {
     std.num.clamp(n, 40, 8000)
 }
 
+/// What comes back late from a model and belongs to one design.
+priv fn smart(method: str) -> bool {
+    match method {
+        "captions" | "clean" | "sharpen" | "depth" | "behind" | "pack_from" | "tones" | "follow" | "tag" | "film" | "filmed" => true
+        _ => false
+    }
+}
+
 /// Goes home from the editor in one step, whatever was open or chosen. Everything is saved already.
 priv fn leave(mut s: State, mut cmds: native.Cmds<Msg>) {
     close_panel(mut s, mut cmds)
@@ -606,10 +679,12 @@ priv fn leave(mut s: State, mut cmds: native.Cmds<Msg>) {
     s.redo = []
     // A cutout still on its way must not land in the next design that is opened.
     let rest: Vec<Ask> = []
-    for a in move std.mem.take(mut s.asks) { if a.method != "cutout" && a.method != "auto" && a.method != "use" && a.method != "sound" && a.method != "voiced" && a.method != "now" && a.method != "talk" && a.method != "beats" && a.method != "key" { rest.push(move a) } }
+    for a in move std.mem.take(mut s.asks) { if a.method != "cutout" && a.method != "auto" && a.method != "use" && a.method != "sound" && a.method != "voiced" && a.method != "now" && a.method != "talk" && a.method != "beats" && a.method != "key" && !smart(a.method) { rest.push(move a) } }
     s.asks = move rest
     cmds.call("stage", "many", "[false]")
     s.playing = false
+    s.filming = false
+    s.scripting = false
     s.voicing = false
     s.hearing = ""
     cmds.call("stage", "close", "[]")
@@ -687,7 +762,7 @@ priv fn answer(mut s: State, id: i64, ok: bool, body: str, mut cmds: native.Cmds
             if s.access && !before { s.say("File access is on. Designs go to ~/.aquaticcalf/canvas") }
             else if !s.access { s.say(if before { "File access is off" } else { "File access is still off" }) }
         }
-        "create" | "open" => {
+        "create" | "open" | "pack_from" | "story" => {
             let made = std.json.decode<Made>(body) catch { _ => {
                 s.say("Couldn't open this design. Its folder is still there")
                 return
@@ -706,6 +781,7 @@ priv fn answer(mut s: State, id: i64, ok: bool, body: str, mut cmds: native.Cmds
             s.place = .Editor
             cmds.call("stage", "load", "[${native.quoted(s.slug)},${std.json.encode(s.doc)},0]")
             s.ask("photos", "[${native.quoted(s.slug)}]", "")
+            if ask.method == "pack_from" { s.say("Eight stickers. Change what you like, then make them") }
         }
         "copy" | "rename" => s.ask("list", "[]", "")
         "remove" => {
@@ -813,6 +889,13 @@ fn edit(mut s: State, move msg: Msg, mut cmds: native.Cmds<Msg>) {
             if panel is .Motion { s.tab = "enter" }
             if panel is .Clip { s.tab = "trim" }
             if panel is .Outline { s.tab = "edge" }
+            if panel is .Color || panel is .Page {
+                // The colors of the first photo on the page go well with it.
+                let src = ""
+                for l in s.doc.pages[s.page].layers { if src == "" && l.kind == "image" && l.clip == "" { src = l.src.clone() } }
+                if src == "" { s.tones = [] } else { s.ask("tones", "[${native.quoted(src)}]", "") }
+            }
+            if panel is .Someone { s.lift = Lift { state: "looking" } }
             if panel is .Music {
                 s.tab = "music"
                 s.from_film = s.panel is .Film
@@ -847,9 +930,8 @@ fn edit(mut s: State, move msg: Msg, mut cmds: native.Cmds<Msg>) {
             if s.panel is .Motion && s.tab == "moves" { cut_msg(mut s, .PathAt(0.0), mut cmds) }
         }
         .Aim(t) => {
+            edit(mut s, .Show(.Color), mut cmds)
             s.target = move t
-            s.tab = "plain"
-            s.panel = .Color
         }
         .Undo if s.panel is .Crop => {
             s.panel = .None
@@ -1007,6 +1089,7 @@ fn edit(mut s: State, move msg: Msg, mut cmds: native.Cmds<Msg>) {
             s.push(mut cmds)
             cmds.haptic(.Select)
         }
+        .Word("voice", "clean") => smart_msg(mut s, .Clean("layer:${s.layer().id}", s.layer().src.clone()), mut cmds)
         .Word(key, v) => {
             s.step()
             s.each { mut l => match key {
@@ -1134,7 +1217,7 @@ fn edit(mut s: State, move msg: Msg, mut cmds: native.Cmds<Msg>) {
             for k in 0..got.pieces.len() {
                 let p = got.pieces[k].clone()
                 let id = s.doc.pages[s.page].next_id()
-                let piece = Layer { id, name: "", x: p.x, y: p.y, w: p.w, h: p.h, mask: p.mask.clone(), crop: p.crop.clone(), shape: "", radius: 0.0, group: 0, stroke_w: 0.0, ..from.clone() }
+                let piece = Layer { id, name: "", x: p.x, y: p.y, w: p.w, h: p.h, mask: p.mask.clone(), crop: p.crop.clone(), shape: "", radius: 0.0, group: 0, stroke_w: 0.0, enter: if got.boom { "pop" } else { from.enter.clone() }, starts: if got.boom { 0.3 + k.to_f64() * 0.35 } else { from.starts }, ..from.clone() }
                 s.doc.pages[s.page].layers.insert(i + 1 + k, move piece) catch { _ => return }
                 ids.push(id)
             }
@@ -1144,6 +1227,10 @@ fn edit(mut s: State, move msg: Msg, mut cmds: native.Cmds<Msg>) {
             s.push(mut cmds)
             cmds.haptic(.Success)
             s.say(if n == 1 { "Lifted into its own layer" } else { "Lifted into $n layers" })
+            if got.boom {
+                s.picked = []
+                cmds.call("stage", "taste", "[0]")
+            }
         }
         .Brushed(body) => {
             let got = std.json.decode<Stroke>(body) catch { _ => return }

@@ -108,6 +108,16 @@ pub struct Layer {
     key_color: i64 = 0
     key_near: f64 = 0.4
     @std.Json(omit_empty) border: str = ""
+    /// The style of a caption, and when each of its words is said, counted from when it appears.
+    @std.Json(omit_empty) caption: str = ""
+    @std.Json(omit_empty) said: Vec<f64> = []
+    /// How near everything in the photo is, how blurry the rest gets, and what stays sharp.
+    @std.Json(omit_empty) depth: str = ""
+    soft: f64 = 0.0
+    focus: f64 = 1.0
+    /// Where someone is in every moment of a video, and what happens with that.
+    @std.Json(omit_empty) matte: str = ""
+    @std.Json(omit_empty) matte_how: str = ""
 }
 
 @derive(Eq, std.Json)
@@ -124,6 +134,8 @@ pub struct Page {
     seconds: f64 = 0.0
     /// How it comes in after the page before.
     @std.Json(omit_empty) turn: str = ""
+    /// What happens here or what is said, to read while filming.
+    @std.Json(omit_empty) note: str = ""
     layers: Vec<Layer> = []
 }
 
@@ -232,6 +244,8 @@ pub fn Layer.number(l: Layer, key: str) -> f64 {
         "starts" => l.starts
         "ends" => l.ends
         "key_near" => l.key_near
+        "soft" => l.soft
+        "focus" => l.focus
         "fx.brightness" => l.fx.brightness
         "fx.contrast" => l.fx.contrast
         "fx.saturation" => l.fx.saturation
@@ -273,6 +287,8 @@ pub fn Layer.set_number(mut l: Layer, key: str, v: f64) {
         "starts" => { l.starts = v }
         "ends" => { l.ends = v }
         "key_near" => { l.key_near = v }
+        "soft" => { l.soft = v }
+        "focus" => { l.focus = v }
         "fx.brightness" => { l.fx.brightness = v }
         "fx.contrast" => { l.fx.contrast = v }
         "fx.saturation" => { l.fx.saturation = v }

@@ -4,6 +4,13 @@
 | --- | --- | --- |
 | `sam-encoder.onnx`, `sam-decoder.onnx` | EfficientSAM-Ti by Yunyang Xiong and others | Apache 2.0, `EfficientSAM-LICENSE.txt` |
 | `cutout.onnx` | U²-Net (the small one) by Xuebin Qin and others | Apache 2.0, the same text |
+| `eraser.onnx` | LaMa by Roman Suvorov and others | Apache 2.0, the same text |
+| `depth.onnx` | Depth Anything V2 Small by Lihe Yang and others | Apache 2.0, the same text |
+| `follow-*.onnx`, `follow.bin` | EdgeTAM by Chong Zhou and others at Meta | Apache 2.0, the same text |
+| `sharpen.onnx` | Real-ESRGAN (general x4v3) by Xintao Wang and others | BSD 3-Clause, `RealESRGAN-LICENSE.txt` |
+| `clean.onnx` | DeepFilterNet 3 by Hendrik Schröter and others | MIT, `DeepFilterNet-LICENSE.txt` |
+| `ears.bin` | Whisper (tiny, English) by OpenAI | MIT, `Whisper-LICENSE.txt` |
+| `libears.so`, `libears82.so` | whisper.cpp by the ggml authors | MIT, `Whisper-LICENSE.txt` |
 | ONNX Runtime | Microsoft | MIT, `ONNXRuntime-LICENSE.txt` |
 | ZXing core (QR codes) | the ZXing authors | Apache 2.0 |
 | Blood Native | Erkam Yaman | `BloodNative-LICENSE.txt` |

@@ -7,10 +7,20 @@ import org.json.*;
 
 /** One page as the canvas sees it. Blood owns the document; this is the read-only copy that gets drawn. */
 final class Doc {
+    /** Captions take turns. While nothing plays only one of them is there: the chosen one, or else the first. */
+    boolean shows(Layer l, java.util.Collection<?> picked) {
+        if (!l.caption) return true; Layer one = null;
+        for (Layer x : layers) if (x.caption && !x.hidden) { if (picked != null && picked.contains(x.id)) return picked.contains(l.id); if (one == null || x.starts < one.starts) one = x; }
+        return one == null || one.id == l.id;
+    }
+
     static final class Layer {
         final JSONObject json;
         final long id, group;
-        final String kind, src, mask, shape, text, font, align, effect, blend, filter, path, pen, list, clip, enter, sway, ramp, border, voice;
+        final String kind, src, mask, shape, text, font, align, effect, blend, filter, path, pen, list, clip, enter, sway, ramp, border, voice, depth, matte, matteHow;
+        final float soft, focus;
+        /** When each word of a caption is said, counted from when it appears. */
+        final float[] said; final boolean caption;
         /** Stops of a path through the page: when, x, y, width, turn and how solid. */
         final float[][] keys;
         final int keyColor;
@@ -39,7 +49,8 @@ final class Doc {
             clipFrom = f(o, "clip_from", 0); clipTo = Math.max(clipFrom + .05f, f(o, "clip_to", 0)); speed = Math.max(.1f, f(o, "speed", 1)); volume = f(o, "volume", 1); starts = f(o, "starts", 0); ends = f(o, "ends", 0);
             x = f(o, "x", 0); y = f(o, "y", 0); w = f(o, "w", 100); h = f(o, "h", 100); rot = f(o, "rot", 0); size = f(o, "size", 48);
             opacity = f(o, "opacity", 1);
-            ramp = o.optString("ramp"); border = o.optString("border"); voice = o.optString("voice"); frozen = o.optBoolean("frozen"); keyColor = color(o, "key_color", 0); keyNear = f(o, "key_near", .4f);
+            ramp = o.optString("ramp"); border = o.optString("border"); voice = o.optString("voice"); frozen = o.optBoolean("frozen"); depth = o.optString("depth"); matte = o.optString("matte"); matteHow = matte.isEmpty() ? "" : o.optString("matte_how"); soft = f(o, "soft", 0); caption = !o.optString("caption").isEmpty(); focus = f(o, "focus", 1);
+            JSONArray words = o.optJSONArray("said"); said = new float[words == null ? 0 : words.length()]; for (int i = 0; i < said.length; i++) said[i] = (float) words.optDouble(i); keyColor = color(o, "key_color", 0); keyNear = f(o, "key_near", .4f);
             JSONArray stops = o.optJSONArray("keys"); keys = new float[stops == null ? 0 : stops.length()][];
             for (int i = 0; i < keys.length; i++) { JSONObject k = stops.optJSONObject(i); keys[i] = new float[]{f(k, "at", 0), f(k, "x", x), f(k, "y", y), f(k, "w", w), f(k, "rot", rot), f(k, "opacity", 1)}; }
             JSONObject crop = o.optJSONObject("crop");
@@ -54,7 +65,7 @@ final class Doc {
             effectColor = color(o, "effect_color", 0xffff6a4d); shadowColor = color(o, "shadow_color", 0xff000000); outlineColor = color(o, "outline_color", 0xffffffff);
             duoA = color(o, "duo_a", 0); duoB = color(o, "duo_b", 0);
             fx = Fx.read(o.optJSONObject("fx"));
-            look = kind.equals("image") ? src + "|" + mask + "|" + Arrays.hashCode(fx) + "|" + filter + filterAmount + "|" + duoA + "," + duoB + (keyColor == 0 ? "" : "|" + keyColor + "," + keyNear) + (clip.isEmpty() ? "" : "|" + clip + clipFrom) : "";
+            look = kind.equals("image") ? src + "|" + mask + "|" + Arrays.hashCode(fx) + "|" + filter + filterAmount + "|" + duoA + "," + duoB + (keyColor == 0 ? "" : "|" + keyColor + "," + keyNear) + (clip.isEmpty() ? "" : "|" + clip + clipFrom) + (depth.isEmpty() || soft <= 0 ? "" : "|" + depth + soft + "," + focus) + (matteHow.isEmpty() ? "" : "|" + matte + matteHow) : "";
         }
 
         boolean image() { return kind.equals("image"); }

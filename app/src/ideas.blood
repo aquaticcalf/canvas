@@ -1,0 +1,312 @@
+namespace app
+
+// Before the design there is an idea: notes, a list of scenes, and a camera that shows what to say. An idea is a Markdown file, see Ideas.java.
+
+@derive(Eq, std.Json)
+pub struct Scene { text: str = "", seconds: f64 = 3.0 }
+
+@derive(Eq, std.Json)
+pub struct Idea { id: str = "", name: str = "", notes: str = "", scenes: Vec<Scene> = [] }
+
+fn Idea.empty(i: Idea) -> bool { i.name.trim() == "" && i.notes.trim() == "" && i.scenes.is_empty() }
+fn Idea.long(i: Idea) -> f64 {
+    let t: f64 = 0.0
+    for x in i.scenes { t += x.seconds }
+    t
+}
+
+/// Saves the open idea a moment after the last letter, and right away when it closes.
+fn State.keep_idea(mut s: State) {
+    if !s.idea_new { return }
+    s.idea_new = false
+    if !s.idea.empty() || s.idea.id != "" { s.ask("idea_save", "[${std.json.encode(s.idea)}]", if s.idea.id == "" { "new" } else { "" }) }
+}
+
+priv fn State.wrote(mut s: State) {
+    s.idea_new = true
+    s.idea_turn += 1
+}
+
+fn ideas(s: State, mut v: native.View<Msg>, look: Look) {
+    v.col("ideas", native.Style { flex: 1.0, background: look.ground }) { mut v => {
+        under(mut v, "Ideas", "Back to your designs", look) { mut v => () }
+        v.row("new", native.Style { padding_x: L, padding_bottom: M }) { mut v => button(mut v, "add", "lightbulb", "New idea", .Main, look, .IdeaOpen("")) }
+        v.scroll("list", native.Style { flex: 1.0, padding_bottom: v.env.bottom + XL }) { mut v => {
+            if s.ideas.is_empty() { nothing(mut v, "calf", "What will you make?", "Write down an idea, list its scenes, then film them one by one.", look) }
+            for i in s.ideas {
+                v.row("i-${i.id}", native.Style { min_height: ROW, padding_left: L, padding_right: XS, gap: L, align: .Center, press_background: look.well }) { mut v => {
+                    v.on_press(.IdeaOpen(i.id.clone()))
+                    v.label("${i.name}, idea")
+                    icon(mut v, "icon", if i.scenes.is_empty() { "lightbulb" } else { "clapperboard" }, 24.0, look.act)
+                    v.col("words", native.Style { flex: 1.0, padding_y: S }) { mut v => {
+                        say(mut v, "name", i.name, .Strong, look.ink)
+                        say(mut v, "note", about(i), .Note, look.soft)
+                    } }
+                    round(mut v, "drop", "trash", "Delete ${i.name}", look.soft, .IdeaDrop(i.id.clone()))
+                } }
+            }
+        } }
+    } }
+}
+
+priv fn about(i: Idea) -> str {
+    if !i.scenes.is_empty() { return if i.scenes.len() == 1 { "1 scene, ${secs(i.long())}" } else { "${i.scenes.len()} scenes, ${secs(i.long())}" } }
+    let line = i.notes.split("\n")[0].clone()
+    if line == "" { "Nothing written yet" } else { line }
+}
+
+/// Whole seconds without a point.
+fn secs(t: f64) -> str { if t == t.to_i64().to_f64() { "${t.to_i64()} s" } else { "${tenths(t)} s" } }
+
+fn idea(s: State, mut v: native.View<Msg>, look: Look) {
+    v.after("keep-${s.idea_turn}", 900.0, .IdeaKeep)
+    v.col("idea", native.Style { flex: 1.0, background: look.ground }) { mut v => {
+        under(mut v, "Idea", "Back to your ideas", look) { mut v => () }
+        v.scroll("page", native.Style { flex: 1.0, padding_bottom: L }) { mut v => {
+            let one = native.Style { margin_x: L, ..typed(mut v, look) }
+            v.field("name", s.idea.name, native.Field { placeholder: "What is it called?", return_key: .Next, tint: look.act, max_length: 60, placeholder_color: look.soft }, one) { move t => .IdeaName(t) }
+            v.space("gap", native.Style { height: M })
+            let more = native.Style { margin_x: L, padding_y: M, height: 144.0, ..typed(mut v, look) }
+            v.field("notes", s.idea.notes, native.Field { placeholder: "Notes, or what you want to say", multiline: true, tint: look.act, placeholder_color: look.soft }, more) { move t => .IdeaNotes(t) }
+            v.space("gap2", native.Style { height: XL })
+            legend(mut v, "scenes", if s.idea.scenes.is_empty() { "Scenes" } else { "Scenes, ${secs(s.idea.long())} in all" }, look)
+            for k in 0..s.idea.scenes.len() { scene(mut v, k, s.idea.scenes.len(), s.idea.scenes[k], look) }
+            entry(mut v, "more", "plus", "Add a scene", look, .SceneAdd)
+        } }
+        v.row("go", native.Style { padding_x: L, padding_top: S, padding_bottom: std.num.max(v.env.bottom, v.env.keyboard) + M }) { mut v => {
+            button(mut v, "make", "clapperboard", "Start the video", if s.idea.empty() { .Off } else { .Main }, look, if s.idea.empty() { .Toast("Write something down first") } else { .Story })
+        } }
+    } }
+}
+
+priv fn scene(mut v: native.View<Msg>, k: u64, many: u64, x: Scene, look: Look) {
+    v.col("s$k", native.Style { padding_left: L, padding_right: XS, padding_bottom: M }) { mut v => {
+        v.row("words", native.Style { gap: S, align: .Center }) { mut v => {
+            v.col("number", native.Style { width: XXL, height: XXL, radius: R_SMALL, background: look.tint, align: .Center, justify: .Center }) { mut v => say(mut v, "text", "${k + 1}", .Label, look.act) }
+            let how = native.Style { flex: 1.0, ..typed(mut v, look) }
+            v.field("text", x.text, native.Field { placeholder: "What happens?", return_key: .Done, tint: look.act, max_length: 300, placeholder_color: look.soft }, how) { move t => .SceneText(k, t) }
+            round(mut v, "drop", "x", "Remove scene ${k + 1}", look.soft, .SceneDrop(k))
+        } }
+        v.row("time", native.Style { height: TARGET, padding_left: XXL + S, align: .Center }) { mut v => {
+            round(mut v, "less", "minus", "Scene ${k + 1} shorter", look.ink, .SceneTime(k, -1.0))
+            v.col("long", native.Style { width: XXL + S, align: .Center }) { mut v => say(mut v, "text", secs(x.seconds), .Label, look.ink) }
+            round(mut v, "longer", "plus", "Scene ${k + 1} longer", look.ink, .SceneTime(k, 1.0))
+            v.space("rest", native.Style { flex: 1.0 })
+            if k > 0 { round(mut v, "up", "arrow-up", "Scene ${k + 1} earlier", look.ink, .SceneMove(k, k - 1)) }
+            if k + 1 < many { round(mut v, "down", "arrow-down", "Scene ${k + 1} later", look.ink, .SceneMove(k, k + 1)) }
+        } }
+    } }
+}
+
+fn noting(s: State) -> bool { s.doc.pages[s.page].note != "" }
+
+/// What this page of a story is about, above the page.
+fn noted(s: State, mut v: native.View<Msg>, y: f32, look: Look) {
+    if !noting(s) { return }
+    let note = s.doc.pages[s.page].note.clone()
+    v.row("noted", native.Style { position: .Absolute, left: L, right: L, top: y + S, height: ROW, padding_left: L, padding_right: XS, gap: S, radius: R_CARD, background: look.surface, align: .Center }) { mut v => {
+        v.col("words", native.Style { flex: 1.0 }) { mut v => {
+            say(mut v, "scene", "Scene ${s.page + 1}", .Note, look.soft)
+            say(mut v, "note", note, .Label, look.ink)
+        } }
+        round(mut v, "film", "video", "Film this scene", look.act, .Film)
+    } }
+}
+
+const PACES: [(i64, str); 3] = [(110, "Slow"), (150, "Normal"), (190, "Fast")]
+
+const SHUTTER: f32 = 80.0
+
+/// The camera, over everything else. It is always dark, like every camera.
+fn studio(s: State, mut v: native.View<Msg>) {
+    let look = Look.of(true)
+    let script = if s.scripting { "" } else { s.doc.pages[s.page].note.clone() }
+    let busy = s.lens == "counting" || s.lens == "filming"
+    v.col("studio", native.Style { position: .Absolute, left: 0.0, right: 0.0, top: 0.0, bottom: 0.0, background: NIGHT }) { mut v => {
+        v.native("lens", "Lens", "{\"front\":${if s.selfie { 1i64 } else { 0i64 }},\"wait\":${s.wait},\"pace\":${s.pace},\"script\":${native.quoted(script)}}", native.Style { flex: 1.0 }) { mut v => v.on_event("onLens") { move e => .Lens(e.body.clone()) } }
+        v.row("top", native.Style { position: .Absolute, left: 0.0, right: 0.0, top: v.env.top, height: BAR, padding_x: XS, gap: S, align: .Center }) { mut v => {
+            if !busy { round(mut v, "close", "x", "Close the camera", MILK, .FilmEnd) }
+            v.space("mid", native.Style { flex: 1.0 })
+            if s.lens == "ready" && !s.scripting {
+                round(mut v, "words", "scroll-text", "What you want to say", if script == "" { MILK } else { TAG }, .Script)
+                v.row("timer", native.Style { height: TARGET, padding_x: M, gap: XS, align: .Center, press_opacity: 0.5 }) { mut v => {
+                    v.on_press(.Wait)
+                    v.label(if s.wait == 0 { "Timer off" } else { "Timer ${s.wait} seconds" })
+                    icon(mut v, "icon", "timer", 24.0, if s.wait == 0 { MILK } else { TAG })
+                    say(mut v, "text", if s.wait == 0 { "Off" } else { "${s.wait} s" }, .Label, if s.wait == 0 { MILK } else { TAG })
+                } }
+                round(mut v, "turn", "switch-camera", "Other camera", MILK, .Selfie)
+            }
+            if s.lens == "filming" {
+                v.after("tick-${s.filmed}", 1000.0, .Tick)
+                v.row("clock", native.Style { height: CHIP, padding_x: M, gap: S, radius: CHIP / 2.0, background: look.danger, align: .Center }) { mut v => say(mut v, "text", "${s.filmed / 60}:${if s.filmed % 60 < 10 { "0" } else { "" }}${s.filmed % 60}", .Strong, look.on_danger) }
+                v.space("end", native.Style { flex: 1.0 })
+            }
+        } }
+        if s.lens == "failed" { v.col("sorry", native.Style { position: .Absolute, left: L, right: L, top: v.env.height * 0.3 }) { mut v => nothing(mut v, "calf", "The camera isn't working", "Another app may be using it. Close that app and try again.", look) } }
+        if s.scripting { script_of(s, mut v, look) }
+        else { v.col("bottom", native.Style { position: .Absolute, left: 0.0, right: 0.0, bottom: v.env.bottom + XL, gap: L }) { mut v => {
+            if s.lens == "ready" && script != "" { v.row("paces", native.Style { gap: S, justify: .Center }) { mut v => { for (n, label) in PACES { chip(mut v, "p$n", label, s.pace == n, look, .Pace(n)) } } } }
+            if s.lens == "filmed" { v.row("choose", native.Style { padding_x: L, gap: S }) { mut v => {
+                button(mut v, "again", "rotate-ccw", "Film again", .Quiet, look, .FilmAgain)
+                button(mut v, "use", "check", "Use it", .Main, look, .FilmUse)
+            } } }
+            else if s.lens == "ready" || busy {
+                v.col("shutter", native.Style { width: SHUTTER, height: SHUTTER, radius: SHUTTER / 2.0, border_width: 4.0, border_color: MILK, margin_x: (v.env.width - SHUTTER) / 2.0, align: .Center, justify: .Center, press_scale: 0.92 }) { mut v => {
+                    v.on_press(.Shutter)
+                    v.label(if s.lens == "filming" { "Stop filming" } else if s.lens == "counting" { "Stop the timer" } else { "Start filming" })
+                    let size = v.spring("size", if busy { 32.0 } else { 64.0 }, native.SNAPPY)
+                    v.space("dot", native.Style { width: size, height: size, radius: if busy { R_SMALL } else { 32.0 }, background: look.danger })
+                } }
+            }
+        } } }
+    } }
+}
+
+/// Where the words for the camera are written.
+priv fn script_of(s: State, mut v: native.View<Msg>, look: Look) {
+    v.col("script", native.Style { position: .Absolute, left: 0.0, right: 0.0, bottom: 0.0, padding_top: L, padding_bottom: std.num.max(v.env.bottom, v.env.keyboard) + L, gap: M, radius_top_left: R_SHEET, radius_top_right: R_SHEET, background: look.surface }) { mut v => {
+        v.col("title", native.Style { padding_x: L }) { mut v => say(mut v, "text", "What you want to say", .Heading, look.ink) }
+        let how = native.Style { margin_x: L, padding_y: M, height: 144.0, ..typed(mut v, look) }
+        v.field("say", s.doc.pages[s.page].note, native.Field { placeholder: "It rolls by next to the camera while you film", multiline: true, autofocus: true, tint: look.act, placeholder_color: look.soft }, how) { move t => .Note(t) }
+        v.row("go", native.Style { padding_x: L }) { mut v => button(mut v, "done", "check", "Done", .Main, look, .Script) }
+    } }
+}
+
+@derive(std.Json)
+struct Seen { what: str = "", path: str = "" }
+
+/// Messages of the ideas. Everything else goes on to the camera.
+fn idea_msg(mut s: State, move msg: Msg, mut cmds: native.Cmds<Msg>) {
+    match move msg {
+        .IdeaOpen(id) => {
+            s.idea = Idea {}
+            for i in s.ideas { if id != "" && i.id == id { s.idea = i.clone() } }
+            s.idea_new = false
+            s.place = .Idea
+        }
+        .IdeaName(t) => {
+            s.idea.name = move t
+            s.wrote()
+        }
+        .IdeaNotes(t) => {
+            s.idea.notes = move t
+            s.wrote()
+        }
+        .IdeaKeep => { if !s.busy("idea_save") { s.keep_idea() } else { s.idea_turn += 1 } }
+        .IdeaDrop(id) => {
+            for i in s.ideas { if i.id == id { s.dropped = i.clone() } }
+            s.ideas.retain { i => i.id != id }
+            s.ask("idea_drop", "[${native.quoted(id)}]", "")
+            s.say("Idea deleted")
+        }
+        .IdeaBack => {
+            s.toast = ""
+            s.ask("idea_save", "[${std.json.encode(s.dropped)}]", "back")
+        }
+        .SceneAdd => {
+            s.idea.scenes.push(Scene {})
+            s.wrote()
+            cmds.haptic(.Light)
+        }
+        .SceneText(k, t) => {
+            if k < s.idea.scenes.len() { s.idea.scenes[k].text = move t }
+            s.wrote()
+        }
+        .SceneTime(k, by) => {
+            if k < s.idea.scenes.len() { s.idea.scenes[k].seconds = std.num.clamp(s.idea.scenes[k].seconds + by, 1.0, 120.0) }
+            s.wrote()
+            cmds.haptic(.Select)
+        }
+        .SceneMove(from, to) => {
+            if from < s.idea.scenes.len() && to < s.idea.scenes.len() {
+                let x = s.idea.scenes[from].clone()
+                s.idea.scenes[from] = s.idea.scenes[to].clone()
+                s.idea.scenes[to] = move x
+            }
+            s.wrote()
+            cmds.haptic(.Select)
+        }
+        .SceneDrop(k) => {
+            if k < s.idea.scenes.len() { let _ = s.idea.scenes.remove(k) catch { _ => return } }
+            s.wrote()
+        }
+        .Story => {
+            s.keep_idea()
+            if !s.busy("story") { s.ask("story", "[${std.json.encode(s.idea)}]", "") }
+        }
+        other => film_msg(mut s, move other, mut cmds)
+    }
+}
+
+/// Messages of the camera.
+fn film_msg(mut s: State, move msg: Msg, mut cmds: native.Cmds<Msg>) {
+    match move msg {
+        .Film => {
+            s.hush(mut cmds)
+            if !s.busy("film") { s.ask("film", "[]", "") }
+        }
+        .FilmEnd => {
+            s.filming = false
+            s.scripting = false
+        }
+        .Lens(body) => {
+            let got = std.json.decode<Seen>(body) catch { _ => return }
+            if got.what == "filming" { s.filmed = 0 }
+            if got.what == "short" {
+                s.say("That was too short. Film a little longer")
+                return
+            }
+            s.lens = got.what.clone()
+            if got.what == "filmed" { s.film_path = got.path.clone() }
+        }
+        .Tick => { if s.lens == "filming" { s.filmed += 1 } }
+        .Shutter => cmds.call("stage", "lens", "[\"film\"]")
+        .FilmAgain => {
+            s.lens = "off"
+            cmds.call("stage", "lens", "[\"again\"]")
+        }
+        .FilmUse => {
+            cmds.call("stage", "lens", "[\"hush\"]")
+            s.filming = false
+            s.ask("filmed", "[${native.quoted(s.film_path)}]", "")
+        }
+        .Selfie => {
+            s.selfie = !s.selfie
+            s.lens = "off"
+        }
+        .Wait => { s.wait = if s.wait == 0 { 3 } else if s.wait == 3 { 10 } else { 0 } }
+        .Pace(n) => { s.pace = n }
+        .Script => {
+            if !s.scripting { s.step() }
+            s.scripting = !s.scripting
+            if !s.scripting {
+                cmds.blur()
+                s.push(mut cmds)
+            }
+        }
+        .Note(t) => { s.doc.pages[s.page].note = move t }
+        _ => ()
+    }
+}
+
+/// A film goes where the page waits for one, or else it is the new background.
+fn take_in(mut s: State, p: Photo, mut cmds: native.Cmds<Msg>) {
+    s.photos.insert(0, p.clone()) catch { _ => () }
+    let room: i64 = 0
+    for l in s.doc.pages[s.page].layers { if room == 0 && l.kind == "image" && l.src == "" { room = l.id } }
+    if room == 0 {
+        s.step()
+        room = s.doc.pages[s.page].next_id()
+        let l = Layer { id: room, kind: "image", x: s.doc.width / 2.0, y: s.doc.height / 2.0, w: s.doc.width, h: s.doc.height, ..Layer {} }
+        s.doc.pages[s.page].layers.insert(0, move l) catch { _ => return }
+    }
+    s.picked = [room]
+    use_photo(mut s, p, mut cmds)
+    // The film decides how long the page is now.
+    s.doc.pages[s.page].seconds = 0.0
+    s.picked = []
+    s.panel = .None
+    s.push(mut cmds)
+    s.say(if s.page + 1 < s.doc.pages.len() && s.doc.pages[s.page + 1].note != "" { "Filmed. Swipe on to the next scene when you're ready" } else { "Filmed and added" })
+}

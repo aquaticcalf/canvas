@@ -27,7 +27,7 @@ final class Painter {
 
     void page(Canvas c, Doc d, boolean clear) {
         if (!clear) background(c, d);
-        for (Doc.Layer l : d.layers) if (!l.hidden) layer(c, l);
+        for (Doc.Layer l : d.layers) if (!l.hidden && (time >= 0 || d.shows(l, null))) layer(c, l);
     }
 
     void background(Canvas c, Doc d) {
@@ -133,7 +133,7 @@ final class Painter {
         if (l.flipX || l.flipY) c.scale(l.flipX ? -1 : 1, l.flipY ? -1 : 1);
         switch (l.kind) {
             case "image": image(c, l); break;
-            case "text": { int seen = time >= 0 && l.enter.equals("type") ? typed(l, time) : -1; if (seen < 0 || seen >= l.text.length()) words(l).draw(c); else { c.save(); if (words(l).only(c, seen)) words(l).draw(c); c.restore(); } break; }
+            case "text": { int seen = time < 0 ? -1 : l.enter.equals("type") ? typed(l, time) : l.enter.equals("said") && l.said.length > 0 ? words(l).upTo(word(l, time)) : -1; if (seen < 0 || seen >= l.text.length()) words(l).draw(c); else { c.save(); if (words(l).only(c, seen)) words(l).draw(c); c.restore(); } if (time >= 0 && l.said.length > 0 && l.stroke >>> 24 != 0) words(l).light(c, word(l, time), l.stroke); break; }
             case "shape": shape(c, l); break;
             case "line": rule(c, l); break;
             case "draw": ink(c, l); break;
@@ -224,7 +224,11 @@ final class Painter {
         shader.setLocalMatrix(matrix);
         fill.setShader(shader);
         fill.setColor(0xff000000);
-        c.drawPath(path, fill);
+        float[] grid = time >= 0 && l.sway.equals("deep") && !l.depth.isEmpty() ? Depth.grid(new java.io.File(home == null ? Photos.folder : home, l.depth), wait, later) : null;
+        if (grid != null) {
+            fill.setShader(null); c.save(); c.clipPath(path); c.translate(-hw - l.cropX * iw * kx, -hh - l.cropY * ih * ky);
+            c.drawBitmapMesh(b, Depth.MESH, Depth.MESH, Depth.net(grid, time - l.starts, iw * kx, ih * ky), 0, null, 0, fill); c.restore();
+        } else c.drawPath(path, fill);
         fill.setShader(null);
         if (!cut && l.strokeW > 0) stroke(c, l);
         if (!l.border.isEmpty()) Border.over(c, l, fill, box);
@@ -382,8 +386,12 @@ final class Painter {
         String out = l.keys.length > 0 ? "|solid" : "";
         if (l.kind.equals("draw")) { if (l.enter.equals("draw") && t - l.starts < DRAWS) out += "|" + t; else if (l.sway.equals("boil")) out += "|b" + (int) ((t - l.starts) * 7); }
         if (l.words() && l.enter.equals("type")) out += "|t" + typed(l, t);
+        if (l.words() && l.said.length > 0) out += "|w" + word(l, t);
+        if (l.sway.equals("deep") && !l.depth.isEmpty()) out += "|" + t;
         return out;
     }
+    /** Which word of a caption is being said. */
+    private static int word(Doc.Layer l, float t) { int i = 0; while (i + 1 < l.said.length && l.said[i + 1] <= t - l.starts) i++; return i; }
     private static int typed(Doc.Layer l, float t) { return (int) Math.min(l.text.length() * 2 + 1, Math.max(0, (t - l.starts) * 18)); }
 
     /** One page comes in over another. `p` runs from 0 to 1. */
@@ -528,6 +536,15 @@ final class Painter {
             if (row > 0) p.addRect(-width / 2 - room, -height / 2 - room, width / 2 + room, -height / 2 + layout.getLineBottom(row - 1), Path.Direction.CW);
             p.addRect(-width / 2 - room, -height / 2 + layout.getLineTop(row) - (row == 0 ? room : 0), -width / 2 + layout.getPrimaryHorizontal(at), -height / 2 + layout.getLineBottom(row) + room * .5f, Path.Direction.CW);
             c.clipPath(p); return true;
+        }
+
+        /** Where the words begin and end in the text. */
+        private int[] range(int word) { int i = 0, n = text.length(); for (int k = 0; ; k++) { while (i < n && Character.isWhitespace(text.charAt(i))) i++; int a = i; while (i < n && !Character.isWhitespace(text.charAt(i))) i++; if (k == word || i >= n) return new int[]{a, i}; } }
+        int upTo(int word) { return range(word)[1]; }
+        /** The word that is being said, in another color. */
+        void light(Canvas c, int word, int color) {
+            int[] r = range(word); if (arc != null || r[1] <= r[0]) return; int row = layout.getLineForOffset(r[0]); float a = layout.getPrimaryHorizontal(r[0]), b = layout.getLineForOffset(r[1]) == row ? layout.getPrimaryHorizontal(r[1]) : layout.getLineRight(row);
+            Shader keep = paint.getShader(); paint.setShader(null); c.save(); c.clipRect(-width / 2 + a - size * .02f, -height / 2 + layout.getLineTop(row) - size * .3f, -width / 2 + b + size * .02f, -height / 2 + layout.getLineBottom(row) + size * .3f); run(c, 0, 0, color); c.restore(); paint.setShader(keep);
         }
 
         private void run(Canvas c, float dx, float dy, int color) {

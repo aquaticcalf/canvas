@@ -105,6 +105,24 @@ public final class Device extends ContextWrapper {
             List<Sounds.Track> all = r.tracks(true); float[] gain = null; for (Sounds.Track t : all) if (t.duck) gain = t.gain;
             near(gain[50], 1, .01, "before the voice"); near(gain[150], .22, .02, "during the voice"); near(gain[320], 1, .01, "after it");
         });
+        test("said", () -> {
+            copy("said.wav", "assets/said.wav"); File f = new File(home, "assets/said.wav"); Sounds.Pcm p = Sounds.get(f); double[] far = {0};
+            List<Ears.Word> words = Ears.words(p, 0, p.seconds(), x -> far[0] = x, () -> false); StringBuilder all = new StringBuilder(); for (Ears.Word w : words) all.append(String.format("%s@%.1f ", w.text, w.from)); say("     " + all);
+            for (String w : new String[]{"fellow", "Americans", "country"}) if (all.indexOf(w) < 0) throw new AssertionError("Didn't hear " + w); if (far[0] <= 0) throw new AssertionError("Didn't say how far it is");
+            try { Ears.words(p, 0, p.seconds(), x -> {}, () -> true); throw new AssertionError("Didn't stop"); } catch (IOException e) { if (!"stopped".equals(e.getMessage())) throw e; }
+            Sounds.Pcm q = Sounds.get(f, "clean"); near(q.seconds(), p.seconds(), .05, "seconds"); int most = 0; for (byte b : q.peaks) most = Math.max(most, b); if (most < 30) throw new AssertionError("The voice is gone: " + most);
+        });
+        test("follow", () -> {
+            copy("cat.mp4", "assets/cat.mp4"); Matte m; File at = new File(home, "assets/m.bin");
+            try (Clip k = Clip.open(new File(home, "assets/cat.mp4"), "video", 720)) { m = Matte.make(k, 0, 1, Collections.singletonList(new float[]{180 / 640f, 240 / 480f, 1}), Brain.follow(), x -> {}, () -> false); } finally { Brain.letGo(); }
+            m.save(at); say("     " + m.at.length + " looks, " + at.length() + " bytes"); m = Matte.read(at);
+            for (double t : new double[]{0, .4, .75, .95}) { float[] a = m.alpha(t, 320, 240); double x = 0, y = 0, n = 0; for (int i = 0; i < a.length; i++) { x += a[i] * (i % 320); y += a[i] * (i / 320); n += a[i]; } near(x / n * 2, 180 + 80 * t, 9, "x at " + t); near(y / n * 2, 240 + 60 * Math.sin(2 * t), 9, "y at " + t); near(n * 4, Math.PI * 90 * 70, 2200, "size at " + t); }
+            File to = new File(in, "matte"); to.mkdirs();
+            for (String how : new String[]{"cut", "hide", "blur", "color", "glow", "dark"}) {
+                Reel r = new Reel(new JSONObject("{\"width\":640,\"height\":480,\"pages\":[{\"id\":1,\"color\":4294946117,\"layers\":[{\"id\":1,\"kind\":\"image\",\"src\":\"assets/cat.mp4\",\"clip\":\"video\",\"clip_to\":1,\"clip_long\":4,\"x\":320,\"y\":240,\"w\":640,\"h\":480,\"matte\":\"assets/m.bin\",\"matte_how\":\"" + how + "\"}]}]}"), home);
+                try (Reel.Frames f = new Reel.Frames(r, 640, 480, false); OutputStream o = new FileOutputStream(new File(to, how + ".png"))) { f.draw(.77); f.out.compress(android.graphics.Bitmap.CompressFormat.PNG, 100, o); }
+            }
+        });
         test("beats", () -> { for (String t : new String[]{"sunny", "bounce", "strut"}) { double[] b = Beat.beats(Sounds.get(Library.sound(c, "tune:" + t))); double step = (b[b.length - 1] - b[0]) / (b.length - 1); say("     " + t + " " + 60 / step); near(60 / step, t.equals("sunny") ? 112 : t.equals("bounce") ? 124 : 96, 2, t); } });
         test("voices", () -> { for (String v : new String[]{"high", "low", "robot", "echo", "phone", "hall"}) { Sounds.Pcm p = Sounds.get(new File(in, "tone.mp3"), v); near(p.frames, Sounds.get(new File(in, "tone.mp3")).frames, 0, v); int turns = 0; for (int i = 48000; i < 96000; i++) if (p.of.get(2 * i) < 0 && p.of.get(2 * i + 2) >= 0) turns++; say("     " + v + " " + turns); if (v.equals("high")) near(turns, 660, 25, v); if (v.equals("low")) near(turns, 317, 25, v); } });
         test("mp4", () -> { long t = System.nanoTime(); if (!Film.mp4(new Reel(film[0], home), new File(in, "out.mp4"), 360, 30, x -> {})) throw new AssertionError("no sound"); say("     " + (System.nanoTime() - t) / 1_000_000 + " ms for " + new Reel(film[0], home).seconds() + " s"); });

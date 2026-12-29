@@ -492,3 +492,65 @@ test "a text style is kept as a part of the page, so it fits every size" {
     on(mut s, .StyleUse(0), mut c)
     assert s.layer().size == 24.0
 }
+
+test "captions come and go with the voice, a few words at a time" {
+    let s = filmed()
+    let c = native.Cmds<Msg> {}
+    let said: Vec<Spoken> = [Spoken { t: "Hello", a: 1.0, b: 1.4 }, Spoken { t: "there.", a: 1.4, b: 1.9 }, Spoken { t: "Moo", a: 3.0, b: 3.5 }]
+    caption(mut s, "layer:1", said, mut c)
+    let l = s.doc.pages[0].layers.clone()
+    assert l.len() == 4 && s.doc.captions() == 2
+    assert l[2].text == "Hello there." && l[2].starts == 1.0 && l[2].said.len() == 2
+    assert l[2].ends > 2.1 && l[2].ends < 2.2 && l[3].starts == 3.0
+    on(mut s, .CapStyle("loud"), mut c)
+    assert s.doc.pages[0].layers[2].font == "anton" && s.doc.pages[0].layers[2].text == "Hello there."
+    // Writing them down again doesn't leave the old ones there.
+    caption(mut s, "layer:1", said, mut c)
+    assert s.doc.captions() == 2 && s.doc.cap_style() == "loud"
+    on(mut s, .CapDrop, mut c)
+    assert s.doc.captions() == 0
+}
+
+test "words go between the photo and who is in front" {
+    let s = State { place: .Editor, picked: [1], doc: Design { pages: [Page { layers: [Layer { id: 1, kind: "image", src: "a.jpg" }, Layer { id: 2, kind: "shape" }] }] } }
+    let c = native.Cmds<Msg> {}
+    behind(mut s, 1, "m.png", 0.3, mut c)
+    let l = s.doc.pages[0].layers.clone()
+    assert l.len() == 4 && l[1].kind == "text" && l[2].mask == "m.png" && l[3].id == 2
+    assert l[0].group == l[2].group && l[0].group != 0 && l[1].group == 0
+}
+
+test "depth is looked at once, and then only switched" {
+    let s = State { place: .Editor, picked: [1], doc: Design { pages: [Page { layers: [Layer { id: 1, kind: "image", src: "a.jpg" }] }] } }
+    let c = native.Cmds<Msg> {}
+    on(mut s, .Deep("soft"), mut c)
+    assert s.asks.len() == 1 && s.layer().soft == 0.0
+    smart_answer(mut s, Ask { method: "depth", about: "1:soft" }, "d.png", mut c)
+    assert s.layer().depth == "d.png" && s.layer().soft == 0.5
+    on(mut s, .Deep("deep"), mut c)
+    assert s.asks.len() == 1 && s.layer().sway == "deep"
+}
+
+test "an idea with scenes becomes a video that is filmed page by page" {
+    let s = State { place: .Ideas }
+    let c = native.Cmds<Msg> {}
+    on(mut s, .IdeaOpen(""), mut c)
+    on(mut s, .IdeaName("Cat reel"), mut c)
+    on(mut s, .SceneAdd, mut c)
+    on(mut s, .SceneText(0, "Cat wakes up"), mut c)
+    on(mut s, .SceneAdd, mut c)
+    on(mut s, .SceneText(1, "Cat eats"), mut c)
+    on(mut s, .SceneTime(1, 2.0), mut c)
+    on(mut s, .SceneMove(1, 0), mut c)
+    assert s.idea.scenes[0].text == "Cat eats" && s.idea.scenes[0].seconds == 5.0 && s.idea.long() == 8.0
+    on(mut s, .IdeaKeep, mut c)
+    assert s.asks.len() == 1 && s.asks[0].method == "idea_save"
+    on(mut s, .IdeaKeep, mut c)
+    assert s.asks.len() == 1
+    s.asks = []
+    s.place = .Editor
+    s.doc = Design { pages: [Page { note: "Cat eats", seconds: 5.0, layers: [Layer { id: 1, kind: "image", w: 1080.0, h: 1920.0 }] }, Page { id: 2, note: "Cat wakes up" }] }
+    take_in(mut s, Photo { src: "assets/a.mp4", w: 1080.0, h: 1920.0, clip: "video", long: 7.0 }, mut c)
+    let p = s.doc.pages[0].clone()
+    assert p.layers.len() == 1 && p.layers[0].src == "assets/a.mp4" && p.seconds == 0.0 && p.long() == 7.0
+}

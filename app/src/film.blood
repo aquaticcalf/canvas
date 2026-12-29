@@ -33,6 +33,7 @@ fn film(s: State, mut v: native.View<Msg>, look: Look) {
                 tool(mut v, "beats", "drum", "Find the beat", !x.beats.is_empty(), look, .Beats)
                 tool(mut v, "duck", "ear", "Hush for voices", x.duck, look, .Duck)
             }
+            tool(mut v, "captions", "captions", "Captions", false, look, .Caption)
             tool(mut v, "voices", "mic-vocal", "Voice effect", s.tab == "voices" || x.voice != "", look, .Tab(if s.tab == "voices" { "" } else { "voices" }))
             tool(mut v, "twin", "copy", "Duplicate", false, look, .SoundTwin)
             tool(mut v, "remove", "trash", "Delete", false, look, .SoundDrop)
@@ -63,7 +64,8 @@ fn film(s: State, mut v: native.View<Msg>, look: Look) {
         tool(mut v, "freeze", "snowflake", "Freeze", false, look, .Cut("freeze"))
         tool(mut v, "music", "music", "Music", false, look, .Show(.Music))
         tool(mut v, "voice", "mic", "Voice-over", false, look, .Voice)
-        tool(mut v, "clip", "video", "Video", false, look, .Show(.Photos))
+        tool(mut v, "camera", "video", "Film", false, look, .Film)
+        tool(mut v, "clip", "upload", "Video", false, look, .Show(.Photos))
         if s.doc.beats() { tool(mut v, "beat", "drum", "To the beat", false, look, .ToBeat) }
     } }
 }
@@ -111,7 +113,7 @@ priv fn song(s: State, mut v: native.View<Msg>, src: str, name: str, note: str, 
 }
 
 const TURNS: [(str, str, str); 10] = [("", "None", "x"), ("fade", "Fade", "blend"), ("push", "Push", "arrow-left"), ("slide", "Slide over", "layers-2"), ("rise", "Rise", "arrow-up"), ("wipe", "Wipe", "half"), ("circle", "Circle", "circle-dot"), ("zoom", "Zoom", "maximize"), ("flash", "Flash", "zap"), ("flip", "Flip", "flip-x")]
-const VOICES: [(str, str); 7] = [("", "As it is"), ("high", "Chipmunk"), ("low", "Deep"), ("robot", "Robot"), ("echo", "Echo"), ("phone", "Phone"), ("hall", "Big hall")]
+const VOICES: [(str, str); 8] = [("", "As it is"), ("clean", "Only the voice"), ("high", "Chipmunk"), ("low", "Deep"), ("robot", "Robot"), ("echo", "Echo"), ("phone", "Phone"), ("hall", "Big hall")]
 const RAMPS: [(str, str); 6] = [("", "Steady"), ("in", "Speeds up"), ("out", "Slows down"), ("bullet", "Slow middle"), ("hero", "Fast middle"), ("jumps", "Jumps")]
 
 fn cut(s: State, l: Layer, mut v: native.View<Msg>, look: Look) {

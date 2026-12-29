@@ -225,7 +225,7 @@ final class Stage extends View {
         } else painter.background(c, doc);
         for (int i = 0; i < doc.layers.size(); i++) {
             Doc.Layer l = doc.layers.get(i);
-            if (!l.hidden) drawLayer(c, l);
+            if (!l.hidden && (painter.time >= 0 || doc.shows(l, picked))) drawLayer(c, l);
         }
     }
 
@@ -364,7 +364,7 @@ final class Stage extends View {
     private Doc.Layer at(float px, float py) {
         for (int i = doc.layers.size() - 1; i >= 0; i--) {
             Doc.Layer l = doc.layers.get(i);
-            if (l.hidden || !hits(l, px, py, 0)) continue;
+            if (l.hidden || !doc.shows(l, picked) || !hits(l, px, py, 0)) continue;
             // A tap through the empty part of a cutout or shape reaches what is behind it.
             if (l.image() && !l.mask.isEmpty()) {
                 Bitmap b = painter.last.get(l.id);

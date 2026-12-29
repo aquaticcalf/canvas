@@ -2,3 +2,13 @@
 .blood-native/
 .blood/
 __pycache__/
+# tools/models.sh fetches these
+app/assets/models/eraser.onnx
+app/assets/models/clean.onnx
+app/assets/models/sharpen.onnx
+app/assets/models/depth.onnx
+app/assets/models/ears.bin
+app/assets/models/follow-eyes.onnx
+app/assets/models/follow-hand.onnx
+app/assets/models/follow-recall.onnx
+app/assets/models/follow-store.onnx

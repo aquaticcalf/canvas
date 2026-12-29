@@ -18,6 +18,7 @@ final class Extra {
             case "Hue": return new Hue(context, send);
             case "Tape": return new Tape(context, send);
             case "Cutter": return new Tape.Cutter(context, send);
+            case "Lens": return new Lens(context, send);
             default: return null;
         }
     }
@@ -29,6 +30,7 @@ final class Extra {
         else if (v instanceof Hue) ((Hue) v).configure(props);
         else if (v instanceof Tape) ((Tape) v).configure(props);
         else if (v instanceof Tape.Cutter) ((Tape.Cutter) v).configure(props);
+        else if (v instanceof Lens) ((Lens) v).configure(props);
         else return false;
         return true;
     }

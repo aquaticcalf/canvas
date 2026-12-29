@@ -142,7 +142,7 @@ fn State.top_page(s: State) -> i64 {
 /// What is heard after a moment moves along with the pages.
 priv fn State.shift(mut s: State, after: f64, by: f64) { for x in mut s.doc.sounds { if x.at >= after - 0.01 { x.at = std.num.max(0.0, x.at + by) } } }
 
-priv fn State.begins(s: State, page: u64) -> f64 {
+fn State.begins(s: State, page: u64) -> f64 {
     let t = 0.0
     for i in 0..page { t += s.doc.pages[i].long() }
     t
@@ -369,6 +369,10 @@ fn cut_msg(mut s: State, move msg: Msg, mut cmds: native.Cmds<Msg>) {
         .ToBeat => to_beat(mut s, mut cmds)
         .SoundVoice(how) => {
             let .Some(i) = s.sound() else { return }
+            if how == "clean" {
+                smart_msg(mut s, .Clean("sound:${s.doc.sounds[i].id}", s.doc.sounds[i].src.clone()), mut cmds)
+                return
+            }
             s.step_all()
             s.doc.sounds[i].voice = move how
             s.push_all(mut cmds)
@@ -440,6 +444,6 @@ fn cut_msg(mut s: State, move msg: Msg, mut cmds: native.Cmds<Msg>) {
             let _ = s.brand.styles.remove(i) catch { _ => return }
             s.ask("brand_styles", "[${std.json.encode(s.brand.styles)}]", "")
         }
-        _ => ()
+        other => smart_msg(mut s, move other, mut cmds)
     }
 }

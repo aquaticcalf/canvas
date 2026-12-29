@@ -16,6 +16,8 @@ if [ ! -f "$out/deps/done" ]; then
   touch "$out/deps/done"
 fi
 if [ -z "${RUN_ONLY:-}" ]; then
+tools/models.sh
+tools/ears.sh host "$out/lib/libears.so"
 new="$(find app/src app/.blood-native/native app/.blood-native/host -name '*.blood' -newer "$out/lib/libbloodnative.so" 2>/dev/null | grep -v /native/ | head -1 || true)"
 if [ ! -f "$out/lib/libbloodnative.so" ] || [ -n "$new" ]; then
   mkdir -p "$out/layout"; cp -R "$kit/standalone/layout/workspace.blood" "$kit/standalone/layout/src" "$out/layout/"

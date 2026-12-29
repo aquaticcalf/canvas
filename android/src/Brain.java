@@ -22,7 +22,7 @@ final class Brain {
         });
     }
 
-    private static void letGo() {
+    static void letGo() {
         for (OrtSession s : open.values()) try { s.close(); } catch (OrtException ignored) {}
         open.clear();
         seen = null;
@@ -106,6 +106,19 @@ final class Brain {
         }
         return out;
     }
+
+    /** How near everything in a photo is, from 0 far away to 1 right here. */
+    static float[] depth(Bitmap photo) throws OrtException, IOException {
+        int w = photo.getWidth(), h = photo.getHeight(); float k = 518f / Math.max(w, h); int nw = Math.max(1, Math.round(w * k / 14)) * 14, nh = Math.max(1, Math.round(h * k / 14)) * 14; int[] px = pixels(Bitmap.createScaledBitmap(photo, nw, nh, true)); FloatBuffer in = floats(3 * nw * nh);
+        float[] mean = {.485f, .456f, .406f}, dev = {.229f, .224f, .225f}; for (int q = 0; q < 3; q++) for (int c : px) in.put(((c >> (16 - 8 * q) & 255) / 255f - mean[q]) / dev[q]); in.rewind();
+        float[] v = new float[nw * nh]; try (OnnxTensor t = OnnxTensor.createTensor(OrtEnvironment.getEnvironment(), in, new long[]{1, 3, nh, nw}); OrtSession.Result r = model("depth").run(Collections.singletonMap("pixel_values", t))) { ((OnnxTensor) r.get(0)).getFloatBuffer().get(v); }
+        // One stray dot shouldn't decide what far means.
+        float[] order = v.clone(); Arrays.sort(order); float lo = order[order.length / 100], hi = order[order.length - 1 - order.length / 100]; for (int i = 0; i < v.length; i++) v[i] = Math.max(0, Math.min(1, (v[i] - lo) / Math.max(1e-5f, hi - lo)));
+        return refine(photo, scale(v, nw, nh, w, h), false);
+    }
+
+    /** Someone who is followed through a video. The parts of the model are let go right after, because they are big. */
+    static Follow follow() throws OrtException, IOException { return new Follow(model("follow-eyes"), model("follow-hand"), model("follow-recall"), model("follow-store"), Art.map("models/follow.bin")); }
 
     /** Finds what the photo is about. Returns how much of each pixel to keep, from 0 to 1. */
     static float[] subject(Bitmap photo) throws OrtException, IOException {
@@ -249,7 +262,8 @@ final class Brain {
     }
 
     /** A guided filter pulls the soft edge of a mask onto the real edges in the photo. */
-    static float[] refine(Bitmap photo, float[] p) {
+    static float[] refine(Bitmap photo, float[] p) { return refine(photo, p, true); }
+    private static float[] refine(Bitmap photo, float[] p, boolean crisp) {
         int w = photo.getWidth(), h = photo.getHeight(), n = w * h, r = Math.max(2, Math.max(w, h) / 160);
         int[] px = pixels(photo);
         float[] g = new float[n], gp = new float[n], gg = new float[n];
@@ -258,7 +272,7 @@ final class Brain {
         Fx.box(g, mg, w, h, r); Fx.box(p, mp, w, h, r); Fx.box(gp, gp, w, h, r); Fx.box(gg, gg, w, h, r);
         for (int i = 0; i < n; i++) { a[i] = (gp[i] - mg[i] * mp[i]) / (gg[i] - mg[i] * mg[i] + 2e-4f); b[i] = mp[i] - a[i] * mg[i]; }
         Fx.box(a, a, w, h, r); Fx.box(b, b, w, h, r);
-        for (int i = 0; i < n; i++) { float v = a[i] * g[i] + b[i]; p[i] = Math.max(0, Math.min(1, (v - .12f) / .76f)); }
+        for (int i = 0; i < n; i++) { float v = a[i] * g[i] + b[i]; p[i] = Math.max(0, Math.min(1, crisp ? (v - .12f) / .76f : v)); }
         return p;
     }
 

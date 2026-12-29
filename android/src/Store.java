@@ -19,7 +19,7 @@ import org.json.*;
 
 /** Designs are plain folders: ~/.aquaticcalf/canvas/<slug>/ with design.json, assets and thumb.webp. */
 final class Store {
-    private static final int PICK = 4701, CAMERA = 4702, ACCESS = 4703, WRITE = 4704, MIC = 4705, FONT = 4706, PACK = 4707;
+    private static final int PICK = 4701, CAMERA = 4702, ACCESS = 4703, WRITE = 4704, MIC = 4705, FONT = 4706, PACK = 4707, CAMERA_TOO = 4708, SHOOT = 4709;
     static Store now;
     static volatile JSONObject doc;
     static volatile String slug = "";
@@ -106,6 +106,18 @@ final class Store {
             // A design carries its fonts, so that it looks the same on another phone.
             case "font_in": { File home = Photos.folder; work(token, () -> { File f = Library.font(a.getString(0)), to = new File(home, "fonts/" + f.getName()); if (!to.exists()) { to.getParentFile().mkdirs(); copy(f, to); } return ""; }); return true; }
             case "font": if (picking != 0) engine.reply(picking, false, 409, ""); picking = token; start(new Intent(Intent.ACTION_OPEN_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE).setType("*/*").putExtra(Intent.EXTRA_MIME_TYPES, new String[]{"font/*", "application/x-font-ttf", "application/x-font-otf", "application/vnd.ms-opentype", "application/font-sfnt", "application/octet-stream"}), FONT); return true;
+            case "ideas": work(token, () -> Ideas.list(c)); return true;
+            case "idea_save": work(token, () -> Ideas.save(c, a.getJSONObject(0))); return true;
+            case "idea_drop": work(token, () -> { Ideas.drop(c, a.getString(0)); return ""; }); return true;
+            case "story": work(token, () -> {
+                JSONObject d = Ideas.design(a.getJSONObject(0)); File at = new File(root(c), free(root(c), d.getString("name"))); if (!new File(at, "assets").mkdirs()) throw new IOException("Could not make " + at); write(at, d); return new JSONObject().put("slug", path(root(c), at)).put("doc", d);
+            }); return true;
+            case "film": film(token); return true;
+            case "filmed": { File home = Photos.folder, from = new File(a.optString(0)); work(token, () -> {
+                // Only what the camera of the app has just made.
+                if (!from.getCanonicalFile().getParentFile().equals(c.getCacheDir().getCanonicalFile())) throw new IOException("Not a film: " + from);
+                File in = Library.uploads(c); if (!in.exists() && !in.mkdirs()) throw new IOException("Could not make " + in); File to = Library.free(in, "Filmed " + new java.text.SimpleDateFormat("d MMM HH.mm", Locale.ENGLISH).format(new Date()), ".mp4"); copy(from, to); from.delete(); return Library.use(home, to);
+            }); return true; }
             case "voice": voice(token); return true;
             case "voiced": {
                 Player.stop(); File f = Sounds.recordEnd(); double at = Tape.began;
@@ -210,9 +222,72 @@ final class Store {
                 });
                 return true;
             }
+            case "captions": {
+                File home = Photos.folder; double from = a.optDouble(1), to = a.optDouble(2); float[] ramp = Beat.ramp(a.optString(3)); Film.stop = false;
+                think(token, () -> {
+                    Sounds.Pcm p = Sounds.get(new File(home, a.getString(0))); if (p == null) throw new IOException("silent");
+                    List<Ears.Word> words = Ears.words(p, from, to, Store::progress, () -> Film.stop); JSONArray out = new JSONArray();
+                    for (Ears.Word w : words) out.put(new JSONObject().put("t", w.text).put("a", flat(ramp, w.from, from, to)).put("b", flat(ramp, w.to, from, to)));
+                    return out;
+                });
+                return true;
+            }
+            case "clean": { File home = Photos.folder; work(token, () -> { if (Sounds.get(new File(home, a.getString(0))) == null) throw new IOException("silent"); Sounds.get(new File(home, a.getString(0)), "clean"); return ""; }); return true; }
+            case "tones": { File home = Photos.folder; work(token, () -> { JSONArray out = new JSONArray(); for (int t : Depth.tones(Brain.pixels(Photos.decode(new File(home, a.getString(0)), 240)))) out.put(t & 0xffffffffL); return out; }); return true; }
+            case "tag": { File home = Photos.folder; work(token, () -> { JSONArray out = new JSONArray(); for (double[] p : Matte.read(new File(home, a.getString(0))).path()) out.put(new JSONArray().put(p[0]).put(p[1]).put(p[2])); return out; }); return true; }
+            case "sharpen": case "depth": case "behind": case "pack_from": case "follow": {
+                Doc.Layer l = Stage.live == null ? null : Stage.live.one(); if (l == null || l.src.isEmpty()) { engine.reply(token, false, 404, ""); return true; }
+                File home = Photos.folder; List<float[]> points = method.equals("follow") ? Stage.live.magic.inside() : null; Film.stop = false;
+                think(token, () -> {
+                    switch (method) {
+                        case "sharpen": return sharpen(home, l);
+                        case "depth": { Bitmap b = Photos.decode(new File(home, l.src), Photos.SCREEN); String to = Magic.name("depth", ".png"); Brain.save(Brain.depth(b), b.getWidth(), b.getHeight(), new File(home, to)); return to; }
+                        case "follow": {
+                            if (points.isEmpty()) throw new IOException("nothing"); Brain.letGo(); String to = Magic.name("matte", ".bin");
+                            try (Clip clip = Clip.open(new File(home, l.src), l.clip, 720)) { Matte.make(clip, l.clipFrom, l.clipTo, points, Brain.follow(), Store::progress, () -> Film.stop).save(new File(home, to)); } finally { Brain.letGo(); }
+                            return new JSONObject().put("matte", to);
+                        }
+                        default: {
+                            String mask = l.mask; Bitmap b = Photos.decode(new File(home, l.src), Photos.SCREEN);
+                            if (mask.isEmpty()) { float[] alpha = Brain.subject(b); if (alpha == null) throw new IOException("nothing"); mask = Magic.name("mask", ".png"); Brain.save(alpha, b.getWidth(), b.getHeight(), new File(home, mask)); }
+                            return method.equals("behind") ? new JSONObject().put("mask", mask).put("y", hides(l, Photos.decodeMask(new File(home, mask), b.getWidth(), b.getHeight()), b.getWidth(), b.getHeight())) : Moods.make(root(c), home, l, b, mask, a.optString(0));
+                        }
+                    }
+                });
+                return true;
+            }
             case "export": export(token, a); return true;
             default: return false;
         }
+    }
+
+    /** Something for a model, on its own thread. */
+    private void think(int token, Work w) {
+        Brain.run(() -> {
+            try { ok(token, w.run()); }
+            catch (Throwable e) { android.util.Log.w("Canvas", "A model could not do that", e); if (e instanceof OutOfMemoryError) Brain.letGo(); engine.reply(token, false, 500, String.valueOf(e.getMessage())); }
+        });
+    }
+
+    /** How far down a row of big words is hidden just enough by who is in front: you see someone stand there, and can still read it. */
+    private static double hides(Doc.Layer l, int[] mask, int w, int h) {
+        int x0 = Math.round(l.cropX * w), y0 = Math.round(l.cropY * h), cw = Math.max(1, Math.min(w - x0, Math.round(l.cropW * w))), ch = Math.max(1, Math.min(h - y0, Math.round(l.cropH * h))); double[] rows = new double[ch + 1];
+        for (int y = 0; y < ch; y++) { int n = 0; for (int x = 0; x < cw; x++) if ((mask[(y0 + y) * w + x0 + x] & 255) > 127) n++; rows[y + 1] = rows[y] + n / (double) cw; }
+        double tall = Math.min(.6, .4 * l.w / l.h), best = .3, least = 9;
+        for (double at = -tall * .3; at < .75; at += .01) { double a = Math.max(0, at - tall / 2), b = Math.min(1, at + tall / 2), seen = b <= a ? 0 : (rows[(int) (b * ch)] - rows[(int) (a * ch)]) / (tall * ch), off = Math.abs(seen - .38) + at * .08; if (off < least) { least = off; best = at; } }
+        return best;
+    }
+
+    /** A moment of a clip whose speed changes, as if it didn't. */
+    private static double flat(float[] ramp, double t, double from, double to) {
+        if (ramp == null || to <= from) return t; double p = (t - from) / (to - from), lo = 0, hi = 1; for (int i = 0; i < 24; i++) { double m = (lo + hi) / 2; if (Beat.along(ramp, m) < p) lo = m; else hi = m; } return from + lo * (to - from);
+    }
+
+    private static String sharpen(File home, Doc.Layer l) throws Exception {
+        int[] size = Photos.size(new File(home, l.src)); int long_ = Math.max(size[0], size[1]); if (long_ > 2400) throw new IOException("big");
+        Bitmap b = Photos.decode(new File(home, l.src), Math.min(long_, 1280)); int w = b.getWidth(), h = b.getHeight(), times = Math.max(w, h) <= 640 ? 4 : 2; boolean clear = b.hasAlpha();
+        int[] out = Brain.sharpen(Brain.pixels(b), w, h, times, Brain.model("sharpen"), Store::progress, () -> Film.stop); if (out == null) throw new IOException("stopped");
+        String to = Magic.name("photo", clear ? ".png" : ".jpg"); picture(Bitmap.createBitmap(out, w * times, h * times, Bitmap.Config.ARGB_8888), clear ? Bitmap.CompressFormat.PNG : Bitmap.CompressFormat.JPEG, 94, new File(home, to)); return to;
     }
 
     /** The music of a look is copied into the design, with its beat. */
@@ -261,6 +336,7 @@ final class Store {
             case "taste": Player.taste(a.optDouble(0, 0)); return;
             case "pause": Player.stop(); return;
             case "start": Player.seek(0); return;
+            case "lens": if (Lens.live != null) Lens.live.act(a.optString(0)); return;
             case "listen": Player.listen(activity, a.optString(0)); return;
             case "stop": Film.stop = true; return;
             case "close": Player.close(); Sounds.drop(); flush(); doc = null; slug = ""; Photos.forget(); return;
@@ -279,6 +355,7 @@ final class Store {
                     case "less": s.magic.adding(false); break;
                     case "size": s.magic.size(a.optInt(1)); break;
                     case "all": s.magic.everything(); break;
+                    case "boom": s.magic.everything(true); break;
                     case "lift": s.magic.lift(true); break;
                     case "wipe": s.magic.wipe(); break;
                     case "keep": s.magic.lift(false); break;
@@ -626,7 +703,13 @@ final class Store {
         if (speaking != 0) engine.reply(speaking, false, 409, "");
         speaking = token; activity.requestPermissions(new String[]{Manifest.permission.RECORD_AUDIO}, MIC);
     }
-    private int speaking;
+    private int speaking, filming, shooting;
+    /** Asks for the camera and the microphone together. A film without sound is fine, one without a picture is not. */
+    private void film(int token) {
+        List<String> want = new ArrayList<>(); for (String s : new String[]{Manifest.permission.CAMERA, Manifest.permission.RECORD_AUDIO}) if (activity.checkSelfPermission(s) != PackageManager.PERMISSION_GRANTED) want.add(s);
+        Player.stop(); if (want.isEmpty()) { ok(token, ""); return; }
+        if (filming != 0) engine.reply(filming, false, 409, ""); filming = token; activity.requestPermissions(want.toArray(new String[0]), CAMERA_TOO);
+    }
     private void speak(int token) {
         try {
             Player.stop(); Tape.began = Player.reel() != null && Player.time() < Player.reel().seconds() - .1 ? Player.time() : 0; if (Tape.began == 0) Player.seek(0);
@@ -634,6 +717,8 @@ final class Store {
         } catch (IOException e) { engine.reply(token, false, 503, "busy"); }
     }
     void granted(int code) {
+        if (code == SHOOT && shooting != 0) { int t = shooting; shooting = 0; if (activity.checkSelfPermission(Manifest.permission.CAMERA) == PackageManager.PERMISSION_GRANTED) camera(t); else engine.reply(t, false, 403, "camera"); return; }
+        if (code == CAMERA_TOO && filming != 0) { int t = filming; filming = 0; if (activity.checkSelfPermission(Manifest.permission.CAMERA) == PackageManager.PERMISSION_GRANTED) ok(t, ""); else engine.reply(t, false, 403, "camera"); return; }
         if (code == MIC && speaking != 0) { int t = speaking; speaking = 0; if (activity.checkSelfPermission(Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED) speak(t); else engine.reply(t, false, 403, "mic"); return; }
         answer(code);
     }
@@ -654,6 +739,8 @@ final class Store {
         start(go, PICK);
     }
     private void camera(int token) {
+        // Android wants this allowed even for its own camera app, as soon as an app can film by itself.
+        if (activity.checkSelfPermission(Manifest.permission.CAMERA) != PackageManager.PERMISSION_GRANTED) { if (shooting != 0) engine.reply(shooting, false, 409, ""); shooting = token; activity.requestPermissions(new String[]{Manifest.permission.CAMERA}, SHOOT); return; }
         if (picking != 0) engine.reply(picking, false, 409, "");
         picking = token;
         ContentValues v = new ContentValues(); v.put(MediaStore.MediaColumns.DISPLAY_NAME, "canvas-" + System.currentTimeMillis() + ".jpg"); v.put(MediaStore.MediaColumns.MIME_TYPE, "image/jpeg");

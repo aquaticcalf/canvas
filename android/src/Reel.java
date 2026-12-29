@@ -99,13 +99,13 @@ final class Reel {
                 o.look = look;
                 int w = o.clip.w, h = o.clip.h; int[] px = o.clip.px;
                 if (px == null) return null;
-                float[] fx = Fx.mix(l.fx, l.filter, l.filterAmount); boolean duo = l.duoA != 0 || l.duoB != 0;
-                if (!Fx.plain(fx) || duo || l.keyColor != 0) { if (o.work == null) o.work = new int[px.length]; System.arraycopy(px, 0, o.work, 0, px.length); Fx.key(o.work, h, l.keyColor, l.keyNear); if (!Fx.plain(fx) || duo) Fx.apply(o.work, w, h, fx, l.duoA, l.duoB); px = o.work; }
+                float[] fx = Fx.mix(l.fx, l.filter, l.filterAmount); boolean duo = l.duoA != 0 || l.duoB != 0, through = l.keyColor != 0;
+                if (!Fx.plain(fx) || duo || l.keyColor != 0 || !l.matteHow.isEmpty()) { if (o.work == null) o.work = new int[px.length]; System.arraycopy(px, 0, o.work, 0, px.length); Fx.key(o.work, h, l.keyColor, l.keyNear); if (!Fx.plain(fx) || duo) Fx.apply(o.work, w, h, fx, l.duoA, l.duoB); if (!l.matteHow.isEmpty()) try { through = Matte.read(new File(home, l.matte)).wear(o.work, w, h, l.matteHow, inside(l, t)); } catch (IOException e) { android.util.Log.w("Canvas", "Nobody to follow", e); } px = o.work; }
                 // Three in turn, because the screen may still be reading the one before.
                 o.turn = (o.turn + 1) % 3;
                 Bitmap b = o.of[o.turn];
                 if (b == null) b = o.of[o.turn] = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888);
-                if (l.clip.equals("video")) b.setHasAlpha(l.keyColor != 0);
+                if (l.clip.equals("video")) b.setHasAlpha(through);
                 b.setPixels(px, 0, w, 0, 0, w, h);
                 return b;
             } catch (IOException | RuntimeException e) {

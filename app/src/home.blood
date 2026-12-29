@@ -135,7 +135,7 @@ priv fn tabs_of(s: State, mut v: native.View<Msg>, look: Look) {
         v.space("b", native.Style { flex: 2.0 })
         tool(mut v, "looks", "layout-template", "Templates", s.place is .Templates, look, .Go(.Templates))
         v.space("c", native.Style { flex: 2.0 })
-        tool(mut v, "all", "folder", "Designs", s.place is .Designs || s.place is .Trash || s.place is .Uploads || s.place is .Brand, look, .Go(.Designs))
+        tool(mut v, "all", "folder", "Designs", s.place is .Designs || s.place is .Trash || s.place is .Uploads || s.place is .Brand || s.place is .Ideas, look, .Go(.Designs))
         v.space("d", native.Style { flex: 2.0 })
         v.col("new", native.Style { width: 56.0, height: TARGET, radius: R_CARD, background: look.act, align: .Center, justify: .Center, press_scale: 0.93 }) { mut v => {
             v.on_press(.Sizing(true))
@@ -167,6 +167,7 @@ fn designs(s: State, mut v: native.View<Msg>, look: Look) {
                 if s.folder == "" {
                     place_of(mut v, "uploads", "upload", "Uploads", look, .Go(.Uploads))
                     place_of(mut v, "brand", "swatch-book", "Brand kit", look, .Go(.Brand))
+                    place_of(mut v, "ideas", "lightbulb", "Ideas", look, .Go(.Ideas))
                 }
                 for f in inside { place_of(mut v, "f-$f", "folder", leaf(f), look, .Folder(f.clone())) }
             } }
@@ -200,7 +201,7 @@ priv fn place_of(mut v: native.View<Msg>, key: str, name: str, label: str, look:
 }
 
 /// The bar of a screen that was opened from another one.
-priv fn under(mut v: native.View<Msg>, title: str, back: str, look: Look, body: |mut native.View<Msg>| -> ()) {
+fn under(mut v: native.View<Msg>, title: str, back: str, look: Look, body: |mut native.View<Msg>| -> ()) {
     v.row("head", native.Style { height: BAR + v.env.top, padding_top: v.env.top, padding_left: XS, padding_right: XS, align: .Center }) { mut v => {
         round(mut v, "back", "arrow-left", back, look.ink, .Back)
         fill(mut v, "title", title, .Title, look.ink)

@@ -204,12 +204,28 @@ public class Screens {
             Assert.assertSame("The page was replaced", s, Stage.live); Assert.assertTrue(has("Back to your designs"));
         }
     }
+    /** Closes the popup that asks for file access, which comes up on the first way home. */
+    void later() { settle(500); if (has("Not now")) { tap("Not now"); settle(300); } }
+    /** The popup comes once, after the first design, and Settings has the same question. */
+    void offer(String size) {
+        List<String> wrong = new ArrayList<>();
+        begin(); Assert.assertFalse(has("Not now")); tap("Back to your designs"); until("the popup", () -> has("Not now")); settle(500);
+        slide(size + " offer", wrong); tap("Not now"); settle(300); shot(size + "-home-after");
+        tap("New Square post"); until("the editor", () -> has("Elements")); tap("Back to your designs"); settle(700); Assert.assertFalse("It asked again", has("Not now"));
+        tap("Settings"); slide(size + " settings", wrong); tap("Turn on file access");
+        android.content.Intent went = Shadows.shadowOf(controller.get()).getNextStartedActivity();
+        Assert.assertEquals("android.settings.MANAGE_APP_ALL_FILES_ACCESS_PERMISSION", went.getAction());
+        none(wrong);
+    }
+    @Test public void bigOffer() { offer("big"); }
+    @Test @Config(qualifiers = SMALL, fontScale = 1.3f) public void hugeOffer() { offer("huge"); }
+    @Test @Config(qualifiers = "w393dp-h852dp-night-xxhdpi") public void nightOffer() { offer("night"); }
     /** Two designs of one name are thrown away. One comes back, one goes for good, and an old one leaves by itself. */
     void trash(String size) throws Exception {
         List<String> wrong = new ArrayList<>(); File bin = new File(home, ".trash");
         for (int i = 0; i < 2; i++) {
             until("home", () -> has("New Square post")); begin(); tap("Text"); tap("Add a big title"); settle(300); if (has("Done")) tap("Done");
-            tap("Back to your designs"); until("the card", () -> has("Square post, design")); tap("Designs");
+            tap("Back to your designs"); later(); until("the card", () -> has("Square post, design")); tap("Designs");
             tap("More for Square post"); shot(size + "-menu"); tap("Move to trash"); until("the card to go", () -> !has("Square post, design")); tap("Home");
         }
         Assert.assertTrue(new File(bin, "square-post/design.json").exists() && new File(bin, "square-post-2/design.json").exists());
@@ -397,14 +413,14 @@ public class Screens {
         org.json.JSONObject o = new org.json.JSONObject(read(design));
         String src = o.getJSONArray("pages").getJSONObject(0).getJSONArray("layers").getJSONObject(0).getString("src");
         Assert.assertTrue(src, new File(at, src).length() > 1000);
-        tap("Back to your designs"); until("the list", () -> has("Square post, design")); until("the picture", () -> new File(at, "thumb.webp").exists()); shot("home-designs");
+        tap("Back to your designs"); later(); until("the list", () -> has("Square post, design")); until("the picture", () -> new File(at, "thumb.webp").exists()); shot("home-designs");
         tap("Designs"); tap("More for Square post"); audit("menu", root, new Rect(0, 0, root.getWidth(), root.getHeight()), false, new ArrayList<>()); shot("menu"); tap("Make a copy"); until("the copy", () -> new File(home, "square-post-copy/design.json").exists());
         Disk.allowed = true;
         controller.pause().stop(); controller.restart().start().resume(); controller.windowFocusChanged(true);
         // Coming back is told to the app by its lifecycle, and the list is read again.
         File moved = new File(Disk.shared, ".aquaticcalf/canvas/square-post/design.json");
         until("the move", moved::exists);
-        until("the card to go", () -> !has("Keep designs in your own folder"));
+        tap("Home"); tap("Settings"); until("the new place", () -> has("Manage file access")); shot("settings-on"); tap("Back to Home"); tap("Designs");
         until("the old one to be gone", () -> !design.exists());
         Assert.assertTrue(new File(moved.getParentFile(), src).exists());
         // A design someone else wrote, with almost nothing in it.

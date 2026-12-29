@@ -1,7 +1,7 @@
 namespace app
 
 @derive(Copy, Eq, std.Json)
-pub enum Place { Home, Designs, Templates, Editor, Trash }
+pub enum Place { Home, Designs, Templates, Editor, Trash, Settings }
 
 @derive(Copy, Eq, std.Json)
 pub enum Panel {
@@ -34,6 +34,10 @@ pub struct State {
     place: Place = .Home
     ready: bool = false
     access: bool = false
+    /// Whether the popup about file access was shown before. It is shown once.
+    offered: bool = true
+    offering: bool = false
+    version: str = ""
     items: Vec<Item> = []
     templates: Vec<Template> = []
     group: str = "All"
@@ -106,6 +110,8 @@ pub enum Msg {
     Erasing(Vec<str>)
     Erase
     Access
+    Manage
+    NotNow
     Toast(str)
     Quiet(i64)
     Back
@@ -181,6 +187,9 @@ pub enum Msg {
     Export(bool)
     Fit
 }
+
+@derive(std.Json)
+struct About { offered: bool = true, version: str = "" }
 
 @derive(std.Json)
 struct Made { slug: str, doc: Design }
@@ -325,6 +334,7 @@ pub fn on(mut s: State, move msg: Msg, mut cmds: native.Cmds<Msg>) {
             s.ask("list", "[]", "")
             s.ask("templates", "[]", "")
             s.ask("access", "[]", "")
+            s.ask("about", "[]", "")
         }
         .Return => { if !(s.place is .Editor) {
             s.ask("access", "[]", "")
@@ -382,7 +392,15 @@ pub fn on(mut s: State, move msg: Msg, mut cmds: native.Cmds<Msg>) {
             s.ask("erase", "[${std.json.encode(s.erasing)}]", "${s.erasing.len()}")
             s.erasing = []
         }
-        .Access => s.ask("grant", "[]", "")
+        .Access => {
+            s.offering = false
+            s.ask("grant", "[]", "")
+        }
+        .Manage => s.ask("manage", "[]", "")
+        .NotNow => {
+            s.offering = false
+            s.say("You can turn it on later in Settings")
+        }
         .Toast(t) => s.say(t)
         .Quiet(turn) => { if turn == s.toast_turn { s.toast = "" } }
         .Pull(d) => {
@@ -394,7 +412,9 @@ pub fn on(mut s: State, move msg: Msg, mut cmds: native.Cmds<Msg>) {
             if s.menu != "" { s.menu = "" }
             else if !s.erasing.is_empty() { s.erasing = [] }
             else if s.bin != "" { s.bin = "" }
+            else if s.offering { cmds.send(.NotNow) }
             else if s.place is .Trash { s.place = .Designs }
+            else if s.place is .Settings { s.place = .Home }
             else if s.sizing { s.sizing = false }
             else if s.place is .Templates || s.place is .Designs {
                 s.search = ""
@@ -442,6 +462,11 @@ priv fn leave(mut s: State, mut cmds: native.Cmds<Msg>) {
     cmds.call("stage", "many", "[false]")
     cmds.call("stage", "close", "[]")
     s.ask("list", "[]", "")
+    if !s.access && !s.offered {
+        s.offered = true
+        s.offering = true
+        s.ask("offered", "[]", "")
+    }
 }
 
 priv fn close_panel(mut s: State, mut cmds: native.Cmds<Msg>) {
@@ -465,7 +490,7 @@ priv fn answer(mut s: State, id: i64, ok: bool, body: str, mut cmds: native.Cmds
                 else if body != "" { s.say("Couldn't add that photo. Try a different one") }
             }
             "cutout" => s.say(if body == "nothing" { "No clear subject found. Try Lift and tap what you want" } else { "Couldn't cut it out. Your photo hasn't changed" })
-            "export" => s.say(if body == "access" { "Saving needs file access. You can turn it on from Home" } else { "Couldn't make the file. Your design hasn't changed" })
+            "export" => s.say(if body == "access" { "Saving needs file access. You can turn it on in Settings" } else { "Couldn't make the file. Your design hasn't changed" })
             "remove" => s.say("Couldn't move it to trash. It's still in your designs")
             "copy" => s.say("Couldn't make a copy")
             "create" => s.say("Couldn't create the design")
@@ -491,10 +516,17 @@ priv fn answer(mut s: State, id: i64, ok: bool, body: str, mut cmds: native.Cmds
         }
         "templates" => { s.templates = std.json.decode<Vec<Template>>(body) catch { _ => [] } }
         "access" => { s.access = body == "true" }
-        "grant" => {
+        "about" => {
+            let about = std.json.decode<About>(body) catch { _ => return }
+            s.offered = about.offered
+            s.version = about.version.clone()
+        }
+        "grant" | "manage" => {
+            let before = s.access
             s.access = body == "true"
             s.ask("list", "[]", "")
-            if s.access { s.say("File access is on. Designs go to ~/.aquaticcalf/canvas") }
+            if s.access && !before { s.say("File access is on. Designs go to ~/.aquaticcalf/canvas") }
+            else if !s.access { s.say(if before { "File access is off" } else { "File access is still off" }) }
         }
         "create" | "open" => {
             let made = std.json.decode<Made>(body) catch { _ => {

@@ -11,12 +11,14 @@ pub fn draw(s: State, mut v: native.View<Msg>) {
             .Designs => designs(s, mut v, look)
             .Templates => templates(s, mut v, look)
             .Trash => trash(s, mut v, look)
+            .Settings => settings(s, mut v, look)
             .Editor => editor(s, mut v, look)
         }
         if s.sizing { size_sheet(s, mut v, look) }
         if s.menu != "" { menu_sheet(s, mut v, look) }
         if s.bin != "" { bin_sheet(s, mut v, look) }
         if !s.erasing.is_empty() { erase_sheet(s, mut v, look) }
+        if s.offering { offer_sheet(s, mut v, look) }
         if s.toast != "" { toast(s, mut v) }
     } } }
     for a in s.asks {
@@ -118,6 +120,25 @@ priv fn erase_sheet(s: State, mut v: native.View<Msg>, look: Look) {
         v.row("go", native.Style { padding_x: L, gap: S, padding_bottom: v.env.bottom + L }) { mut v => {
             button(mut v, "keep", "", "Cancel", .Quiet, look, .Erasing([]))
             button(mut v, "erase", "", if n == 1 { "Delete forever" } else { "Delete $n" }, .Danger, look, .Erase)
+        } }
+    } }
+}
+
+/// Asked once, on the way home from the first design. After that it lives in Settings.
+priv fn offer_sheet(s: State, mut v: native.View<Msg>, look: Look) {
+    veil(mut v, .NotNow)
+    sheet(mut v, "offer", BAR + if v.env.width < 380.0 { 160.0 } else { 136.0 } * grown(v.env) + TARGET + XL + v.env.bottom, s.pull, look, { mut v => {
+        fill(mut v, "title", "Keep your designs safe", .Heading, look.ink)
+        round(mut v, "close", "x", "Close", look.ink, .NotNow)
+    } }) { mut v => {
+        v.scroll("words", native.Style { flex: 1.0, padding_x: L }) { mut v => {
+            tell(mut v, "why", "Your designs are only inside the app, and uninstalling can delete them. Turn on file access to move them to your own folder, ~/.aquaticcalf/canvas.", .Body, look.ink)
+            v.space("gap", native.Style { height: M })
+            tell(mut v, "note", "Android calls this access to all files. Calf Canvas keeps to its own folder.", .Note, look.soft)
+        } }
+        v.row("go", native.Style { padding_x: L, padding_top: M, gap: S, padding_bottom: v.env.bottom + L }) { mut v => {
+            button(mut v, "later", "", "Not now", .Quiet, look, .NotNow)
+            button(mut v, "allow", "", "Turn on", .Main, look, .Access)
         } }
     } }
 }

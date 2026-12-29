@@ -60,6 +60,10 @@ final class Store {
         switch (method) {
             case "list": work(token, () -> { adopt(); purge(root(c)); return list(root(c)); }); return true;
             case "grant": grant(token); return true;
+            case "manage": manage(token); return true;
+            // Kept out of backups, so a new phone asks again.
+            case "offered": work(token, () -> new File(c.getNoBackupFilesDir(), "offered").createNewFile()); return true;
+            case "about": work(token, () -> new JSONObject().put("offered", new File(c.getNoBackupFilesDir(), "offered").exists()).put("version", c.getPackageManager().getPackageInfo(c.getPackageName(), 0).versionName)); return true;
             case "access": work(token, () -> access(c)); return true;
             case "templates": work(token, () -> new String(Art.bytes("templates.json"), StandardCharsets.UTF_8)); return true;
             case "create": work(token, () -> {
@@ -453,9 +457,16 @@ final class Store {
 
     private void grant(int token) {
         if (access(activity)) { ok(token, "true"); return; }
+        if (Build.VERSION.SDK_INT >= 30) { manage(token); return; }
         if (asking != 0) engine.reply(asking, false, 409, "");
         asking = token;
-        if (Build.VERSION.SDK_INT < 30) { activity.requestPermissions(new String[]{Manifest.permission.WRITE_EXTERNAL_STORAGE, Manifest.permission.READ_EXTERNAL_STORAGE}, WRITE); return; }
+        activity.requestPermissions(new String[]{Manifest.permission.WRITE_EXTERNAL_STORAGE, Manifest.permission.READ_EXTERNAL_STORAGE}, WRITE);
+    }
+    /** Android's own page, where access can be turned on and off. */
+    private void manage(int token) {
+        if (asking != 0) engine.reply(asking, false, 409, "");
+        asking = token;
+        if (Build.VERSION.SDK_INT < 30) { activity.startActivityForResult(new Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:" + activity.getPackageName())), ACCESS); return; }
         try { activity.startActivityForResult(new Intent(Settings.ACTION_MANAGE_APP_ALL_FILES_ACCESS_PERMISSION, Uri.parse("package:" + activity.getPackageName())), ACCESS); }
         catch (ActivityNotFoundException e) { activity.startActivityForResult(new Intent(Settings.ACTION_MANAGE_ALL_FILES_ACCESS_PERMISSION), ACCESS); }
     }

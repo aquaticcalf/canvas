@@ -25,7 +25,7 @@ eraser scissors blend droplet contrast sun thermometer chevron-up chevron-down c
 text-align-start text-align-center text-align-end align-start-vertical align-center-vertical align-end-vertical align-start-horizontal align-center-horizontal align-end-horizontal align-horizontal-space-around align-vertical-space-around
 italic underline case-upper a-large-small move group ungroup square circle spline face-slightly-smiling frame grid-2x2 camera pipette brush highlighter pen-tool minus replace bring-to-front send-to-back arrow-up arrow-down
 rotate-ccw rotate-cw radius square-dashed-mouse-pointer mouse-pointer-click hard-drive shield-check qr-code list clipboard-paste paintbrush maximize files zap heart star smartphone square-user-round presentation mail badge ticket
-circle-plus circle-minus rows-3 move-horizontal pencil-line image-plus text-cursor grip-vertical moon coffee leaf file-image refresh-cw focus aperture box wallpaper'''.split()
+circle-plus circle-minus rows-3 move-horizontal pencil-line image-plus text-cursor grip-vertical moon coffee leaf file-image refresh-cw focus aperture box wallpaper settings'''.split()
 nodes = json.loads((next(npm.glob('lucide-static-*')) / 'package/icon-nodes.json').read_text())
 def path(tag, a):
     g = lambda k, d=0: float(a.get(k, d))

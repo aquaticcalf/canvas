@@ -12,12 +12,12 @@ fn home(s: State, mut v: native.View<Msg>, look: Look) {
             v.col("mark", native.Style { width: 32.0, height: 32.0, radius: R_SMALL, background: DEEP }) { mut v => show(mut v, "art", "brand", "mark", "", native.CLEAR, R_SMALL, native.Style { flex: 1.0 }) }
             fill(mut v, "name", "Calf Canvas", .Heading, look.ink)
             round(mut v, "search", "search", "Search your designs", look.ink, .Go(.Designs))
+            round(mut v, "settings", "settings", "Settings", look.ink, .Go(.Settings))
         } }
         v.scroll("home", native.Style { flex: 1.0, padding_top: S, padding_bottom: v.env.bottom + TABS + XL }) { mut v => {
             v.test_id("home")
             if s.ready && s.items.is_empty() { welcome(mut v) }
             kinds(mut v, look)
-            if s.ready && !s.access { access(mut v, look) }
             if !s.ready { waiting(mut v, look) }
             else if !s.items.is_empty() {
                 let (n, _) = columns(v.env)
@@ -70,19 +70,6 @@ priv fn kind(mut v: native.View<Msg>, key: str, name: str, look: Look, msg: Msg,
         v.label("New $name")
         v.col("tile", native.Style { width: TILE, height: TILE, radius: R_CARD, background: look.tint, align: .Center, justify: .Center }, body)
         say(mut v, "name", name, .Note, look.ink)
-    } }
-}
-
-priv fn access(mut v: native.View<Msg>, look: Look) {
-    v.row("access", native.Style { margin_x: L, margin_top: S, padding: L, gap: M, radius: R_CARD, background: look.surface, border_width: 1.0, border_color: look.line, align: .Center, press_scale: 0.98 }) { mut v => {
-        v.on_press(.Access)
-        v.label("Keep designs in your own folder")
-        icon(mut v, "icon", "folder", 24.0, look.act)
-        v.col("words", native.Style { flex: 1.0, gap: XS }) { mut v => {
-            tell(mut v, "title", "Keep designs in your own folder", .Strong, look.ink)
-            tell(mut v, "note", "Now they are only inside the app, and uninstalling can delete them. Allow access to all files to move them to ~/.aquaticcalf/canvas.", .Note, look.soft)
-        } }
-        icon(mut v, "go", "chevron-right", 20.0, look.soft)
     } }
 }
 
@@ -144,7 +131,7 @@ const TABS: f32 = 72.0
 priv fn tabs_of(s: State, mut v: native.View<Msg>, look: Look) {
     foot(mut v, "bar", TABS, look) { mut v => {
         v.space("a", native.Style { flex: 1.0 })
-        tool(mut v, "home", "house", "Home", s.place is .Home, look, .Go(.Home))
+        tool(mut v, "home", "house", "Home", s.place is .Home || s.place is .Settings, look, .Go(.Home))
         v.space("b", native.Style { flex: 2.0 })
         tool(mut v, "looks", "layout-template", "Templates", s.place is .Templates, look, .Go(.Templates))
         v.space("c", native.Style { flex: 2.0 })
@@ -207,6 +194,39 @@ fn trash(s: State, mut v: native.View<Msg>, look: Look) {
                 for k in row * n..std.num.min(row * n + n, s.trash.len()) { thrown(mut v, s.trash[k], wide, look) }
             } } }
         }
+        tabs_of(s, mut v, look)
+    } }
+}
+
+fn settings(s: State, mut v: native.View<Msg>, look: Look) {
+    v.col("settings", native.Style { flex: 1.0, background: look.ground }) { mut v => {
+        v.row("head", native.Style { height: BAR + v.env.top, padding_top: v.env.top, padding_left: XS, padding_right: L, align: .Center }) { mut v => {
+            round(mut v, "back", "arrow-left", "Back to Home", look.ink, .Back)
+            fill(mut v, "title", "Settings", .Title, look.ink)
+        } }
+        v.scroll("list", native.Style { flex: 1.0, padding_top: S, padding_bottom: v.env.bottom + TABS + XL }) { mut v => {
+            v.test_id("settings")
+            legend(mut v, "files", "Your designs", look)
+            v.row("where", native.Style { padding_x: L, padding_y: M, gap: L, align: .Start }) { mut v => {
+                icon(mut v, "icon", if s.access { "folder-open" } else { "folder" }, 24.0, look.ink)
+                v.col("words", native.Style { flex: 1.0, gap: XS }) { mut v => {
+                    tell(mut v, "title", if s.access { "Kept in your own folder" } else { "Kept only inside the app" }, .Strong, look.ink)
+                    tell(mut v, "note", if s.access { "They're in ~/.aquaticcalf/canvas. If you turn file access off, they stay there but won't show here until you turn it back on." } else { "Uninstalling can delete them. Turn on file access to move them to ~/.aquaticcalf/canvas." }, .Note, look.soft)
+                } }
+            } }
+            v.row("go", native.Style { padding_x: L, padding_bottom: S }) { mut v => button(mut v, "access", "", if s.access { "Manage file access" } else { "Turn on file access" }, if s.access { .Quiet } else { .Main }, look, .Manage) }
+            entry(mut v, "trash", "trash", "Trash", look, .Go(.Trash))
+            v.space("gap", native.Style { height: L })
+            legend(mut v, "about", "About", look)
+            v.row("private", native.Style { padding_x: L, padding_y: M, gap: L, align: .Start }) { mut v => {
+                icon(mut v, "icon", "shield-check", 24.0, look.ink)
+                v.col("words", native.Style { flex: 1.0, gap: XS }) { mut v => {
+                    tell(mut v, "title", "Works offline", .Strong, look.ink)
+                    tell(mut v, "note", "Calf Canvas can't use the internet. Designs leave your phone only when you share them.", .Note, look.soft)
+                } }
+            } }
+            if s.version != "" { v.col("version", native.Style { padding_x: L, padding_top: S }) { mut v => tell(mut v, "text", "Calf Canvas ${s.version}", .Note, look.soft) } }
+        } }
         tabs_of(s, mut v, look)
     } }
 }

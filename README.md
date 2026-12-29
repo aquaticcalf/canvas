@@ -27,7 +27,7 @@ Every design is a plain folder:
   thumb.webp      the preview
 ```
 
-`~` is the phone's shared storage (`/sdcard`). Android only allows that after you turn on file access, which the home screen offers. Until then designs stay inside the app, and they move over by themselves afterwards. Designs you delete stay in `.trash` for 30 days. Restore them, or delete them forever, from Designs > Trash.
+`~` is the phone's shared storage (`/sdcard`). Android only allows that after you turn on file access, which the app offers once, after your first design, and keeps in Settings. Until then designs stay inside the app, and they move over by themselves afterwards. Designs you delete stay in `.trash` for 30 days. Restore them, or delete them forever, from Designs > Trash.
 
 ## Building
 

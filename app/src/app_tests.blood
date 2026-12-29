@@ -6,6 +6,7 @@ priv fn opened() -> native.Test<State, Msg> {
     t.reply("store", 200, "[]")
     t.reply("store", 200, "[]")
     t.reply("store", 200, "true")
+    t.reply("store", 200, "{\"offered\":true,\"version\":\"1\"}")
     t
 }
 
@@ -325,4 +326,23 @@ test "the arrow goes home in one tap" {
     t.tap("nav/main/tools/room/strip-image/filters")
     t.tap("nav/main/top/home")
     assert t.app.state.place is .Home && t.app.state.panel is .None && t.app.state.picked.is_empty()
+}
+
+test "file access is offered once, on the way home" {
+    let t = editing()
+    t.app.state.access = false
+    t.app.state.offered = false
+    t.tap("nav/main/top/home")
+    assert t.app.state.offering && t.app.state.offered
+    t.tap("nav/main/offer/go/later")
+    assert !t.app.state.offering && t.app.state.toast == "You can turn it on later in Settings"
+    t.app.state.place = .Editor
+    t.settle()
+    t.tap("nav/main/top/home")
+    assert !t.app.state.offering
+    t.tap("nav/main/page/head/settings")
+    t.tap("nav/main/settings/list/go/access")
+    assert t.called("store", "manage") == "[]"
+    t.back()
+    assert t.app.state.place is .Home
 }

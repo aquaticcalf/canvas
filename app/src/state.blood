@@ -1,0 +1,1099 @@
+namespace app
+
+@derive(Copy, Eq, std.Json)
+pub enum Place { Home, Designs, Templates, Editor }
+
+@derive(Copy, Eq, std.Json)
+pub enum Panel {
+    None, Elements, Text, Photos, Draw, Page, Size, Pages, Layers, More
+    Color, Adjust, Filters, Shape, Border, Shadow, Outline, Position, Opacity
+    Font, Style, Effect, Write, Crop, Magic, Brush, Export, Rename
+}
+
+@derive(Eq, std.Json)
+pub struct Item { slug: str = "", name: str = "", width: f64 = 1080.0, height: f64 = 1080.0, pages: i64 = 1, changed: i64 = 0 }
+
+@derive(Eq, std.Json)
+pub struct Template { id: str = "", name: str = "", group: str = "", width: f64 = 1080.0, height: f64 = 1080.0 }
+
+@derive(Eq, std.Json)
+pub struct Photo { src: str = "", w: f64 = 1.0, h: f64 = 1.0 }
+
+@derive(Eq, std.Json)
+pub struct Ask { id: i64 = 0, method: str = "", args: str = "[]", about: str = "" }
+
+/// One step back. Usually one page, or every page when pages were added, moved or resized.
+@derive(Eq, std.Json)
+pub struct Step { at: u64 = 0, whole: bool = false, width: f64 = 0.0, height: f64 = 0.0, pages: Vec<Page> = [] }
+
+@derive(Eq, std.Json)
+pub struct Lift { state: str = "", count: i64 = 0, sizes: i64 = 0, size: i64 = 0, less: bool = false }
+
+@derive(Eq, std.Json)
+pub struct State {
+    place: Place = .Home
+    ready: bool = false
+    access: bool = false
+    items: Vec<Item> = []
+    templates: Vec<Template> = []
+    group: str = "All"
+    search: str = ""
+    sizing: bool = false
+    custom_w: str = "1080"
+    custom_h: str = "1350"
+    menu: str = ""
+    asks: Vec<Ask> = []
+    asked: i64 = 0
+    toast: str = ""
+    toast_turn: i64 = 0
+    trashed: str = ""
+
+    slug: str = ""
+    doc: Design = Design {}
+    page: u64 = 0
+    picked: Vec<i64> = []
+    many: bool = false
+    panel: Panel = .None
+    next: Panel = .None
+    tab: str = ""
+    target: str = "fill"
+    rev: i64 = 0
+    undo: Vec<Step> = []
+    redo: Vec<Step> = []
+    photos: Vec<Photo> = []
+    replacing: bool = false
+    lift: Lift = Lift {}
+    pen: str = "pen"
+    ink: i64 = 0xFFFF6A4D
+    thick: f64 = 14.0
+    rub: f64 = 60.0
+    brush: str = "heal"
+    style: Vec<Layer> = []
+    copied: Vec<Layer> = []
+    format: str = "png"
+    scale: f64 = 1.0
+    clear: bool = false
+    all_pages: bool = true
+}
+
+@derive(Eq)
+pub enum Msg {
+    Start
+    Return
+    Answer(i64, bool, str)
+    Go(Place)
+    Search(str)
+    Group(str)
+    Sizing(bool)
+    Custom(bool, str)
+    Make { name: str, width: f64, height: f64, from: str }
+    MakeCustom
+    Open(str)
+    Menu(str)
+    Copy(str)
+    Remove(str)
+    Restore
+    Access
+    Toast(str)
+    Quiet(i64)
+    Back
+
+    Show(Panel)
+    Tab(str)
+    Tint
+    End(str)
+    Choose(i64)
+    Aim(str)
+    Undo
+    Redo
+    Pick(Vec<i64>)
+    Hold(i64)
+    Many
+    Moved(str)
+    OpenLayer(i64)
+    Num(str, f64)
+    Paint(str, i64)
+    Fade(i64, i64)
+    Hex(str)
+    Flag(str)
+    Word(str, str)
+    Text(str)
+    Add(Layer)
+    AddText(str)
+    Grid(str)
+    Photos
+    Camera
+    Use(str, f64, f64)
+    Replace
+    AsPage
+    Cutout
+    Auto
+    Plain
+    Lifted(str)
+    LiftState(str)
+    LiftDo(str, i64)
+    Brushed(str)
+    Drawn(str)
+    Rubbed(i64)
+    Pen(str)
+    Ink(i64)
+    Thick(f64)
+    Brush(str)
+    Ratio(f64)
+    Cropped
+    Order(str)
+    Align(str)
+    Twin
+    Delete
+    CopyLayers
+    PasteLayers
+    CopyStyle
+    PasteStyle
+    Hide(i64)
+    Lock(i64)
+    Move(i64, bool)
+    PageNum(str, f64)
+    PageTo(u64)
+    PageAdd(bool)
+    PageRemove
+    PageMove(bool)
+    Resize(f64, f64)
+    Name(str)
+    Format(str)
+    Scale(f64)
+    Clear
+    AllPages
+    Export(bool)
+    Fit
+}
+
+@derive(std.Json)
+struct Made { slug: str, doc: Design }
+
+@derive(std.Json)
+struct Moves { items: Vec<Moved> = [] }
+
+@derive(std.Json)
+struct Moved { id: i64 = 0, x: f64 = 0.0, y: f64 = 0.0, w: f64 = 1.0, h: f64 = 1.0, rot: f64 = 0.0, size: f64 = 1.0, crop: Crop = Crop {} }
+
+@derive(std.Json)
+struct Pieces { id: f64 = 0.0, src: str = "", pieces: Vec<Piece> = [] }
+
+@derive(std.Json)
+struct Piece { mask: str = "", x: f64 = 0.0, y: f64 = 0.0, w: f64 = 1.0, h: f64 = 1.0, crop: Crop = Crop {} }
+
+@derive(std.Json)
+struct LiftSays { state: str = "", count: f64 = 0.0, sizes: f64 = 0.0, size: f64 = 0.0 }
+
+@derive(std.Json)
+struct Stroke { id: f64 = 0.0, src: str = "", mask: str = "" }
+
+@derive(std.Json)
+struct Line { path: str = "", x: f64 = 0.0, y: f64 = 0.0, w: f64 = 1.0, h: f64 = 1.0 }
+
+pub fn State.one(s: State) -> Option<u64> {
+    if s.picked.len() != 1 || s.page >= s.doc.pages.len() { return .None }
+    s.doc.pages[s.page].find(s.picked[0])
+}
+
+pub fn State.kind(s: State) -> str {
+    if s.picked.len() > 1 { return "many" }
+    if s.one() is .Some(i) { return s.doc.pages[s.page].layers[i].kind.clone() }
+    ""
+}
+
+/// The first chosen layer, or an empty one, so that panels always have something to read.
+pub fn State.layer(s: State) -> Layer {
+    if s.page < s.doc.pages.len() && !s.picked.is_empty() {
+        if s.doc.pages[s.page].find(s.picked[0]) is .Some(i) { return s.doc.pages[s.page].layers[i].clone() }
+    }
+    Layer {}
+}
+
+priv fn State.ask(mut s: State, method: str, args: str, about: str) {
+    s.asked += 1
+    s.asks.push(Ask { id: s.asked, method: method.clone(), args: args.clone(), about: about.clone() })
+}
+
+pub fn State.busy(s: State, method: str) -> bool {
+    for a in s.asks { if a.method == method { return true } }
+    false
+}
+
+priv fn State.say(mut s: State, text: str) {
+    s.toast = text.clone()
+    s.toast_turn += 1
+}
+
+/// Remembers the page as it is, before something changes it.
+priv fn State.step(mut s: State) {
+    if s.page >= s.doc.pages.len() { return }
+    s.undo.push(Step { at: s.page, width: s.doc.width, height: s.doc.height, pages: [s.doc.pages[s.page].clone()] })
+    if s.undo.len() > 80 { let _ = s.undo.remove(0) catch { _ => return } }
+    s.redo.clear()
+}
+
+priv fn State.step_all(mut s: State) {
+    s.undo.push(Step { at: s.page, whole: true, width: s.doc.width, height: s.doc.height, pages: s.doc.pages.clone() })
+    if s.undo.len() > 80 { let _ = s.undo.remove(0) catch { _ => return } }
+    s.redo.clear()
+}
+
+priv fn State.push(mut s: State, mut cmds: native.Cmds<Msg>) {
+    s.rev += 1
+    if s.page >= s.doc.pages.len() { return }
+    cmds.call("stage", "page", "[${s.page},${std.json.encode(s.doc.pages[s.page])}]")
+}
+
+priv fn State.push_all(mut s: State, mut cmds: native.Cmds<Msg>) {
+    s.rev += 1
+    cmds.call("stage", "all", "[${s.page},${std.json.encode(s.doc)}]")
+}
+
+priv fn State.swap(mut s: State, back: bool, mut cmds: native.Cmds<Msg>) {
+    let step = (if back { s.undo.pop() catch { _ => return } } else { s.redo.pop() catch { _ => return } })
+    let now = if step.whole {
+        Step { at: s.page, whole: true, width: s.doc.width, height: s.doc.height, pages: s.doc.pages.clone() }
+    } else {
+        Step { at: step.at, width: s.doc.width, height: s.doc.height, pages: [s.doc.pages[step.at].clone()] }
+    }
+    if back { s.redo.push(move now) } else { s.undo.push(move now) }
+    let elsewhere = step.at != s.page
+    s.page = step.at
+    if step.whole {
+        s.doc.width = step.width
+        s.doc.height = step.height
+        s.doc.pages = step.pages.clone()
+        if s.page >= s.doc.pages.len() { s.page = s.doc.pages.len() - 1 }
+        s.push_all(mut cmds)
+    } else {
+        s.doc.pages[s.page] = step.pages[0].clone()
+        s.push(mut cmds)
+    }
+    if elsewhere || step.whole { cmds.call("stage", "show", "[${s.page}]") }
+    s.prune()
+    cmds.haptic(.Light)
+}
+
+/// Forgets chosen layers that are gone.
+priv fn State.prune(mut s: State) {
+    let keep: Vec<i64> = []
+    for id in s.picked { if s.doc.pages[s.page].find(id) is .Some(_) { keep.push(id) } }
+    if keep.len() != s.picked.len() { s.picked = move keep }
+    if s.picked.is_empty() && s.panel.needs_layer() { s.panel = .None }
+}
+
+pub fn Panel.needs_layer(p: Panel) -> bool {
+    match p {
+        .Color => false
+        .Adjust | .Filters | .Shape | .Border | .Shadow | .Outline | .Position | .Opacity | .Font | .Style | .Effect | .Write | .Crop | .Magic | .Brush => true
+        _ => false
+    }
+}
+
+priv fn State.put(mut s: State, move l: Layer, mut cmds: native.Cmds<Msg>) {
+    s.step()
+    l.id = s.doc.pages[s.page].next_id()
+    s.picked = [l.id]
+    s.doc.pages[s.page].layers.push(move l)
+    s.push(mut cmds)
+    cmds.haptic(.Light)
+}
+
+priv fn State.each(mut s: State, change: |mut Layer| -> ()) {
+    for l in mut s.doc.pages[s.page].layers { if s.picked.contains(l.id) { change(mut l) } }
+}
+
+pub fn on(mut s: State, move msg: Msg, mut cmds: native.Cmds<Msg>) {
+    match move msg {
+        .Start => {
+            s.ask("list", "[]", "")
+            s.ask("templates", "[]", "")
+            s.ask("access", "[]", "")
+        }
+        .Return => { if !(s.place is .Editor) {
+            s.ask("access", "[]", "")
+            s.ask("list", "[]", "")
+        } }
+        .Answer(id, ok, body) => answer(mut s, id, ok, body, mut cmds)
+        .Go(place) => { s.place = place }
+        .Search(t) => { s.search = move t }
+        .Group(t) => { s.group = move t }
+        .Sizing(yes) => { s.sizing = yes }
+        .Custom(wide, t) => { if wide { s.custom_w = digits(t) } else { s.custom_h = digits(t) } }
+        .Make { name, width, height, from } => {
+            if !s.busy("create") { s.ask("create", "[${native.quoted(name)},$width,$height,${native.quoted(from)}]", "") }
+            s.sizing = false
+            cmds.haptic(.Light)
+        }
+        .MakeCustom => {
+            let w = side(s.custom_w)
+            let h = side(s.custom_h)
+            s.ask("create", "[\"Untitled\",$w,$h,\"\"]", "")
+            s.sizing = false
+        }
+        .Open(slug) => { if !s.busy("open") { s.ask("open", "[${native.quoted(slug)}]", "") } }
+        .Menu(slug) => { s.menu = move slug }
+        .Copy(slug) => {
+            s.menu = ""
+            s.ask("copy", "[${native.quoted(slug)}]", "")
+        }
+        .Remove(slug) => {
+            s.menu = ""
+            s.trashed = slug.clone()
+            s.ask("remove", "[${native.quoted(slug)}]", "")
+        }
+        .Restore => {
+            s.toast = ""
+            s.ask("restore", "[${native.quoted(s.trashed)}]", "")
+        }
+        .Access => s.ask("grant", "[]", "")
+        .Toast(t) => s.say(t)
+        .Quiet(turn) => { if turn == s.toast_turn { s.toast = "" } }
+        .Back => {
+            if s.menu != "" { s.menu = "" }
+            else if s.sizing { s.sizing = false }
+            else if s.place is .Templates || s.place is .Designs {
+                s.search = ""
+                s.place = .Home
+            }
+            else if s.panel is .Crop {
+                s.panel = .None
+                cmds.call("stage", "show", "[${s.page}]")
+            }
+            else if s.panel != .None { close_panel(mut s, mut cmds) }
+            else if !s.picked.is_empty() {
+                s.picked = []
+                s.many = false
+                cmds.call("stage", "many", "[false]")
+            } else {
+                s.place = .Home
+                s.undo = []
+                s.redo = []
+                cmds.call("stage", "close", "[]")
+                s.ask("list", "[]", "")
+            }
+        }
+        other => edit(mut s, move other, mut cmds)
+    }
+}
+
+priv fn digits(t: str) -> str {
+    let out = ""
+    for c in t.chars() { if c >= 48 && c <= 57 && out.len() < 4 { out.push_byte(c.to_u8()) } }
+    out
+}
+
+fn side(t: str) -> i64 {
+    let n = std.num.parse_i64(t) catch { _ => 1080 }
+    std.num.clamp(n, 40, 8000)
+}
+
+priv fn close_panel(mut s: State, mut cmds: native.Cmds<Msg>) {
+    if s.panel is .Write { cmds.blur() }
+    s.panel = .None
+    s.replacing = false
+}
+
+priv fn answer(mut s: State, id: i64, ok: bool, body: str, mut cmds: native.Cmds<Msg>) {
+    let ask = Ask {}
+    let rest: Vec<Ask> = []
+    for a in move std.mem.take(mut s.asks) { if a.id == id { ask = move a } else { rest.push(move a) } }
+    s.asks = move rest
+    if ask.method == "" { return }
+    if !ok {
+        match ask.method {
+            "pick" | "camera" => { s.replacing = false }
+            "cutout" => s.say(if body == "nothing" { "I couldn't find a clear subject here" } else { "The cutout didn't work. Try again" })
+            "export" => s.say(if body == "access" { "Allow file access first" } else { "Couldn't save. Is your phone full?" })
+            "remove" | "copy" | "create" | "open" | "restore" => s.say("That didn't work. Try again")
+            _ => ()
+        }
+        return
+    }
+    match ask.method {
+        "list" => {
+            s.items = std.json.decode<Vec<Item>>(body) catch { _ => [] }
+            s.ready = true
+        }
+        "templates" => { s.templates = std.json.decode<Vec<Template>>(body) catch { _ => [] } }
+        "access" => { s.access = body == "true" }
+        "grant" => {
+            s.access = body == "true"
+            s.ask("list", "[]", "")
+            if s.access { s.say("Your designs now live in ~/.aquaticcalf/canvas") }
+        }
+        "create" | "open" => {
+            let made = std.json.decode<Made>(body) catch { _ => {
+                s.say("This design can't be read")
+                return
+            } }
+            s.slug = made.slug.clone()
+            s.doc = made.doc.clone()
+            if s.doc.pages.is_empty() { s.doc.pages.push(Page {}) }
+            s.page = 0
+            s.picked = []
+            s.many = false
+            s.panel = .None
+            s.undo = []
+            s.redo = []
+            s.photos = []
+            s.rev += 1
+            s.place = .Editor
+            cmds.call("stage", "load", "[${native.quoted(s.slug)},${std.json.encode(s.doc)},0]")
+            s.ask("photos", "[${native.quoted(s.slug)}]", "")
+        }
+        "copy" | "rename" => s.ask("list", "[]", "")
+        "remove" => {
+            s.say("Moved to trash")
+            s.ask("list", "[]", "")
+        }
+        "restore" => {
+            s.trashed = ""
+            s.ask("list", "[]", "")
+        }
+        "photos" => { s.photos = std.json.decode<Vec<Photo>>(body) catch { _ => [] } }
+        "pick" | "camera" => {
+            let got = std.json.decode<Vec<Photo>>(body) catch { _ => [] }
+            for p in got { s.photos.insert(0, p.clone()) catch { _ => () } }
+            for p in got { use_photo(mut s, p.src, p.w, p.h, mut cmds) }
+        }
+        "cutout" => {
+            let id = std.num.parse_i64(ask.about) catch { _ => 0 }
+            if s.doc.pages[s.page].find(id) is .Some(i) {
+                s.step()
+                s.doc.pages[s.page].layers[i].mask = body.clone()
+                s.push(mut cmds)
+                cmds.haptic(.Success)
+            }
+        }
+        "auto" => {
+            let id = std.num.parse_i64(ask.about) catch { _ => 0 }
+            let fx = std.json.decode<Fx>(body) catch { _ => return }
+            if s.doc.pages[s.page].find(id) is .Some(i) {
+                s.step()
+                s.doc.pages[s.page].layers[i].fx = move fx
+                s.push(mut cmds)
+            }
+        }
+        "export" => {
+            cmds.haptic(.Success)
+            if ask.about != "share" { s.say(if s.format == "pdf" { "Saved to Downloads" } else if body == "1" { "Saved to your gallery" } else { "$body pictures saved to your gallery" }) }
+            s.panel = .None
+        }
+        _ => ()
+    }
+}
+
+priv fn use_photo(mut s: State, src: str, w: f64, h: f64, mut cmds: native.Cmds<Msg>) {
+    let fill = false
+    if s.one() is .Some(i) {
+        let l = s.doc.pages[s.page].layers[i].clone()
+        fill = l.kind == "image" && (l.src == "" || s.replacing)
+        if fill {
+            s.step()
+            let to = Layer { src: src.clone(), mask: "", crop: cover(l.w, l.h, w, h), ..l }
+            s.doc.pages[s.page].layers[i] = move to
+            s.push(mut cmds)
+        }
+    }
+    s.replacing = false
+    if !fill {
+        let k = std.num.min(s.doc.width * 0.72 / w, s.doc.height * 0.72 / h)
+        s.put(Layer { kind: "image", src: src.clone(), x: s.doc.width / 2.0, y: s.doc.height / 2.0, w: w * k, h: h * k }, mut cmds)
+    }
+    if s.panel is .Photos { s.panel = .None }
+}
+
+priv fn num(body: str, key: str) -> i64 {
+    let c = std.json.Cursor.new(body)
+    let at = c.field(key) catch { _ => return 0 }
+    let v = at.as_f64() catch { _ => return 0 }
+    v.to_i64()
+}
+
+priv fn edit(mut s: State, move msg: Msg, mut cmds: native.Cmds<Msg>) {
+    if s.page >= s.doc.pages.len() { return }
+    let w = s.doc.width
+    let h = s.doc.height
+    match move msg {
+        .Show(panel) => {
+            // The crop comes back as a move, and only then does the panel change.
+            if s.panel is .Crop {
+                s.next = panel
+                cmds.call("stage", "cropped", "[]")
+                return
+            }
+            if panel is .Write { s.step() }
+            if panel is .Photos || panel is .Elements || panel is .Page { s.replacing = false }
+            if panel is .Color || panel is .Page { s.tab = "plain" }
+            if panel is .Page { s.target = "color" }
+            if panel is .Adjust { s.tab = "brightness" }
+            if panel is .Elements { s.tab = "shapes" }
+            if panel is .Filters { s.tab = "filters" }
+            if panel is .Style { s.tab = "" }
+            if panel is .Draw { s.picked = [] }
+            if panel is .Magic { s.lift = Lift { state: "looking" } }
+            s.panel = panel
+        }
+        .Tab(t) => { s.tab = move t }
+        .Aim(t) => {
+            s.target = move t
+            s.tab = "plain"
+            s.panel = .Color
+        }
+        .Undo if s.panel is .Crop => {
+            s.panel = .None
+            cmds.call("stage", "show", "[${s.page}]")
+        }
+        .Undo => s.swap(true, mut cmds)
+        .Redo => s.swap(false, mut cmds)
+        .Pick(ids) => {
+            let before = s.kind()
+            s.picked = move ids
+            let kind = s.kind()
+            if s.panel is .Write { cmds.blur() }
+            if kind != before || s.panel is .Write || s.panel is .Export || s.panel is .Rename || s.panel is .Size || s.panel is .More {
+                if !(s.panel is .Layers) && !(s.panel is .Position && kind != "") { s.panel = .None }
+            }
+            if s.picked.is_empty() && s.many {
+                s.many = false
+                cmds.call("stage", "many", "[false]")
+            }
+            if kind == "image" && s.layer().src == "" { s.panel = .Photos }
+        }
+        .Hold(id) => {
+            if !s.picked.contains(id) { s.picked.push(id) }
+            s.many = true
+            s.panel = .None
+            cmds.call("stage", "many", "[true]")
+        }
+        .Many => {
+            s.many = !s.many
+            cmds.call("stage", "many", "[${s.many}]")
+            if s.many { s.say("Tap more layers to choose them") }
+        }
+        .Moved(body) => {
+            let moves = std.json.decode<Moves>(body) catch { _ => return }
+            if s.panel is .Crop {
+                s.panel = s.next
+                s.next = .None
+            }
+            let same = true
+            for m in moves.items {
+                if s.doc.pages[s.page].find(m.id) is .Some(i) {
+                    let l = s.doc.pages[s.page].layers[i].clone()
+                    if l.x != m.x || l.y != m.y || l.w != m.w || l.h != m.h || l.rot != m.rot || l.size != m.size || l.crop != m.crop { same = false }
+                }
+            }
+            if same { return }
+            s.step()
+            for m in moves.items {
+                if s.doc.pages[s.page].find(m.id) is .Some(i) {
+                    let l = s.doc.pages[s.page].layers[i].clone()
+                    s.doc.pages[s.page].layers[i] = Layer { x: m.x, y: m.y, w: m.w, h: m.h, rot: m.rot, size: m.size, crop: m.crop.clone(), ..l }
+                }
+            }
+            s.push(mut cmds)
+        }
+        .OpenLayer(id) => {
+            s.picked = [id]
+            let l = s.layer()
+            if l.kind == "text" || l.kind == "code" {
+                s.step()
+                s.panel = .Write
+            } else if l.kind == "image" { s.panel = if l.src == "" { .Photos } else { .Crop } }
+            else { s.aim_fill() }
+        }
+        .Tint => s.aim_fill()
+        .End(t) => { s.target = move t }
+        .Choose(id) => {
+            if s.many && s.picked.contains(id) { s.picked.retain { x => x != id } }
+            else if s.many { s.picked.push(id) }
+            else { s.picked = [id] }
+            s.panel = .Layers
+        }
+        .Num(key, v) => {
+            s.step()
+            s.each { mut l => l.set_number(key, v) }
+            s.push(mut cmds)
+        }
+        .Paint(key, c) => {
+            s.step()
+            let p = s.page
+            match key {
+                "color" => {
+                    s.doc.pages[p].color = c
+                    s.doc.pages[p].photo = ""
+                }
+                "color2" => { s.doc.pages[p].color2 = c }
+                _ => s.each { mut l => l.set_color(key, c) }
+            }
+            s.push(mut cmds)
+        }
+        .PageNum(key, v) => {
+            s.step()
+            let p = s.page
+            if key == "dim" { s.doc.pages[p].photo_dim = v } else { s.doc.pages[p].angle = v }
+            s.push(mut cmds)
+        }
+        .Fade(a, b) => {
+            s.step()
+            if s.target == "color" || s.target == "color2" {
+                let p = s.page
+                s.doc.pages[p].color = a
+                s.doc.pages[p].color2 = b
+                s.doc.pages[p].photo = ""
+            } else {
+                s.each { mut l => {
+                    l.fill = a
+                    l.fill2 = b
+                } }
+            }
+            s.push(mut cmds)
+        }
+        .Hex(t) => {
+            let hex = if t.starts_with("#") { t[1..t.len()].clone() } else { t.clone() }
+            if hex.len() != 6 { return }
+            let n = std.num.parse_i64_radix(hex, 16) catch { _ => return }
+            edit(mut s, .Paint(s.target.clone(), n | 0xFF000000), mut cmds)
+        }
+        .Flag(key) => {
+            s.step()
+            let l = s.layer()
+            s.each { mut one => match key {
+                "bold" => { one.bold = !l.bold }
+                "italic" => { one.italic = !l.italic }
+                "underline" => { one.underline = !l.underline }
+                "upper" => { one.upper = !l.upper }
+                "shadow" => { one.shadow = !l.shadow }
+                "flip_x" => { one.flip_x = !l.flip_x }
+                "flip_y" => { one.flip_y = !l.flip_y }
+                "locked" => { one.locked = !l.locked }
+                "group" => ()
+                _ => ()
+            } }
+            if key == "group" {
+                let to = if l.group != 0 { 0 } else { s.doc.pages[s.page].next_group() }
+                s.each { mut one => { one.group = to } }
+                if to != 0 {
+                    s.many = false
+                    cmds.call("stage", "many", "[false]")
+                }
+            }
+            s.push(mut cmds)
+            cmds.haptic(.Select)
+        }
+        .Word(key, v) => {
+            s.step()
+            s.each { mut l => match key {
+                "font" => { l.font = v.clone() }
+                "align" => { l.align = v.clone() }
+                "effect" => { l.effect = v.clone() }
+                "filter" => {
+                    l.filter = v.clone()
+                    l.filter_amount = 1.0
+                }
+                "duo" => {
+                    let ab = v.split(",")
+                    l.duo_a = if ab.len() == 2 { std.num.parse_i64(ab[0]) catch { _ => 0 } } else { 0 }
+                    l.duo_b = if ab.len() == 2 { std.num.parse_i64(ab[1]) catch { _ => 0 } } else { 0 }
+                }
+                "blend" => { l.blend = v.clone() }
+                "list" => { l.list = if l.list == v { "" } else { v.clone() } }
+                "shape" => { l.shape = v.clone() }
+                "mask" => { l.mask = "" }
+                _ => ()
+            } }
+            s.push(mut cmds)
+            cmds.haptic(.Select)
+        }
+        .Text(t) => {
+            // The step to undo was made when the keyboard opened, not for every letter.
+            s.each { mut l => { l.text = t.clone() } }
+            s.push(mut cmds)
+        }
+        .Add(l) => {
+            let next = Layer { x: w / 2.0, y: h / 2.0, ..l }
+            s.put(move next, mut cmds)
+            if s.panel is .Elements { s.panel = .None }
+        }
+        .AddText(kind) => {
+            let base = Layer { kind: "text", x: w / 2.0, y: h / 2.0, w: w * 0.8, ..Layer {} }
+            let l = match kind {
+                "title" => Layer { text: "Add a big title", font: "bricolage-grotesque", bold: true, size: w * 0.095, leading: 1.05, ..base }
+                "subtitle" => Layer { text: "Add a smaller heading", font: "poppins", bold: true, size: w * 0.052, ..base }
+                "body" => Layer { text: "Add a little more to read", size: w * 0.034, leading: 1.4, ..base }
+                "sale" => Layer { text: "NEW IN", font: "anton", size: w * 0.17, fill: 0xFFFF6A4D, effect: "echo", effect_color: 0xFFFFC145, ..base }
+                "neon" => Layer { text: "open late", font: "pacifico", size: w * 0.12, effect: "neon", effect_color: 0xFFFF4D8D, ..base }
+                "note" => Layer { text: "don't forget!", font: "caveat", bold: true, size: w * 0.11, effect: "marker", effect_color: 0xFFFFE08A, ..base }
+                "badge" => Layer { text: "hello there", font: "fredoka", bold: true, size: w * 0.08, fill: 0xFFFFFFFF, effect: "plate", effect_color: 0xFF1F9E9A, ..base }
+                "arc" => Layer { text: "round and round", font: "righteous", size: w * 0.07, curve: 0.45, ..base }
+                "retro" => Layer { text: "Groovy", font: "shrikhand", size: w * 0.15, fill: 0xFFFFC145, effect: "outline", effect_color: 0xFF14263A, amount: 0.35, ..base }
+                _ => Layer { text: "Quietly lovely", font: "cormorant-garamond", italic: true, size: w * 0.1, ..base }
+            }
+            s.put(Layer { h: l.size * l.leading, ..l }, mut cmds)
+            s.step()
+            s.panel = .Write
+        }
+        .Grid(name) => grid(mut s, name, mut cmds)
+        .Photos => { if !s.busy("pick") { s.ask("pick", if s.replacing || s.kind() == "image" { "[1]" } else { "[10]" }, "") } }
+        .Camera => { if !s.busy("camera") { s.ask("camera", "[]", "") } }
+        .Use(src, pw, ph) => use_photo(mut s, src, pw, ph, mut cmds)
+        .Replace => {
+            s.panel = .Photos
+            s.replacing = true
+        }
+        .AsPage => {
+            let l = s.layer()
+            if l.src == "" { return }
+            s.step()
+            let p = s.page
+            s.doc.pages[p].photo = l.src.clone()
+            s.doc.pages[p].photo_w = l.w / l.crop.w
+            s.doc.pages[p].photo_h = l.h / l.crop.h
+            if s.one() is .Some(i) { let _ = s.doc.pages[p].layers.remove(i) catch { _ => return } }
+            s.picked = []
+            s.panel = .None
+            s.push(mut cmds)
+        }
+        .Cutout => {
+            let l = s.layer()
+            if l.src != "" && !s.busy("cutout") { s.ask("cutout", "[]", "${l.id}") }
+        }
+        .Auto => { if !s.busy("auto") { s.ask("auto", "[]", "${s.layer().id}") } }
+        .Plain => {
+            s.step()
+            s.each { mut l => {
+                l.fx = Fx {}
+                l.filter = ""
+                l.duo_a = 0
+                l.duo_b = 0
+            } }
+            s.push(mut cmds)
+        }
+        .LiftState(body) => {
+            let now = std.json.decode<LiftSays>(body) catch { _ => return }
+            if now.state == "found" && s.lift.state != "found" { cmds.haptic(.Light) }
+            s.lift = Lift { state: now.state.clone(), count: now.count.to_i64(), sizes: now.sizes.to_i64(), size: now.size.to_i64(), less: s.lift.less }
+        }
+        .LiftDo(what, n) => {
+            if what == "add" { s.lift.less = false }
+            if what == "less" { s.lift.less = true }
+            if what == "clear" { s.lift.less = false }
+            cmds.call("stage", "magic", "[\"$what\",$n]")
+        }
+        .Lifted(body) => {
+            let got = std.json.decode<Pieces>(body) catch { _ => return }
+            let .Some(i) = s.doc.pages[s.page].find(got.id.to_i64()) else { return }
+            if got.pieces.is_empty() {
+                s.say("There was nothing to lift there")
+                return
+            }
+            s.step()
+            let from = s.doc.pages[s.page].layers[i].clone()
+            s.doc.pages[s.page].layers[i].src = got.src.clone()
+            let ids: Vec<i64> = []
+            for k in 0..got.pieces.len() {
+                let p = got.pieces[k].clone()
+                let id = s.doc.pages[s.page].next_id()
+                let piece = Layer { id, name: "", x: p.x, y: p.y, w: p.w, h: p.h, mask: p.mask.clone(), crop: p.crop.clone(), shape: "", radius: 0.0, group: 0, stroke_w: 0.0, ..from.clone() }
+                s.doc.pages[s.page].layers.insert(i + 1 + k, move piece) catch { _ => return }
+                ids.push(id)
+            }
+            let n = ids.len()
+            s.picked = move ids
+            s.panel = .None
+            s.push(mut cmds)
+            cmds.haptic(.Success)
+            s.say(if n == 1 { "Lifted into its own layer" } else { "$n new layers" })
+        }
+        .Brushed(body) => {
+            let got = std.json.decode<Stroke>(body) catch { _ => return }
+            if s.doc.pages[s.page].find(got.id.to_i64()) is .Some(i) {
+                s.step()
+                s.doc.pages[s.page].layers[i].src = got.src.clone()
+                s.doc.pages[s.page].layers[i].mask = got.mask.clone()
+                s.push(mut cmds)
+                cmds.haptic(.Light)
+            }
+        }
+        .Drawn(body) => {
+            let got = std.json.decode<Line>(body) catch { _ => return }
+            s.put(Layer { kind: "draw", path: got.path.clone(), x: got.x, y: got.y, w: got.w, h: got.h, box_w: got.w, box_h: got.h, pen: s.pen.clone(), stroke: s.ink, stroke_w: s.real_thick() }, mut cmds)
+            s.picked = []
+        }
+        .Rubbed(id) => {
+            if s.doc.pages[s.page].find(id) is .Some(i) {
+                s.step()
+                let _ = s.doc.pages[s.page].layers.remove(i) catch { _ => return }
+                s.push(mut cmds)
+            }
+        }
+        .Pen(p) => { s.pen = move p }
+        .Ink(c) => {
+            s.ink = c
+            if s.pen == "eraser" { s.pen = "pen" }
+        }
+        .Thick(t) => { if s.panel is .Brush { s.rub = t } else { s.thick = t } }
+        .Brush(b) => { s.brush = move b }
+        .Ratio(r) => cmds.call("stage", "ratio", "[$r]")
+        .Cropped => {
+            s.next = .None
+            cmds.call("stage", "cropped", "[]")
+        }
+        .Order(how) => order(mut s, how, mut cmds)
+        .Align(how) => cmds.call("stage", "align", "[\"$how\"]")
+        .Twin => {
+            let list = s.chosen()
+            paste(mut s, list, mut cmds)
+        }
+        .CopyLayers => {
+            s.copied = s.chosen()
+            s.say("Copied")
+        }
+        .PasteLayers => {
+            let list = s.copied.clone()
+            paste(mut s, list, mut cmds)
+        }
+        .Delete => {
+            if s.picked.is_empty() { return }
+            s.step()
+            let ids = s.picked.clone()
+            s.doc.pages[s.page].layers.retain { l => !ids.contains(l.id) }
+            s.picked = []
+            s.panel = .None
+            s.push(mut cmds)
+            cmds.haptic(.Light)
+        }
+        .CopyStyle => {
+            s.style = [s.layer()]
+            s.say("Style copied. Choose another layer and paste it")
+        }
+        .PasteStyle => {
+            if s.style.is_empty() { return }
+            s.step()
+            let from = s.style[0].clone()
+            s.each { mut l => wear(mut l, from) }
+            s.push(mut cmds)
+        }
+        .Hide(id) => {
+            s.step()
+            if s.doc.pages[s.page].find(id) is .Some(i) { s.doc.pages[s.page].layers[i].hidden = !s.doc.pages[s.page].layers[i].hidden }
+            s.push(mut cmds)
+        }
+        .Lock(id) => {
+            s.step()
+            if s.doc.pages[s.page].find(id) is .Some(i) { s.doc.pages[s.page].layers[i].locked = !s.doc.pages[s.page].layers[i].locked }
+            s.push(mut cmds)
+        }
+        .Move(id, up) => {
+            if s.doc.pages[s.page].find(id) is .Some(i) {
+                let last = s.doc.pages[s.page].layers.len() - 1
+                if up && i < last || !up && i > 0 {
+                    s.step()
+                    s.doc.pages[s.page].layers.swap(i, if up { i + 1 } else { i - 1 })
+                    s.push(mut cmds)
+                    cmds.haptic(.Select)
+                }
+            }
+        }
+        .PageTo(i) => {
+            if i < s.doc.pages.len() {
+                s.page = i
+                s.picked = []
+                cmds.call("stage", "show", "[$i]")
+            }
+        }
+        .PageAdd(twin) => {
+            s.step_all()
+            let id: i64 = 0
+            for p in s.doc.pages { if p.id > id { id = p.id } }
+            let now = s.doc.pages[s.page].clone()
+            let next = if twin { Page { id: id + 1, ..now } } else { Page { id: id + 1, color: now.color, color2: now.color2, angle: now.angle } }
+            s.doc.pages.insert(s.page + 1, move next) catch { _ => return }
+            s.page += 1
+            s.picked = []
+            s.push_all(mut cmds)
+            cmds.call("stage", "show", "[${s.page}]")
+            cmds.haptic(.Light)
+        }
+        .PageRemove => {
+            if s.doc.pages.len() < 2 { return }
+            s.step_all()
+            let _ = s.doc.pages.remove(s.page) catch { _ => return }
+            if s.page >= s.doc.pages.len() { s.page = s.doc.pages.len() - 1 }
+            s.picked = []
+            s.push_all(mut cmds)
+            cmds.call("stage", "show", "[${s.page}]")
+        }
+        .PageMove(on) => {
+            if on && s.page + 1 >= s.doc.pages.len() || !on && s.page == 0 { return }
+            s.step_all()
+            let to = if on { s.page + 1 } else { s.page - 1 }
+            s.doc.pages.swap(s.page, to)
+            s.page = to
+            s.push_all(mut cmds)
+        }
+        .Resize(nw, nh) => {
+            s.step_all()
+            s.doc.resize(nw, nh)
+            s.panel = .None
+            s.push_all(mut cmds)
+            s.say("Resized. Undo brings it back")
+        }
+        .Name(t) => {
+            s.doc.name = move t
+            s.push_all(mut cmds)
+        }
+        .Format(f) => { s.format = move f }
+        .Scale(k) => { s.scale = k }
+        .Clear => { s.clear = !s.clear }
+        .AllPages => { s.all_pages = !s.all_pages }
+        .Export(share) => {
+            if s.busy("export") { return }
+            let quality: i64 = if s.format == "png" { 100 } else { 92 }
+            let one = if s.all_pages || s.format == "pdf" { "-1" } else { "${s.page}" }
+            s.ask("export", "[\"${s.format}\",${s.scale},$quality,${s.clear},$one,$share]", if share { "share" } else { "" })
+        }
+        .Fit => cmds.call("stage", "fit", "[]")
+        _ => ()
+    }
+}
+
+pub fn State.real_thick(s: State) -> f64 { (if s.panel is .Brush { s.rub } else { s.thick }) * s.doc.width / 1080.0 * (if !(s.panel is .Brush) && s.pen == "highlighter" { 3.0 } else { 1.0 }) }
+
+priv fn State.aim_fill(mut s: State) {
+    let kind = s.kind()
+    if kind == "sticker" || kind == "emoji" { return }
+    s.target = if kind == "draw" { "stroke" } else { "fill" }
+    s.tab = "plain"
+    s.panel = .Color
+}
+
+pub fn State.chosen(s: State) -> Vec<Layer> {
+    let out: Vec<Layer> = []
+    for l in s.doc.pages[s.page].layers { if s.picked.contains(l.id) { out.push(l.clone()) } }
+    out
+}
+
+priv fn paste(mut s: State, list: Vec<Layer>, mut cmds: native.Cmds<Msg>) {
+    if list.is_empty() { return }
+    s.step()
+    let ids: Vec<i64> = []
+    let shift = s.doc.width * 0.035
+    let group = s.doc.pages[s.page].next_group()
+    for l in list {
+        let id = s.doc.pages[s.page].next_id()
+        let next = Layer { id, x: l.x + shift, y: l.y + shift, group: if l.group != 0 { group } else { 0 }, locked: false, ..l.clone() }
+        s.doc.pages[s.page].layers.push(move next)
+        ids.push(id)
+    }
+    s.picked = move ids
+    s.push(mut cmds)
+    cmds.haptic(.Light)
+}
+
+/// Takes over how something looks, but not what it is or where it is.
+priv fn wear(mut l: Layer, from: Layer) {
+    l.opacity = from.opacity
+    l.blend = from.blend.clone()
+    l.shadow = from.shadow
+    l.shadow_dist = from.shadow_dist
+    l.shadow_angle = from.shadow_angle
+    l.shadow_blur = from.shadow_blur
+    l.shadow_alpha = from.shadow_alpha
+    l.shadow_color = from.shadow_color
+    if l.kind == "image" && from.kind == "image" {
+        l.fx = from.fx.clone()
+        l.filter = from.filter.clone()
+        l.filter_amount = from.filter_amount
+        l.duo_a = from.duo_a
+        l.duo_b = from.duo_b
+        l.radius = from.radius
+        l.outline_w = from.outline_w
+        l.outline_color = from.outline_color
+        return
+    }
+    l.fill = from.fill
+    l.fill2 = from.fill2
+    l.angle = from.angle
+    if l.kind == "text" && from.kind == "text" {
+        l.font = from.font.clone()
+        l.size = from.size
+        l.bold = from.bold
+        l.italic = from.italic
+        l.underline = from.underline
+        l.upper = from.upper
+        l.align = from.align.clone()
+        l.spacing = from.spacing
+        l.leading = from.leading
+        l.effect = from.effect.clone()
+        l.effect_color = from.effect_color
+        l.amount = from.amount
+        l.curve = from.curve
+    } else {
+        l.stroke = from.stroke
+        l.stroke_w = from.stroke_w
+        l.dash = from.dash
+    }
+}
+
+priv fn order(mut s: State, how: str, mut cmds: native.Cmds<Msg>) {
+    if s.picked.is_empty() { return }
+    s.step()
+    let taken: Vec<Layer> = []
+    let rest: Vec<Layer> = []
+    let first: u64 = s.doc.pages[s.page].layers.len()
+    let last: u64 = 0
+    for i in 0..s.doc.pages[s.page].layers.len() {
+        let l = s.doc.pages[s.page].layers[i].clone()
+        if s.picked.contains(l.id) {
+            if i < first { first = i }
+            last = i
+            taken.push(move l)
+        } else { rest.push(move l) }
+    }
+    let n = taken.len()
+    let at: u64 = match how {
+        "front" => rest.len()
+        "back" => 0
+        "forward" => std.num.min(last + 2 - n, rest.len())
+        _ => if first == 0 { 0 } else { first - 1 }
+    }
+    for k in 0..n { rest.insert(at + k, taken[k].clone()) catch { _ => return } }
+    s.doc.pages[s.page].layers = move rest
+    s.push(mut cmds)
+    cmds.haptic(.Select)
+}
+
+/// Frames for several photos. The numbers are parts of the page.
+pub fn cells(name: str) -> Vec<(f64, f64, f64, f64)> {
+    match name {
+        "two" => [(0.0, 0.0, 0.5, 1.0), (0.5, 0.0, 0.5, 1.0)]
+        "stack" => [(0.0, 0.0, 1.0, 0.5), (0.0, 0.5, 1.0, 0.5)]
+        "three" => [(0.0, 0.0, 0.6, 1.0), (0.6, 0.0, 0.4, 0.5), (0.6, 0.5, 0.4, 0.5)]
+        "four" => [(0.0, 0.0, 0.5, 0.5), (0.5, 0.0, 0.5, 0.5), (0.0, 0.5, 0.5, 0.5), (0.5, 0.5, 0.5, 0.5)]
+        "tall" => [(0.0, 0.0, 0.3333, 1.0), (0.3333, 0.0, 0.3334, 1.0), (0.6667, 0.0, 0.3333, 1.0)]
+        "top" => [(0.0, 0.0, 1.0, 0.6), (0.0, 0.6, 0.3333, 0.4), (0.3333, 0.6, 0.3334, 0.4), (0.6667, 0.6, 0.3333, 0.4)]
+        "nine" => [(0.0, 0.0, 0.3333, 0.3333), (0.3333, 0.0, 0.3334, 0.3333), (0.6667, 0.0, 0.3333, 0.3333), (0.0, 0.3333, 0.3333, 0.3334), (0.3333, 0.3333, 0.3334, 0.3334), (0.6667, 0.3333, 0.3333, 0.3334), (0.0, 0.6667, 0.3333, 0.3333), (0.3333, 0.6667, 0.3334, 0.3333), (0.6667, 0.6667, 0.3333, 0.3333)]
+        _ => [(0.0, 0.0, 1.0, 1.0)]
+    }
+}
+
+priv fn grid(mut s: State, name: str, mut cmds: native.Cmds<Msg>) {
+    s.step()
+    let w = s.doc.width
+    let h = s.doc.height
+    let gap = w * 0.018
+    let id = s.doc.pages[s.page].next_id()
+    for c in cells(name) {
+        let fw = (w - gap) * c.2 - gap
+        let fh = (h - gap) * c.3 - gap
+        s.doc.pages[s.page].layers.push(Layer { id, kind: "image", x: gap + (w - gap) * c.0 + fw / 2.0, y: gap + (h - gap) * c.1 + fh / 2.0, w: fw, h: fh })
+        id += 1
+    }
+    s.panel = .None
+    s.push(mut cmds)
+    s.say("Tap a frame to add a photo")
+}

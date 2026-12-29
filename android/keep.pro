@@ -1,0 +1,7 @@
+-dontobfuscate
+-dontwarn **
+-keep class dev.bloodnative.tour.MainActivity
+-keepclasseswithmembers,includedescriptorclasses class dev.bloodnative.tour.** { native <methods>; }
+-keep class dev.bloodnative.tour.Engine { *; }
+-keep class dev.bloodnative.tour.BloodLayout { *; }
+-keep class ai.onnxruntime.** { *; }

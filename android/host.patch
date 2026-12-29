@@ -1,0 +1,243 @@
+diff --git a/standalone/android/src/dev/bloodnative/tour/MainActivity.java b/standalone/android/src/dev/bloodnative/tour/MainActivity.java
+index 96a10f1..6066eb6 100644
+--- a/standalone/android/src/dev/bloodnative/tour/MainActivity.java
++++ b/standalone/android/src/dev/bloodnative/tour/MainActivity.java
+@@ -38,6 +38,7 @@ public final class MainActivity extends Activity {
+     private ImageOps imageOps;
+     private Compose compose;
+     private Biometrics biometrics;
++    private Store store;
+     private FrameLayout root;
+     private int state, links, heart;
+     private final CameraView.Permission camera = new CameraView.Permission();
+@@ -73,7 +74,9 @@ public final class MainActivity extends Activity {
+                 engine.setFramesActive(focused && isShown() && getWindowVisibility() == VISIBLE);
+             }
+         };
+-        root.setBackgroundColor(0xff000000);
++        store = new Store(this,engine);
++        Store.now = store;
++        dress();
+         services = new Services(this,engine);
+         database = new Database(this,engine);
+         devices = new DeviceServices(this,engine);
+@@ -119,8 +122,21 @@ public final class MainActivity extends Activity {
+         setContentView(root);
+     }
+ 
++    @SuppressWarnings("deprecation")
++    private void dress() {
++        boolean dark = (getResources().getConfiguration().uiMode & android.content.res.Configuration.UI_MODE_NIGHT_MASK) == android.content.res.Configuration.UI_MODE_NIGHT_YES;
++        root.setBackgroundColor(dark ? 0xff101418 : 0xfffaf8f4);
++        getWindow().setStatusBarColor(0);
++        getWindow().setNavigationBarColor(0);
++        if (Build.VERSION.SDK_INT >= 29) getWindow().setNavigationBarContrastEnforced(false);
++        View decor = getWindow().getDecorView();
++        int bars = View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR | View.SYSTEM_UI_FLAG_LIGHT_NAVIGATION_BAR;
++        decor.setSystemUiVisibility(dark ? decor.getSystemUiVisibility() & ~bars : decor.getSystemUiVisibility() | bars);
++    }
++
+     @Override public void onConfigurationChanged(android.content.res.Configuration configuration) {
+         super.onConfigurationChanged(configuration);
++        dress();
+         engine.update(root);
+     }
+ 
+@@ -138,6 +154,7 @@ public final class MainActivity extends Activity {
+ 
+     protected void onStop() {
+         stopped = true;
++        store.flush();
+         audio.foreground(false);
+         biometrics.foreground(false);
+         if (state != 0) engine.reply(state,true,200,"background",true);
+@@ -220,6 +237,7 @@ public final class MainActivity extends Activity {
+     protected void onActivityResult(int request,int result,Intent data) {
+         super.onActivityResult(request,result,data);
+         pickers.onActivityResult(request,result,data);
++        store.result(request,result,data);
+     }
+ 
+     private String linkScheme() {
+@@ -240,6 +258,7 @@ public final class MainActivity extends Activity {
+     public void onRequestPermissionsResult(int request,String[] names,int[] results) {
+         super.onRequestPermissionsResult(request,names,results);
+         devices.onRequestPermissionsResult(request,names,results);
++        store.granted(request);
+         audio.permissionResult(request,results);
+         if (request == 21 && camera.pending) {
+             int token = camera.complete();
+@@ -335,6 +354,7 @@ public final class MainActivity extends Activity {
+                     return;
+                 case "blood-native:screen-reader.announce": root.announceForAccessibility(text); break;
+                 default:
++                    if (store.call(token,name,method,args)) return;
+                     if (compose.call(token,name,method,args)) return;
+                     if (imageOps.call(token,name,method,args)) return;
+                     if (audio.call(token,name,method,args)) return;
+diff --git a/standalone/android/src/dev/bloodnative/tour/Renderer.java b/standalone/android/src/dev/bloodnative/tour/Renderer.java
+index ed716b4..fab9638 100644
+--- a/standalone/android/src/dev/bloodnative/tour/Renderer.java
++++ b/standalone/android/src/dev/bloodnative/tour/Renderer.java
+@@ -134,9 +134,16 @@ final class Renderer {
+         boolean internal;
+         Field(Node n) {
+             super(root.getContext());
+-            setSingleLine(true);
++            boolean many = Boolean.TRUE.equals(n.props.get("multiline"));
++            setSingleLine(!many);
++            if (many) setInputType(InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_FLAG_MULTI_LINE | InputType.TYPE_TEXT_FLAG_CAP_SENTENCES);
+             plainInput = getInputType();
+-            setImeOptions(EditorInfo.IME_ACTION_DONE);
++            setImeOptions(many ? EditorInfo.IME_FLAG_NO_EXTRACT_UI : EditorInfo.IME_ACTION_DONE | EditorInfo.IME_FLAG_NO_EXTRACT_UI);
++            if (Boolean.TRUE.equals(n.props.get("autoFocus"))) post(() -> {
++                requestFocus();
++                setSelection(length());
++                getContext().getSystemService(InputMethodManager.class).showSoftInput(this,0);
++            });
+             set(n.props.get("text") instanceof String ? str(n,"text") : "",-1,-1);
+             setOnFocusChangeListener((v,f) -> send(n,f ? "topFocus" : "topBlur"));
+             setOnEditorActionListener((v,a,e) -> { send(n,"topSubmitEditing"); return false; });
+@@ -148,6 +155,11 @@ final class Renderer {
+                 }
+             });
+         }
++        // Text is centred by the measured height, and a parent can measure again after the real size was set.
++        @Override protected void onDraw(Canvas c) {
++            if (getMeasuredHeight() != getHeight() || getMeasuredWidth() != getWidth()) setMeasuredDimension(getWidth(),getHeight());
++            super.onDraw(c);
++        }
+         void set(String text,int start,int end) {
+             internal = true;
+             if (!text.contentEquals(getText())) setText(text);
+@@ -228,7 +240,12 @@ final class Renderer {
+                          "contentSize",data("width",content.getWidth()/density,"height",content.getHeight()/density));
+                 });
+                 return scroll;
+-            default: view = new FrameLayout(context);
++            default:
++                View extra = Extra.create(n.kind, context, (event,args) -> {
++                    if (rendering) root.post(() -> send(n,event,args)); else send(n,event,args);
++                });
++                if (extra != null) return extra;
++                view = new FrameLayout(context);
+         }
+         view.setOnTouchListener((v,e) -> touch(n,e));
+         return view;
+@@ -253,14 +270,49 @@ final class Renderer {
+         v.setRotation(t == null ? 0 : t[3]);
+     }
+ 
++    private static final Set<String> LAYOUT = new HashSet<>(Arrays.asList("width","height","minWidth","minHeight","maxWidth","maxHeight","flexBasis",
++        "flex","flexGrow","flexShrink","aspectRatio","gap","rowGap","columnGap","flexDirection","flexWrap","display","overflow","position",
++        "justifyContent","alignItems","alignSelf","alignContent","padding","paddingLeft","paddingTop","paddingRight","paddingBottom","paddingStart","paddingEnd",
++        "paddingHorizontal","paddingVertical","margin","marginLeft","marginTop","marginRight","marginBottom","marginStart","marginEnd","marginHorizontal","marginVertical",
++        "borderWidth","borderLeftWidth","borderTopWidth","borderRightWidth","borderBottomWidth","left","top","right","bottom","start","end"));
++
++    /** A rounded background that can also cast a soft shadow, without changing which view is on top. */
++    private static final class Shade extends GradientDrawable {
++        private final Paint paint = new Paint(Paint.ANTI_ALIAS_FLAG);
++        private final RectF at = new RectF();
++        private float corner;
++        void cast(float radius,float y,float blur,int color) {
++            corner = radius;
++            paint.setColor(color | 0xff000000);
++            paint.setShadowLayer(blur,0,y,color);
++            shadow = blur > 0;
++        }
++        private boolean shadow;
++        @Override public void draw(Canvas canvas) {
++            if (shadow) {
++                at.set(getBounds());
++                at.inset(1,1);
++                paint.setColor(getColor() == null ? Color.WHITE : getColor().getDefaultColor());
++                canvas.drawRoundRect(at,corner,corner,paint);
++            }
++            super.draw(canvas);
++        }
++    }
++
++    private static GradientDrawable.Orientation along(Object angle) {
++        int turn = Math.round((angle instanceof Number ? ((Number)angle).floatValue() : 180) / 45) & 7;
++        return new GradientDrawable.Orientation[]{GradientDrawable.Orientation.BOTTOM_TOP,GradientDrawable.Orientation.BL_TR,GradientDrawable.Orientation.LEFT_RIGHT,GradientDrawable.Orientation.TL_BR,
++            GradientDrawable.Orientation.TOP_BOTTOM,GradientDrawable.Orientation.TR_BL,GradientDrawable.Orientation.RIGHT_LEFT,GradientDrawable.Orientation.BR_TL}[turn];
++    }
++
+     private void update(Node n, View v, long box, boolean retained) {
+         Map<String,Object> props = n.props;
+         for(Map.Entry<String,Object> prop:props.entrySet()) {
+             Object val = prop.getValue();
+-            if (val instanceof Float || val instanceof String) BloodLayout.style(box,prop.getKey(),val.toString());
++            if ((val instanceof Float || val instanceof String) && LAYOUT.contains(prop.getKey())) BloodLayout.style(box,prop.getKey(),val.toString());
+         }
+         if (retained && engine.updates != null && !engine.updates.contains(n)) {
+-            if (v.getClass() == FrameLayout.class) return;
++            if (v.getClass() == FrameLayout.class || v.getClass().getEnclosingClass() == Extra.class || v instanceof Stage) return;
+             if (v.getClass() == TextView.class) {
+                 TextView label = (TextView)v;
+                 String value = contents(n);
+@@ -272,16 +324,17 @@ final class Renderer {
+         v.setContentDescription((String)props.get("accessibilityLabel"));
+         v.setVisibility("none".equals(props.get("display")) ? View.GONE : View.VISIBLE);
+         appearance(n,v);
++        if (Extra.update(v,props)) return;
+         if (v instanceof TextureView) {
+             v.setClipToOutline(false);
+         } else if (props.containsKey("backgroundColor") || props.containsKey("borderWidth") || props.containsKey("experimental_backgroundImage")) {
+-            GradientDrawable bg = new GradientDrawable();
++            Shade bg = new Shade();
+             bg.setColor(num(n,"backgroundColor",Color.TRANSPARENT));
+             bg.setStroke(px(dp(n,"borderWidth",0)),num(n,"borderColor",Color.TRANSPARENT));
+             if (props.get("experimental_backgroundImage") instanceof Map) {
+                 Map<?,?> gr = (Map<?,?>)props.get("experimental_backgroundImage");
+                 bg.setColors(new int[] { (Integer)gr.get("from"), (Integer)gr.get("to") });
+-                bg.setOrientation(GradientDrawable.Orientation.TL_BR);
++                bg.setOrientation(along(gr.get("angle")));
+             }
+             float[] radii = new float[8];
+             int i = 0;
+@@ -290,8 +343,14 @@ final class Renderer {
+                 radii[i++] = r;
+                 radii[i++] = r;
+             }
+-            bg.setCornerRadii(radii);
++            boolean even = radii[0] == radii[2] && radii[2] == radii[4] && radii[4] == radii[6];
++            if (even) bg.setCornerRadius(radii[0]); else bg.setCornerRadii(radii);
++            if (props.get("boxShadow") instanceof Map) {
++                Map<?,?> s = (Map<?,?>)props.get("boxShadow");
++                bg.cast(radii[0],((Number)s.get("offsetY")).floatValue()*density,((Number)s.get("blurRadius")).floatValue()*density,(Integer)s.get("color"));
++            }
+             v.setBackground(bg);
++            v.setClipToOutline(even && radii[0] > 0 && "hidden".equals(props.get("overflow")));
+         } else if (!(v instanceof Switch)) v.setBackground(null);
+         if (v instanceof Vector) v.invalidate();
+         if (v instanceof TextView && !(v instanceof Switch)) {
+@@ -302,8 +361,10 @@ final class Renderer {
+             text.setTextColor(num(n,"color",Color.WHITE));
+             String font = str(n,"fontFamily");
+             Typeface face = font.contains("Anton") ? anton : font.contains("mono") ? Typeface.MONOSPACE : Typeface.DEFAULT;
++            String tone = str(n,"fontWeight");
++            if (face == Typeface.DEFAULT) face = Art.face(font.isEmpty() ? "inter" : font,tone.matches("[1-9]00") ? Integer.parseInt(tone) : 400,"italic".equals(props.get("fontStyle")));
+             String weight = str(n,"fontWeight");
+-            if (weight.matches("[1-9]00") && face != anton) face = Typeface.create(face,Integer.parseInt(weight),false);
++            if (weight.matches("[1-9]00") && face == Typeface.MONOSPACE) face = Typeface.create(face,Integer.parseInt(weight),false);
+             if (text instanceof Field) {
+                 Field field = (Field)text;
+                 int type = Boolean.TRUE.equals(props.get("secureTextEntry"))
+@@ -314,7 +375,7 @@ final class Renderer {
+             text.setLetterSpacing(dp(n,"letterSpacing",0)/Math.max(1,size));
+             int gravity = "center".equals(props.get("textAlign")) ? Gravity.CENTER_HORIZONTAL :
+                           "right".equals(props.get("textAlign")) ? Gravity.END : Gravity.START;
+-            text.setGravity(gravity | Gravity.CENTER_VERTICAL);
++            text.setGravity(gravity | (Boolean.TRUE.equals(props.get("multiline")) ? Gravity.TOP : Gravity.CENTER_VERTICAL));
+             if (text instanceof Field) {
+                 Field field = (Field)text;
+                 field.setHint(str(n,"placeholder"));
+@@ -327,6 +388,7 @@ final class Renderer {
+                 if(!label.contentEquals(text.getText())) text.setText(label);
+                 int lines = num(n,"numberOfLines",0);
+                 text.setMaxLines(lines == 0 ? Integer.MAX_VALUE : lines);
++                text.setEllipsize(lines == 0 ? null : TextUtils.TruncateAt.END);
+                 int line = px(dp(n,"lineHeight",0));
+                 text.setLineSpacing(0,1);
+                 if (line > 0) text.setLineHeight(line);

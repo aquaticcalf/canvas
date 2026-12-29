@@ -176,8 +176,8 @@ final class Extra {
     static final class Slide extends View {
         private final Stage.Send send; private final float dp;
         private final Paint paint = new Paint(Paint.ANTI_ALIAS_FLAG);
-        private float value, from, to = 1, rest; private String key = ""; private int tint, track, ink; private boolean down, whole; private float grow, times; private String name = "", tail = "";
-        Slide(Context c, Stage.Send send) { super(c); this.send = send; dp = getResources().getDisplayMetrics().density; }
+        private float value, from, to = 1, rest; private String key = ""; private int tint, track, ink; private boolean down, whole; private float startX; private final int slop; private float grow, times; private String name = "", tail = "";
+        Slide(Context c, Stage.Send send) { super(c); this.send = send; dp = getResources().getDisplayMetrics().density; slop = ViewConfiguration.get(c).getScaledTouchSlop() / 2; }
         void configure(Map<String, Object> p) {
             key = Stage.text(p, "key", ""); from = Stage.real(p, "from", 0); to = Stage.real(p, "to", 1); rest = Stage.real(p, "rest", from);
             tint = Stage.number(p, "tone", 0xffff5a3c); track = Stage.number(p, "track", 0x2214263a); ink = Stage.number(p, "ink", 0xff14263a); whole = Boolean.TRUE.equals(p.get("whole"));
@@ -208,9 +208,14 @@ final class Extra {
         }
         @Override public boolean onTouchEvent(MotionEvent e) {
             switch (e.getActionMasked()) {
-                case MotionEvent.ACTION_DOWN: getParent().requestDisallowInterceptTouchEvent(true); down = true; set(e.getX()); return true;
-                case MotionEvent.ACTION_MOVE: set(e.getX()); return true;
-                case MotionEvent.ACTION_UP: case MotionEvent.ACTION_CANCEL: down = false; invalidate(); send.send("topSlid", "value", (double) value); return true;
+                case MotionEvent.ACTION_DOWN: startX = e.getX(); return true;
+                case MotionEvent.ACTION_MOVE:
+                    // Only a sideways finger slides. Up and down belongs to the panel around it.
+                    if (!down && Math.abs(e.getX() - startX) > slop) { down = true; getParent().requestDisallowInterceptTouchEvent(true); }
+                    if (down) set(e.getX());
+                    return true;
+                case MotionEvent.ACTION_UP: if (!down) set(e.getX()); down = false; invalidate(); send.send("topSlid", "value", (double) value); return true;
+                case MotionEvent.ACTION_CANCEL: if (down) { down = false; invalidate(); send.send("topSlid", "value", (double) value); } return true;
             }
             return true;
         }

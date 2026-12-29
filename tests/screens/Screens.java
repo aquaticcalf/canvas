@@ -3,6 +3,7 @@ package dev.bloodnative.tour;
 import android.app.Activity;
 import android.graphics.*;
 import android.os.Looper;
+import android.text.Layout;
 import android.os.SystemClock;
 import android.widget.*;
 import android.view.*;
@@ -19,7 +20,7 @@ import org.robolectric.shadows.ShadowLooper;
 
 /** Runs the whole app, Blood core and models included, on this computer. Taps it by the names a screen reader hears. */
 @RunWith(RobolectricTestRunner.class)
-@Config(sdk = 35, shadows = Disk.class, qualifiers = "w393dp-h852dp-xxhdpi")
+@Config(sdk = 35, shadows = {Disk.class, Bars.class}, qualifiers = "w393dp-h852dp-xxhdpi")
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
 @LooperMode(LooperMode.Mode.PAUSED)
 public class Screens {
@@ -38,9 +39,118 @@ public class Screens {
         app = controller.get();
         controller.windowFocusChanged(true);
         root = (ViewGroup) app.getWindow().getDecorView();
+        bars(24, 24);
         home = new File(app.getFilesDir(), ".aquaticcalf/canvas");
         settle();
     }
+
+    /** The status bar and the gesture bar of a real phone. */
+    void bars(int top, int bottom) {
+        float d = app.getResources().getDisplayMetrics().density;
+        WindowInsets in = new WindowInsets.Builder().setInsets(WindowInsets.Type.statusBars(), Insets.of(0, Math.round(top * d), 0, 0)).setInsets(WindowInsets.Type.navigationBars(), Insets.of(0, 0, 0, Math.round(bottom * d))).build();
+        Bars.now = in; root.dispatchApplyWindowInsets(in);
+    }
+
+    // ---- what must always hold on a screen
+
+    static String called(View v) { return v.getContentDescription() != null ? v.getContentDescription().toString() : v instanceof TextView ? ((TextView) v).getText().toString() : v.getClass().getSimpleName(); }
+    static Rect box(View v) { int[] at = new int[2]; v.getLocationInWindow(at); return new Rect(at[0], at[1], at[0] + v.getWidth(), at[1] + v.getHeight()); }
+    static boolean scroller(View v) { return v instanceof ScrollView || v instanceof HorizontalScrollView; }
+
+    /** Text that is cut off, things past the edge of the screen, and scrolls that cannot reach their own end. */
+    void audit(String where, View v, Rect room, boolean slides, List<String> wrong) {
+        if (v.getVisibility() != View.VISIBLE || v.getWidth() == 0 || v.getHeight() == 0) return;
+        Rect at = box(v);
+        if (v instanceof TextView && !(v instanceof EditText)) {
+            TextView t = (TextView) v; Layout l = t.getLayout();
+            if (l != null && t.length() > 0) {
+                if (l.getHeight() > t.getHeight() + 3) wrong.add(where + ": \"" + t.getText() + "\" is cut off");
+                if (l.getLineCount() > 0 && l.getEllipsisCount(l.getLineCount() - 1) > 0) wrong.add(where + ": \"" + t.getText() + "\" does not fit");
+            }
+        }
+        if (!slides && v.getBackground() == null && !(v instanceof Stage) && v.getContentDescription() != null && (at.left < room.left - 2 || at.right > room.right + 2 || at.bottom > room.bottom + 2)) wrong.add(where + ": " + called(v) + " leaves the screen " + at + " in " + room);
+        if (v.isClickable() || v.getContentDescription() != null && !(v instanceof Stage)) { }
+        if (scroller(v)) {
+            View in = ((ViewGroup) v).getChildAt(0);
+            if (in != null) { ViewGroup.LayoutParams p = in.getLayoutParams(); if (Math.abs(in.getHeight() - p.height) > 2 || Math.abs(in.getWidth() - p.width) > 2) wrong.add(where + ": scroll content is " + in.getWidth() + "x" + in.getHeight() + " and should be " + p.width + "x" + p.height); }
+            slides = true;
+        }
+        if (v instanceof ViewGroup) for (int i = 0; i < ((ViewGroup) v).getChildCount(); i++) audit(where, ((ViewGroup) v).getChildAt(i), room, slides, wrong);
+    }
+
+    void scrollers(View v, List<ViewGroup> out) {
+        if (v.getVisibility() != View.VISIBLE) return;
+        if (scroller(v) && v.getWidth() > 0) out.add((ViewGroup) v);
+        if (v instanceof ViewGroup) for (int i = 0; i < ((ViewGroup) v).getChildCount(); i++) scrollers(((ViewGroup) v).getChildAt(i), out);
+    }
+
+    /** Drags every scroll with a finger and checks that nothing outside of it changes, and that its end can be reached. */
+    void slide(String where, List<String> wrong) {
+        audit(where, root, new Rect(0, 0, root.getWidth(), root.getHeight()), false, wrong);
+        List<ViewGroup> all = new ArrayList<>(); scrollers(root, all);
+        int n = 0;
+        for (ViewGroup v : all) {
+            n++;
+            boolean across = v instanceof HorizontalScrollView; View in = v.getChildAt(0);
+            int most = in == null ? 0 : across ? in.getWidth() - v.getWidth() : in.getHeight() - v.getHeight();
+            Rect at = box(v), seen = new Rect();
+            if (most < 8 || !v.getGlobalVisibleRect(seen) || seen.height() < 60 || !v.isAttachedToWindow()) continue;
+            Bitmap before = picture();
+            v.scrollBy(across ? most / 2 : 0, across ? 0 : most / 2); settle(260);
+            Bitmap after = picture();
+            int hit = outside(before, after, at);
+            if (hit > 40) { wrong.add(where + ": scroll " + n + " paints outside of itself, " + hit + " spots"); save("broken-" + where.replace(' ', '-') + "-" + n, after); }
+            v.scrollTo(across ? 1 << 20 : 0, across ? 0 : 1 << 20); settle(500);
+            v.scrollTo(across ? 1 << 20 : 0, across ? 0 : 1 << 20); settle(300);
+            audit(where + " at the end", root, new Rect(0, 0, root.getWidth(), root.getHeight()), false, wrong);
+            if (!across && shotsOn) shot(where.replace(' ', '-') + "-end");
+            v.scrollTo(0, 0); settle(200);
+        }
+    }
+    boolean shotsOn = true;
+    Bitmap picture() { Bitmap b = Bitmap.createBitmap(root.getWidth(), root.getHeight(), Bitmap.Config.ARGB_8888); root.draw(new Canvas(b)); settle(260); root.draw(new Canvas(b)); return b; }
+    static int outside(Bitmap a, Bitmap b, Rect in) {
+        int n = 0; for (int y = 0; y < a.getHeight(); y += 6) for (int x = 0; x < a.getWidth(); x += 6) if (!(x >= in.left - 3 && x < in.right + 3 && y >= in.top - 3 && y < in.bottom + 3)) {
+            int p = a.getPixel(x, y), q = b.getPixel(x, y); if (Math.abs((p >> 16 & 255) - (q >> 16 & 255)) + Math.abs((p >> 8 & 255) - (q >> 8 & 255)) + Math.abs((p & 255) - (q & 255)) > 60) n++; }
+        return n;
+    }
+    void save(String name, Bitmap b) { shots.mkdirs(); try (OutputStream out = new FileOutputStream(new File(shots, name + ".png"))) { b.compress(Bitmap.CompressFormat.PNG, 100, out); } catch (IOException e) { throw new UncheckedIOException(e); } }
+    static void none(List<String> wrong) { if (!wrong.isEmpty()) throw new AssertionError(wrong.size() + " wrong\n" + String.join("\n", new LinkedHashSet<>(wrong))); }
+
+    /** The pages outside of the editor. */
+    void outsidePages(String size) {
+        List<String> wrong = new ArrayList<>();
+        until("home", () -> has("New Square post")); settle(500);
+        slide(size + " home", wrong); tap("Create a design"); slide(size + " sizes", wrong); tap("Close");
+        tap("Templates"); slide(size + " templates", wrong); tap("Designs"); slide(size + " designs", wrong);
+        none(wrong);
+    }
+    /** Every panel, for each kind of layer. */
+    void panels(String size, String kind, String... names) {
+        List<String> wrong = new ArrayList<>();
+        begin();
+        if (kind.equals("text")) { tap("Text"); tap("Add a big title"); settle(300); if (has("Done")) tap("Done"); }
+        if (kind.equals("photo")) add(photo("chelsea.png"));
+        if (kind.equals("shape")) { tap("Elements"); tap("circle"); settle(300); }
+        slide(size + " " + kind, wrong);
+        for (String n : names) { tap(n); settle(300); slide(size + " " + n, wrong); if (shotsOn) shot(size + "-" + kind + "-" + n.replace(' ', '-')); tap("Done"); settle(200); }
+        none(wrong);
+    }
+    static final String[] PAGE = {"Elements", "Text", "Photos", "Draw", "Background", "Pages", "Resize", "Layers"}, TEXT = {"Font", "Color", "Style", "Effects", "Shadow", "Opacity", "Position"},
+        PHOTO = {"Filters", "Adjust", "Crop", "Edges", "Erase", "Shadow", "Opacity", "Position", "More"}, SHAPE = {"Color", "Border", "Shadow", "Opacity", "Position", "Save or share"};
+    @Test public void bigOutside() { outsidePages("big"); }
+    @Test public void bigPage() { panels("big", "empty", PAGE); }
+    @Test public void bigText() { panels("big", "text", TEXT); }
+    @Test public void bigPhoto() { panels("big", "photo", PHOTO); }
+    @Test public void bigShape() { panels("big", "shape", SHAPE); }
+    static final String SMALL = "w360dp-h640dp-xhdpi", WIDE = "w800dp-h1100dp-xhdpi";
+    @Test @Config(qualifiers = SMALL) public void smallOutside() { outsidePages("small"); }
+    @Test @Config(qualifiers = SMALL) public void smallPage() { panels("small", "empty", PAGE); }
+    @Test @Config(qualifiers = SMALL) public void smallText() { panels("small", "text", TEXT); }
+    @Test @Config(qualifiers = SMALL) public void smallPhoto() { panels("small", "photo", PHOTO); }
+    @Test @Config(qualifiers = SMALL) public void smallShape() { panels("small", "shape", SHAPE); }
+    @Test @Config(qualifiers = WIDE) public void wideOutside() { outsidePages("wide"); }
+    @Test @Config(qualifiers = WIDE) public void widePage() { panels("wide", "empty", PAGE); }
 
     void settle() { settle(500); }
 

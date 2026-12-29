@@ -288,8 +288,11 @@ public class Screens {
         }
     }
 
-    void until(String what, BooleanSupplier done) {
-        long end = System.nanoTime() + 15_000_000_000L;
+    void until(String what, BooleanSupplier done) { until(what, 15, done); }
+
+    /** The eraser's model alone takes ten seconds to open and run on a busy computer, so those tests wait longer. */
+    void until(String what, int seconds, BooleanSupplier done) {
+        long end = System.nanoTime() + seconds * 1_000_000_000L;
         while (!done.getAsBoolean()) {
             if (System.nanoTime() > end) { shot("stuck"); throw new AssertionError("Waited too long for " + what); }
             settle(60);
@@ -384,7 +387,7 @@ public class Screens {
         Doc.Layer l = layer(1);
         tapPage(l.x - l.w / 2 + l.w * .5f, l.y - l.h / 2 + l.h * .45f);
         until("a piece", () -> Stage.live.magic.state.equals("found")); settle(300); shot("lift-found");
-        tap("Lift out"); until("two layers", () -> layers() == 2); settle(600); shot("lift-done");
+        tap("Lift out"); until("two layers", 60, () -> layers() == 2); settle(600); shot("lift-done");
         dragPage(layer(2).x, layer(2).y, layer(2).x + 120, layer(2).y - 330); shot("lift-moved");
         tap("Undo"); tap("Undo"); Assert.assertEquals(1, layers());
     }
@@ -421,7 +424,7 @@ public class Screens {
         tap("Magic eraser"); until("the photo to be read", () -> Stage.live.magic.state.equals("ready")); shot("wipe-ready");
         Doc.Layer l = layer(1); tapPage(l.x - l.w / 2 + l.w * .5f, l.y - l.h / 2 + l.h * .45f);
         until("a piece", () -> Stage.live.magic.state.equals("found")); settle(300); tap("Whole"); settle(300); shot("wipe-found");
-        tap("Erase"); until("the healing", () -> !layer(1).src.equals(src)); settle(900); shot("wipe-done"); Assert.assertEquals(1, layers());
+        tap("Erase"); until("the healing", 60, () -> !layer(1).src.equals(src)); settle(900); shot("wipe-done"); Assert.assertEquals(1, layers());
         until("the next thing to erase", () -> Stage.live.magic.state.equals("ready"));
     }
 
@@ -545,7 +548,7 @@ public class Screens {
         begin(); add(photo("coffee.png")); tap("Brush"); shot("brush");
         Doc.Layer l = layer(1); String src = l.src;
         dragPage(l.x + l.w * .15f, l.y + l.h * .28f, l.x + l.w * .24f, l.y + l.h * .12f); 
-        until("the healing", () -> !layer(1).src.equals(src)); settle(500); shot("healed");
+        until("the healing", 60, () -> !layer(1).src.equals(src)); settle(500); shot("healed");
     }
 
     static String read(File f) { try { return new String(Files.readAllBytes(f.toPath()), "UTF-8"); } catch (IOException e) { throw new UncheckedIOException(e); } }

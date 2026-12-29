@@ -9,7 +9,7 @@ adb="$ANDROID_HOME/platform-tools/adb"; tools="$ANDROID_HOME/build-tools/36.0.0"
 kit="$root/.build/blood-native"; rm -rf "$out/classes"; mkdir -p "$out/classes" "$out/in" "$out/dex" "$to"
 exec 2> >(grep -v "^Picked up\|pushed, 0 skipped" >&2)
 "$JAVA_HOME/bin/javac" --release 17 -nowarn -Xlint:-options -cp "$platform:.build/ort/classes.jar:.build/zxing.jar:.build/classes" -d "$out/classes" android/src/*.java tests/device/Device.java 2>&1 | { grep -v '^Note' || true; }
-"$JAVA_HOME/bin/java" -cp "$tools/lib/d8.jar" com.android.tools.r8.D8 --min-api 29 --lib "$platform" --classpath .build/classes --output "$out/dex" $(find "$out/classes" .build/classes -name '*.class' | awk -F/classes/ '!seen[$2]++') .build/zxing.jar >/dev/null
+"$JAVA_HOME/bin/java" -cp "$tools/lib/d8.jar" com.android.tools.r8.D8 --min-api 29 --lib "$platform" --classpath .build/classes --output "$out/dex" $(find "$out/classes" .build/classes -name '*.class' | awk -F/classes/ '!seen[$2]++') .build/zxing.jar .build/ort/classes.jar >/dev/null
 # Only the loops over pixels are needed, not the whole app.
 abi="$("$adb" shell getprop ro.product.cpu.abi | tr -d '\r')"
 if [ "$abi" = x86_64 ]; then blood=x86_64-unknown-linux-musl; cc=x86_64-linux-android29; else blood=aarch64-unknown-linux-musl; cc=aarch64-linux-android29; fi

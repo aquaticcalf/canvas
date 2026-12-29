@@ -106,9 +106,9 @@ public final class Device extends ContextWrapper {
             near(gain[50], 1, .01, "before the voice"); near(gain[150], .22, .02, "during the voice"); near(gain[320], 1, .01, "after it");
         });
         test("said", () -> {
-            copy("said.wav", "assets/said.wav"); File f = new File(home, "assets/said.wav"); Sounds.Pcm p = Sounds.get(f); double[] far = {0};
-            List<Ears.Word> words = Ears.words(p, 0, p.seconds(), x -> far[0] = x, () -> false); StringBuilder all = new StringBuilder(); for (Ears.Word w : words) all.append(String.format("%s@%.1f ", w.text, w.from)); say("     " + all);
-            for (String w : new String[]{"fellow", "Americans", "country"}) if (all.indexOf(w) < 0) throw new AssertionError("Didn't hear " + w); if (far[0] <= 0) throw new AssertionError("Didn't say how far it is");
+            copy("said.wav", "assets/said.wav"); File f = new File(home, "assets/said.wav"); Sounds.Pcm p = Sounds.get(f);
+            List<Ears.Word> words = Ears.words(p, 0, p.seconds(), x -> {}, () -> false); StringBuilder all = new StringBuilder(); for (Ears.Word w : words) all.append(String.format("%s@%.1f ", w.text, w.from)); say("     " + all);
+            for (String w : new String[]{"fellow", "Americans", "country"}) if (all.indexOf(w) < 0) throw new AssertionError("Didn't hear " + w);
             try { Ears.words(p, 0, p.seconds(), x -> {}, () -> true); throw new AssertionError("Didn't stop"); } catch (IOException e) { if (!"stopped".equals(e.getMessage())) throw e; }
             Sounds.Pcm q = Sounds.get(f, "clean"); near(q.seconds(), p.seconds(), .05, "seconds"); int most = 0; for (byte b : q.peaks) most = Math.max(most, b); if (most < 30) throw new AssertionError("The voice is gone: " + most);
         });

@@ -7,14 +7,14 @@ A calf that swims, with a pencil. *Aquatic calf*, taken at its word. Everything 
 | | |
 | --- | --- |
 | ![mark](brand/mark.svg) | **The mark.** The calf in the sea: one patch, one pink nose, one yellow ear tag. The launcher icon, the start screen and the top of Home. |
-| ![calf](brand/calf.svg) | **Still waters.** For a place that is still empty. |
+| ![calf](brand/calf.svg) | **Afloat.** For a place that is still empty. |
 | ![under](brand/under.svg) | **Diving.** For a search that found nothing. |
 
 All of it is drawn by `tools/brand.py`. Change the calf there and the app, the icon and these pictures follow.
 
 **Do** keep the calf on Deep, with water in front. **Don't** recolour the nose, tilt the head, or put the calf on a screen where someone is working. It greets, and then it gets out of the way.
 
-**Voice.** Short and warm, in plain words. Say what happens ("Move to trash"), not what the system does. One small joke per screen at most, and never in an error.
+**Voice.** Short and warm, in plain words. Say what happens ("Move to trash"), not what the system does. Jokes stay on the welcome card. An empty place says what is missing and what to do, an error says what failed and what is safe, and nothing promises what the code does not do.
 
 ## Colour
 

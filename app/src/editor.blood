@@ -57,7 +57,7 @@ fn editor(s: State, mut v: native.View<Msg>, look: Look) {
         if s.busy(what) {
             v.col("busy", native.Style { position: .Absolute, left: 0.0, right: 0.0, top: top + M, align: .Center }) { mut v => v.row("pill", native.Style { padding_x: L, gap: S, ..float_of(look) }) { mut v => {
                 v.spinner("spin", look.act)
-                say(mut v, "text", if what == "cutout" { "Cutting out" } else if what == "export" { "Saving" } else { "Looking at the light" }, .Label, look.ink)
+                say(mut v, "text", if what == "cutout" { "Cutting out" } else if what == "export" { "Saving the file" } else { "Adjusting the photo" }, .Label, look.ink)
             } } }
             break
         }
@@ -88,7 +88,7 @@ priv fn pill(s: State, mut v: native.View<Msg>, look: Look) {
                 else { round(mut v, "add", "plus", "Add a page", look.ink, .PageAdd(false)) }
             } else {
                 round(mut v, "twin", "copy", "Duplicate", look.ink, .Twin)
-                round(mut v, "many", if s.many { "check" } else { "square-dashed-mouse-pointer" }, if s.many { "Done choosing" } else { "Choose more" }, if s.many { look.act } else { look.ink }, .Many)
+                round(mut v, "many", if s.many { "check" } else { "square-dashed-mouse-pointer" }, if s.many { "Stop choosing layers" } else { "Choose more layers" }, if s.many { look.act } else { look.ink }, .Many)
                 round(mut v, "remove", "trash", "Delete", look.ink, .Delete)
                 round(mut v, "more", "ellipsis", "More", look.ink, .Show(.More))
             }
@@ -157,7 +157,7 @@ priv fn after(l: Layer, mut v: native.View<Msg>, look: Look) {
     tool(mut v, "opacity", "blend", "Opacity", l.opacity < 1.0 || l.blend != "", look, .Show(.Opacity))
     tool(mut v, "position", "move", "Position", false, look, .Show(.Position))
     if l.kind != "text" && l.kind != "code" {
-        tool(mut v, "flip-x", "flip-x", "Flip", l.flip_x, look, .Flag("flip_x"))
-        tool(mut v, "flip-y", "flip-y", "Flip up", l.flip_y, look, .Flag("flip_y"))
+        tool(mut v, "flip-x", "flip-x", "Flip across", l.flip_x, look, .Flag("flip_x"))
+        tool(mut v, "flip-y", "flip-y", "Flip down", l.flip_y, look, .Flag("flip_y"))
     }
 }

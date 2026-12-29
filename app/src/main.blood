@@ -74,13 +74,14 @@ priv fn menu_sheet(s: State, mut v: native.View<Msg>, look: Look) {
     veil(mut v, .Menu(""))
     let name = ""
     for item in s.items { if item.slug == s.menu { name = item.name.clone() } }
-    sheet(mut v, "menu", BAR + 28.0 + 3.0 * ROW + S + v.env.bottom, s.pull, look, { mut v => {
+    sheet(mut v, "menu", BAR + 28.0 + 3.0 * ROW + 40.0 * grown(v.env) + S + v.env.bottom, s.pull, look, { mut v => {
         fill(mut v, "name", name, .Heading, look.ink)
         round(mut v, "close", "x", "Close", look.ink, .Menu(""))
     } }) { mut v => {
-        v.col("at", native.Style { height: 28.0, padding_x: L }) { mut v => say(mut v, "text", "~/.aquaticcalf/canvas/${s.menu}", .Note, look.soft) }
+        v.col("at", native.Style { height: 28.0, padding_x: L }) { mut v => say(mut v, "text", if s.access { "~/.aquaticcalf/canvas/${s.menu}" } else { "Only inside the app" }, .Note, look.soft) }
         entry(mut v, "open", "pencil", "Open", look, .Open(s.menu.clone()))
         entry(mut v, "copy", "copy", "Make a copy", look, .Copy(s.menu.clone()))
         loss(mut v, "remove", "trash", "Move to trash", look, .Remove(s.menu.clone()))
+        v.col("trash", native.Style { padding_x: L }) { mut v => tell(mut v, "text", if s.access { "Trash keeps it in ~/.aquaticcalf/canvas/.trash for up to 30 days." } else { "You have 3 seconds to undo. After that you can't get it back." }, .Note, look.soft) }
     } }
 }

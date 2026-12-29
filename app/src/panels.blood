@@ -12,7 +12,7 @@ fn panel_height(s: State, env: native.Env) -> f32 {
         .Color | .Page => PICKS + if s.tab == "own" { HUE + if fades(s, l) { TARGET + M } else { 0.0 } } else if s.tab == "fade" { TARGET + S + S + SLIDER } else if s.tab == "photo" { SLIDER + S } else { words * 2.0 + TARGET * 3.0 + S }
         .Effect => tiles + S + SLIDER + if l.effect != "" { SLIDER + TARGET } else { 0.0 }
         .Style => TARGET * 2.0 + S * 2.0 + SLIDER * 2.0
-        .Export => CHIP * 2.0 + M * 2.0 + ROW * (if s.doc.pages.len() > 1 { 2.0 } else { 1.0 }) + S + TARGET
+        .Export => 32.0 * grown(env) + CHIP * 2.0 + M * 2.0 + ROW * (if s.doc.pages.len() > 1 { 2.0 } else { 1.0 }) + S + TARGET
         .Shadow => ROW + if l.shadow { SLIDER * 2.0 + TARGET } else { 0.0 }
         .Outline => SLIDER * 2.0 + TARGET
         .Border | .Shape => SLIDER + (if l.kind != "draw" { PICKS } else { 0.0 }) + if l.kind == "shape" { TARGET + if l.rounds() { SLIDER } else { 0.0 } } else { 0.0 }
@@ -77,11 +77,11 @@ fn panel(s: State, mut v: native.View<Msg>, look: Look, tall: f32) {
         match s.panel {
             .Adjust => {
                 chip(mut v, "auto", "Auto", false, look, .Auto)
-                chip(mut v, "reset", "Reset", false, look, .Plain)
+                chip(mut v, "reset", "Reset all", false, look, .Plain)
             }
             .Magic => { if s.lift.state == "found" { chip(mut v, "clear", "Start over", false, look, .LiftDo("clear", 0)) } }
             .Photos => round(mut v, "camera", "camera", "Take a photo", look.ink, .Camera)
-            .Layers => round(mut v, "many", "square-dashed-mouse-pointer", "Choose more", if s.many { look.act } else { look.ink }, .Many)
+            .Layers => round(mut v, "many", "square-dashed-mouse-pointer", "Choose more layers", if s.many { look.act } else { look.ink }, .Many)
             _ => ()
         }
         round(mut v, "done", "check", "Done", look.act, if s.panel is .Crop { .Cropped } else { .Back })
@@ -191,7 +191,7 @@ priv fn elements(s: State, mut v: native.View<Msg>, look: Look) {
             }
         } }
         "code" => v.scroll("code", native.Style { flex: 1.0, padding_x: L, padding_bottom: v.env.bottom + L }) { mut v => {
-            nothing(mut v, "", "A code people can scan", "Turn a link or any words into a QR code. It works offline.", look)
+            nothing(mut v, "", "A code people can scan", "Turn a link or any words into a QR code.", look)
             v.row("go", native.Style {}) { mut v => button(mut v, "add", "qr-code", "Add a QR code", .Main, look, .Add(Layer { kind: "code", text: "https://", w: side, h: side })) }
         } }
         _ => grid_of(mut v, "shapes", SHAPES.len(), 68.0) { mut v, i, size => {
@@ -232,7 +232,7 @@ priv fn line_of(mut v: native.View<Msg>, key: str, text: str, role: Role, look: 
 priv fn photos(s: State, mut v: native.View<Msg>, look: Look) {
     v.row("from", native.Style { padding_x: L, padding_bottom: M }) { mut v => button(mut v, "gallery", "image-plus", if s.replacing || s.kind() == "image" { "Choose a photo" } else { "Add from your phone" }, .Main, look, .Photos) }
     if s.photos.is_empty() {
-        v.scroll("none", native.Style { flex: 1.0 }) { mut v => nothing(mut v, "", "Your photos stay with the design", "Each one is copied into this design's folder, so it never goes missing.", look) }
+        v.scroll("none", native.Style { flex: 1.0 }) { mut v => nothing(mut v, "", "No photos yet", "Photos you add are copied into this design. Deleting the original won't change it.", look) }
         return
     }
     grid_of(mut v, "photos", s.photos.len(), 112.0) { mut v, i, size => {
@@ -379,7 +379,7 @@ priv fn pages(s: State, mut v: native.View<Msg>, look: Look) {
 priv fn layers(s: State, mut v: native.View<Msg>, look: Look) {
     let n = s.doc.pages[s.page].layers.len()
     if n == 0 {
-        v.scroll("none", native.Style { flex: 1.0 }) { mut v => nothing(mut v, "", "A clean page", "Everything you add shows up here, front to back.", look) }
+        v.scroll("none", native.Style { flex: 1.0 }) { mut v => nothing(mut v, "", "No layers yet", "Everything you add shows up here, front to back.", look) }
         return
     }
     v.list("layers", n, ROW, native.Style { flex: 1.0, padding_x: S, padding_bottom: v.env.bottom + L }) { mut v, row => {
@@ -514,7 +514,7 @@ priv fn position(s: State, l: Layer, mut v: native.View<Msg>, look: Look) {
         tool(mut v, "middle", "align-center-horizontal", "Middle", false, look, .Align("middle"))
         tool(mut v, "bottom", "align-end-horizontal", "Bottom", false, look, .Align("bottom"))
         if s.picked.len() > 2 {
-            tool(mut v, "x", "align-horizontal-space-around", "Space out", false, look, .Align("spread-x"))
+            tool(mut v, "x", "align-horizontal-space-around", "Space across", false, look, .Align("spread-x"))
             tool(mut v, "y", "align-vertical-space-around", "Space down", false, look, .Align("spread-y"))
         }
     } }
@@ -529,7 +529,7 @@ priv fn turned(deg: f64) -> f64 {
 }
 
 priv fn opacity(l: Layer, mut v: native.View<Msg>, look: Look) {
-    v.col("room", native.Style { padding_x: L }) { mut v => slide(mut v, "opacity", "See-through", l.opacity, 0.0, 1.0, 1.0, 100.0, "", look) }
+    v.col("room", native.Style { padding_x: L }) { mut v => slide(mut v, "opacity", "Opacity", l.opacity, 0.0, 1.0, 1.0, 100.0, "", look) }
     v.strip("blend", native.Style { padding_x: L, gap: S, height: CHIP + S, padding_top: S }, BARE) { mut v => {
         for (key, label) in [("", "Normal"), ("multiply", "Multiply"), ("screen", "Screen"), ("overlay", "Overlay"), ("darken", "Darken"), ("lighten", "Lighten"), ("glow", "Glow")] { chip(mut v, "b-$key", label, l.blend == key, look, .Word("blend", key.clone())) }
     } }
@@ -610,7 +610,7 @@ priv fn magic(s: State, mut v: native.View<Msg>, look: Look) {
         "looking" => "Getting to know your photo"
         "thinking" => "Finding the edges"
         "lifting" => "Lifting it out"
-        "failed" => "This photo can't be read"
+        "failed" => "Lift didn't work on this photo"
         "found" => if m.less { "Tap the parts to leave out" } else if m.count > 1 { "${m.count} pieces found. Tap to add or drop one" } else { "Tap more to add to it" }
         _ => "Tap anything in the photo, or draw a box around it"
     }
@@ -646,13 +646,17 @@ priv fn export(s: State, mut v: native.View<Msg>, look: Look) {
         for (key, label) in [("png", "PNG"), ("jpg", "JPG"), ("webp", "WebP"), ("pdf", "PDF")] { chip(mut v, key, label, s.format == key, look, .Format(key.clone())) }
     } }
     v.row("scales", native.Style { padding_x: L, gap: S, padding_bottom: M, align: .Center }) { mut v => {
-        for (label, k) in SCALES { chip(mut v, label, label, s.scale == k, look, .Scale(k)) }
-        v.lines("size", "${(s.doc.width * s.scale).to_i64()} × ${(s.doc.height * s.scale).to_i64()}", 1, native.Style { flex: 1.0, text_align: .Right, ..words(mut v, .Note, look.soft) })
+        // Sizes are for pictures. A PDF is always made at the design's own size.
+        if s.format != "pdf" { for (label, k) in SCALES { chip(mut v, label, label, s.scale == k, look, .Scale(k)) } }
+        let k = if s.format == "pdf" { 1.0 } else { s.real_scale() }
+        v.lines("size", "${(s.doc.width * k + 0.5).to_i64()} × ${(s.doc.height * k + 0.5).to_i64()}", 1, native.Style { flex: 1.0, text_align: .Right, ..words(mut v, .Note, look.soft) })
     } }
     v.col("switches", native.Style { padding_x: L }) { mut v => {
-        flip(mut v, "clear", "See-through background", if s.format == "jpg" || s.format == "pdf" { "Works with PNG and WebP" } else { "" }, s.clear && (s.format == "png" || s.format == "webp"), look, .Clear)
-        if s.doc.pages.len() > 1 { flip(mut v, "all", "All ${s.doc.pages.len()} pages", "", s.all_pages || s.format == "pdf", look, .AllPages) }
+        flip(mut v, "clear", "See-through background", if s.format == "jpg" || s.format == "pdf" { "PNG and WebP only" } else { "" }, s.clear && (s.format == "png" || s.format == "webp"), look, .Clear)
+        if s.doc.pages.len() > 1 { flip(mut v, "all", "All ${s.doc.pages.len()} pages", if s.format == "pdf" { "A PDF always has every page" } else if s.all_pages { "" } else { "Only page ${s.page + 1}" }, s.all_pages || s.format == "pdf", look, .AllPages) }
     } }
+    let folder = if s.format == "pdf" { "Downloads/Canvas" } else { "Pictures/Canvas" }
+    v.col("where", native.Style { padding_x: L }) { mut v => tell(mut v, "text", "Saves to $folder. Sharing leaves a copy there too.", .Note, look.soft) }
     v.row("go", native.Style { padding_x: L, gap: S, padding_top: S }) { mut v => {
         button(mut v, "share", "share-2", "Share", .Quiet, look, .Export(true))
         button(mut v, "save", "download", "Save", .Main, look, .Export(false))

@@ -162,7 +162,7 @@ public class Screens {
         begin(); add(photo("coffee.png")); tap("Done with this layer");
         for (String kind : new String[]{"PNG", "JPG", "WebP"}) {
             tap("Save or share"); tap(kind); int before = Gallery.files.size(); tap("Save");
-            until(kind, () -> Gallery.files.size() > before && Gallery.files.get(before).length() > 1000 && !has("Saving")); settle(600);
+            until(kind, () -> Gallery.files.size() > before && Gallery.files.get(before).length() > 1000 && !has("Saving the file")); settle(600);
             File f = Gallery.files.get(before); byte[] b = Files.readAllBytes(f.toPath());
             String head = new String(b, 0, 12, java.nio.charset.StandardCharsets.ISO_8859_1);
             Assert.assertTrue(kind + " starts with " + head, kind.equals("PNG") ? head.startsWith("\u0089PNG") : kind.equals("JPG") ? head.startsWith("\u00ff\u00d8") : head.endsWith("WEBP"));
@@ -178,6 +178,7 @@ public class Screens {
     @Test @Config(qualifiers = SMALL, fontScale = 1.3f) public void hugePage() { panels("huge", "empty", PAGE); }
     @Test @Config(qualifiers = SMALL, fontScale = 1.3f) public void hugeText() { panels("huge", "text", TEXT); }
     @Test @Config(qualifiers = SMALL, fontScale = 1.3f) public void hugePhoto() { panels("huge", "photo", PHOTO); }
+    @Test @Config(qualifiers = SMALL, fontScale = 1.3f) public void hugeShape() { panels("huge", "shape", SHAPE); }
     static final String SMALL = "w360dp-h640dp-xhdpi", WIDE = "w800dp-h1100dp-xhdpi";
     @Test @Config(qualifiers = SMALL) public void smallOutside() { outsidePages("small"); }
     @Test @Config(qualifiers = SMALL) public void smallPage() { panels("small", "empty", PAGE); }
@@ -325,7 +326,7 @@ public class Screens {
         String src = o.getJSONArray("pages").getJSONObject(0).getJSONArray("layers").getJSONObject(0).getString("src");
         Assert.assertTrue(src, new File(at, src).length() > 1000);
         tap("Back to your designs"); until("the list", () -> has("Square post, design")); until("the picture", () -> new File(at, "thumb.webp").exists()); shot("home-designs");
-        tap("Designs"); tap("More for Square post"); shot("menu"); tap("Make a copy"); until("the copy", () -> new File(home, "square-post-copy/design.json").exists());
+        tap("Designs"); tap("More for Square post"); audit("menu", root, new Rect(0, 0, root.getWidth(), root.getHeight()), false, new ArrayList<>()); shot("menu"); tap("Make a copy"); until("the copy", () -> new File(home, "square-post-copy/design.json").exists());
         Disk.allowed = true;
         controller.pause().stop(); controller.restart().start().resume(); controller.windowFocusChanged(true);
         // Coming back is told to the app by its lifecycle, and the list is read again.

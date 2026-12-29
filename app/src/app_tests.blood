@@ -274,3 +274,19 @@ test "a save that finishes leaves the panel that is open now alone" {
     assert t.app.state.panel is .Layers
     assert t.app.state.toast == "Saved to your gallery"
 }
+
+test "the size shown before saving is the size of the file" {
+    let small = State { scale: 2.0 }
+    assert small.real_scale() == 2.0
+    // 4000 × 4000 at 3× would be 144 million dots. Store.java stops at 40.
+    let huge = State { scale: 3.0, doc: Design { width: 4000.0, height: 4000.0, pages: [Page {}] } }
+    assert huge.real_scale() < 1.59 && huge.real_scale() > 1.58
+}
+
+test "a cancelled photo is silent, a broken one is not" {
+    let t = editing()
+    t.tap("nav/main/tools/room/strip-/photos")
+    t.tap("nav/main/panel/body-Photos/from/gallery")
+    t.reply("store", 500, "Not a picture")
+    assert t.app.state.toast == "Couldn't add that photo. Try a different one"
+}

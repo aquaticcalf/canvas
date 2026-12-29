@@ -411,10 +411,20 @@ priv fn answer(mut s: State, id: i64, ok: bool, body: str, mut cmds: native.Cmds
     if ask.method == "" { return }
     if !ok {
         match ask.method {
-            "pick" | "camera" => { s.replacing = false }
-            "cutout" => s.say(if body == "nothing" { "I couldn't find a clear subject here" } else { "The cutout didn't work. Try again" })
-            "export" => s.say(if body == "access" { "Allow file access first" } else { "Couldn't save. Is your phone full?" })
-            "remove" | "copy" | "create" | "open" | "restore" => s.say("That didn't work. Try again")
+            "pick" | "camera" => {
+                s.replacing = false
+                // No words means a newer request took over.
+                if body.starts_with("Nothing on this phone") { s.say(if ask.method == "camera" { "No camera app on this phone" } else { "No photo app on this phone" }) }
+                else if body != "" { s.say("Couldn't add that photo. Try a different one") }
+            }
+            "cutout" => s.say(if body == "nothing" { "No clear subject found. Try Lift and tap what you want" } else { "Couldn't cut it out. Your photo hasn't changed" })
+            "export" => s.say(if body == "access" { "Saving needs file access. You can turn it on from Home" } else { "Couldn't make the file. Your design hasn't changed" })
+            "remove" => s.say("Couldn't move it to trash. It's still in your designs")
+            "copy" => s.say("Couldn't make a copy")
+            "create" => s.say("Couldn't create the design")
+            "open" => s.say("Couldn't open this design. Its folder is still there")
+            "restore" => s.say("Couldn't bring the design back")
+            "auto" => s.say("Couldn't adjust this photo")
             _ => ()
         }
         return
@@ -429,11 +439,11 @@ priv fn answer(mut s: State, id: i64, ok: bool, body: str, mut cmds: native.Cmds
         "grant" => {
             s.access = body == "true"
             s.ask("list", "[]", "")
-            if s.access { s.say("Your designs now live in ~/.aquaticcalf/canvas") }
+            if s.access { s.say("File access is on. Designs go to ~/.aquaticcalf/canvas") }
         }
         "create" | "open" => {
             let made = std.json.decode<Made>(body) catch { _ => {
-                s.say("This design can't be read")
+                s.say("Couldn't open this design. Its folder is still there")
                 return
             } }
             s.slug = made.slug.clone()
@@ -770,6 +780,8 @@ priv fn edit(mut s: State, move msg: Msg, mut cmds: native.Cmds<Msg>) {
         }
         .Auto => { if !s.busy("auto") { s.ask("auto", "[]", "${s.layer().id}") } }
         .Plain => {
+            let l = s.layer()
+            if l.filter != "" || l.duo_b != 0 { s.say("Adjustments and filter removed. Undo brings them back") }
             s.step()
             s.each { mut l => {
                 l.fx = Fx {}
@@ -794,7 +806,7 @@ priv fn edit(mut s: State, move msg: Msg, mut cmds: native.Cmds<Msg>) {
             let got = std.json.decode<Pieces>(body) catch { _ => return }
             let .Some(i) = s.doc.pages[s.page].find(got.id.to_i64()) else { return }
             if got.pieces.is_empty() {
-                s.say("There was nothing to lift there")
+                s.say("Nothing to lift there. Tap another part")
                 return
             }
             s.step()
@@ -813,7 +825,7 @@ priv fn edit(mut s: State, move msg: Msg, mut cmds: native.Cmds<Msg>) {
             s.panel = .None
             s.push(mut cmds)
             cmds.haptic(.Success)
-            s.say(if n == 1 { "Lifted into its own layer" } else { "$n new layers" })
+            s.say(if n == 1 { "Lifted into its own layer" } else { "Lifted into $n layers" })
         }
         .Brushed(body) => {
             let got = std.json.decode<Stroke>(body) catch { _ => return }
@@ -857,7 +869,7 @@ priv fn edit(mut s: State, move msg: Msg, mut cmds: native.Cmds<Msg>) {
         }
         .CopyLayers => {
             s.copied = s.chosen()
-            s.say("Copied")
+            s.say(if s.copied.len() == 1 { "Layer copied" } else { "${s.copied.len()} layers copied" })
         }
         .PasteLayers => {
             let list = s.copied.clone()
@@ -967,6 +979,12 @@ priv fn edit(mut s: State, move msg: Msg, mut cmds: native.Cmds<Msg>) {
         .Fit => cmds.call("stage", "fit", "[]")
         _ => ()
     }
+}
+
+/// How much bigger than the design a saved picture really is. The same limits as `export` in Store.java.
+pub fn State.real_scale(s: State) -> f64 {
+    let (w, h) = (s.doc.width, s.doc.height)
+    std.num.min(s.scale, std.num.min(8192.0 / std.num.max(w, h), (40000000.0 / (w * h)).sqrt()))
 }
 
 pub fn State.real_thick(s: State) -> f64 { (if s.panel is .Brush { s.rub } else { s.thick }) * s.doc.width / 1080.0 * (if !(s.panel is .Brush) && s.pen == "highlighter" { 3.0 } else { 1.0 }) }

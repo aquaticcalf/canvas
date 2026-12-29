@@ -80,7 +80,7 @@ priv fn access(mut v: native.View<Msg>, look: Look) {
         icon(mut v, "icon", "folder", 24.0, look.act)
         v.col("words", native.Style { flex: 1.0, gap: XS }) { mut v => {
             tell(mut v, "title", "Keep designs in your own folder", .Strong, look.ink)
-            tell(mut v, "note", "Allow file access to find them in ~/.aquaticcalf/canvas, ready to copy or sync.", .Note, look.soft)
+            tell(mut v, "note", "Now they are only inside the app, and uninstalling can delete them. Allow access to all files to move them to ~/.aquaticcalf/canvas.", .Note, look.soft)
         } }
         icon(mut v, "go", "chevron-right", 20.0, look.soft)
     } }
@@ -170,8 +170,8 @@ fn designs(s: State, mut v: native.View<Msg>, look: Look) {
         for i in 0..s.items.len() { if matches(s.items[i].name, s.search) { found.push(i) } }
         if found.is_empty() && s.ready {
             v.scroll("none", native.Style { flex: 1.0, padding_top: XL }) { mut v => {
-                if s.search == "" { nothing(mut v, "calf", "Still waters", "Your designs will show up here as soon as you make one.", look) }
-                else { nothing(mut v, "under", "Nothing by that name", "Try fewer letters, or another word.", look) }
+                if s.search == "" { nothing(mut v, "calf", "No designs yet", "Tap + to make your first one.", look) }
+                else { nothing(mut v, "under", "No designs match “${s.search.trim()}”", "Search looks at names only.", look) }
             } }
         } else {
             let (n, wide) = columns(v.env)

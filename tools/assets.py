@@ -8,7 +8,8 @@ import art
 npm, models = Path(sys.argv[1]), Path(sys.argv[2])
 out = Path(__file__).resolve().parent.parent / 'app/assets'
 (out / 'fonts').mkdir(parents=True, exist_ok=True); (out / 'models').mkdir(exist_ok=True)
-FONTS = {'inter': (400, 500, 600, 700), 'bricolage-grotesque': (400, 700, 800), 'poppins': (400, 700), 'manrope': (400, 800), 'space-grotesk': (400, 700), 'syne': (400, 800), 'unbounded': (400, 800), 'fredoka': (400, 700),
+# Gabarito and Figtree are the app's own voice. The rest are for designs.
+FONTS = {'gabarito': (600, 700, 800), 'figtree': (400, 500, 600, 700), 'inter': (400, 500, 600, 700), 'bricolage-grotesque': (400, 700, 800), 'poppins': (400, 700), 'manrope': (400, 800), 'space-grotesk': (400, 700), 'syne': (400, 800), 'unbounded': (400, 800), 'fredoka': (400, 700),
   'oswald': (400, 700), 'anton': (400,), 'bebas-neue': (400,), 'archivo-black': (400,), 'dm-serif-display': (400,), 'playfair-display': (400, 700), 'abril-fatface': (400,), 'lora': (400, 700), 'cormorant-garamond': (400, 700),
   'pacifico': (400,), 'lobster': (400,), 'caveat': (400, 700), 'dancing-script': (400, 700), 'permanent-marker': (400,), 'righteous': (400,), 'shrikhand': (400,), 'bangers': (400,), 'monoton': (400,), 'space-mono': (400, 700), 'press-start-2p': (400,)}
 notice = []
@@ -19,7 +20,7 @@ for name, weights in FONTS.items():
         font.save(out / f'fonts/{name}-{w}.ttf')
     notice.append(f'== {name}\n' + (package / 'LICENSE').read_text())
 (out / 'FONT-LICENSES.txt').write_text('\n\n'.join(notice))
-ICONS = '''arrow-left undo-2 redo-2 layers share-2 share plus search house layout-template type image shapes pencil palette scaling copy trash lock lock-open eye eye-off crop sliders-horizontal wand-sparkles sparkles
+ICONS = '''arrow-left arrow-right undo-2 redo-2 layers share-2 share plus search house layout-template type image shapes pencil palette scaling copy trash lock lock-open eye eye-off crop sliders-horizontal wand-sparkles sparkles
 eraser scissors blend droplet contrast sun thermometer chevron-up chevron-down chevron-right chevron-left x check ellipsis ellipsis-vertical folder folder-open download file-text
 text-align-start text-align-center text-align-end align-start-vertical align-center-vertical align-end-vertical align-start-horizontal align-center-horizontal align-end-horizontal align-horizontal-space-around align-vertical-space-around
 italic underline case-upper a-large-small move group ungroup square circle spline face-slightly-smiling frame grid-2x2 camera pipette brush highlighter pen-tool minus replace bring-to-front send-to-back arrow-up arrow-down

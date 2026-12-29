@@ -69,7 +69,6 @@ public class Screens {
             }
         }
         if (!slides && v.getBackground() == null && !(v instanceof Stage) && v.getContentDescription() != null && (at.left < room.left - 2 || at.right > room.right + 2 || at.bottom > room.bottom + 2)) wrong.add(where + ": " + called(v) + " leaves the screen " + at + " in " + room);
-        if (v.isClickable() || v.getContentDescription() != null && !(v instanceof Stage)) { }
         if (scroller(v)) {
             View in = ((ViewGroup) v).getChildAt(0);
             if (in != null) { ViewGroup.LayoutParams p = in.getLayoutParams(); if (Math.abs(in.getHeight() - p.height) > 2 || Math.abs(in.getWidth() - p.width) > 2) wrong.add(where + ": scroll content is " + in.getWidth() + "x" + in.getHeight() + " and should be " + p.width + "x" + p.height); }
@@ -86,6 +85,8 @@ public class Screens {
 
     /** Drags every scroll with a finger and checks that nothing outside of it changes, and that its end can be reached. */
     void slide(String where, List<String> wrong) {
+        for (int i = 0; i < 12 && !still(); i++) settle(300);
+        if (shotsOn) shot(where.replace(' ', '-'));
         audit(where, root, new Rect(0, 0, root.getWidth(), root.getHeight()), false, wrong);
         List<ViewGroup> all = new ArrayList<>(); scrollers(root, all);
         int n = 0;
@@ -107,6 +108,8 @@ public class Screens {
             v.scrollTo(0, 0); settle(200);
         }
     }
+    /** Whether every picture has arrived. */
+    boolean still() { Bitmap a = picture(); settle(200); return outside(a, picture(), new Rect()) == 0; }
     boolean shotsOn = true;
     Bitmap picture() { Bitmap b = Bitmap.createBitmap(root.getWidth(), root.getHeight(), Bitmap.Config.ARGB_8888); root.draw(new Canvas(b)); settle(260); root.draw(new Canvas(b)); return b; }
     static int outside(Bitmap a, Bitmap b, Rect in) {
@@ -133,7 +136,7 @@ public class Screens {
         if (kind.equals("photo")) add(photo("chelsea.png"));
         if (kind.equals("shape")) { tap("Elements"); tap("circle"); settle(300); }
         slide(size + " " + kind, wrong);
-        for (String n : names) { tap(n); settle(300); slide(size + " " + n, wrong); if (shotsOn) shot(size + "-" + kind + "-" + n.replace(' ', '-')); tap("Done"); settle(200); }
+        for (String n : names) { tap(n); settle(300); slide(size + " " + n, wrong); tap("Done"); settle(200); }
         none(wrong);
     }
     static final String[] PAGE = {"Elements", "Text", "Photos", "Draw", "Background", "Pages", "Resize", "Layers"}, TEXT = {"Font", "Color", "Style", "Effects", "Shadow", "Opacity", "Position"},
@@ -143,6 +146,38 @@ public class Screens {
     @Test public void bigText() { panels("big", "text", TEXT); }
     @Test public void bigPhoto() { panels("big", "photo", PHOTO); }
     @Test public void bigShape() { panels("big", "shape", SHAPE); }
+    /** A page is where it was left when you come back to it, and a tap on something that scrolls still counts. */
+    @Test @Config(qualifiers = SMALL) public void comesBack() {
+        until("home", () -> has("New Square post"));
+        ViewGroup v = first(ScrollView.class); v.scrollTo(0, 200); settle(300); int at = v.getScrollY();
+        if (at < 100) throw new AssertionError("Home didn't scroll");
+        tap("Templates"); tap("Home"); settle(300);
+        if (Math.abs(first(ScrollView.class).getScrollY() - at) > 3) throw new AssertionError("Home came back at " + first(ScrollView.class).getScrollY() + ", not " + at);
+        first(ScrollView.class).scrollTo(0, 1 << 20); settle(300);
+        tap("Slow Sunday template"); until("the editor", () -> has("Elements"));
+    }
+    /** What is saved is a real file of the right kind and size. PDF is missing: Robolectric has no PdfDocument, so check that one on a phone. */
+    @Test public void exports() throws Exception {
+        org.robolectric.Robolectric.setupContentProvider(Gallery.class, "media");
+        begin(); add(photo("coffee.png")); tap("Done with this layer");
+        for (String kind : new String[]{"PNG", "JPG", "WebP"}) {
+            tap("Save or share"); tap(kind); int before = Gallery.files.size(); tap("Save");
+            until(kind, () -> Gallery.files.size() > before && Gallery.files.get(before).length() > 1000 && !has("Saving")); settle(600);
+            File f = Gallery.files.get(before); byte[] b = Files.readAllBytes(f.toPath());
+            String head = new String(b, 0, 12, java.nio.charset.StandardCharsets.ISO_8859_1);
+            Assert.assertTrue(kind + " starts with " + head, kind.equals("PNG") ? head.startsWith("\u0089PNG") : kind.equals("JPG") ? head.startsWith("\u00ff\u00d8") : head.endsWith("WEBP"));
+            Bitmap p = BitmapFactory.decodeFile(f.getPath());
+            Assert.assertEquals(1080, p.getWidth()); Assert.assertEquals(1080, p.getHeight());
+            Assert.assertTrue("The photo is missing", Color.luminance(p.getPixel(540, 700)) < .8f && Color.luminance(p.getPixel(5, 5)) > .95f);
+        }
+        System.out.println("saved " + Gallery.saved.keySet());
+    }
+    ViewGroup first(Class<?> kind) { List<ViewGroup> all = new ArrayList<>(); scrollers(root, all); for (ViewGroup g : all) if (kind.isInstance(g)) return g; throw new AssertionError("Nothing scrolls"); }
+    /** The largest text a phone offers, on a small phone. */
+    @Test @Config(qualifiers = SMALL, fontScale = 1.3f) public void hugeOutside() { outsidePages("huge"); }
+    @Test @Config(qualifiers = SMALL, fontScale = 1.3f) public void hugePage() { panels("huge", "empty", PAGE); }
+    @Test @Config(qualifiers = SMALL, fontScale = 1.3f) public void hugeText() { panels("huge", "text", TEXT); }
+    @Test @Config(qualifiers = SMALL, fontScale = 1.3f) public void hugePhoto() { panels("huge", "photo", PHOTO); }
     static final String SMALL = "w360dp-h640dp-xhdpi", WIDE = "w800dp-h1100dp-xhdpi";
     @Test @Config(qualifiers = SMALL) public void smallOutside() { outsidePages("small"); }
     @Test @Config(qualifiers = SMALL) public void smallPage() { panels("small", "empty", PAGE); }
@@ -297,7 +332,7 @@ public class Screens {
         File moved = new File(Disk.shared, ".aquaticcalf/canvas/square-post/design.json");
         until("the move", moved::exists);
         until("the card to go", () -> !has("Keep designs in your own folder"));
-        Assert.assertFalse(design.exists());
+        until("the old one to be gone", () -> !design.exists());
         Assert.assertTrue(new File(moved.getParentFile(), src).exists());
         // A design someone else wrote, with almost nothing in it.
         File hand = new File(Disk.shared, ".aquaticcalf/canvas/by-hand/design.json"); hand.getParentFile().mkdirs();

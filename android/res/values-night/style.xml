@@ -1,3 +1,4 @@
 <resources>
-  <color name="paper">#FF0E1822</color>
+  <color name="ground">#FF0A1319</color>
+  <color name="act">#FF7DB2FF</color>
 </resources>

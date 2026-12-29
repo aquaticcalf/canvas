@@ -39,6 +39,7 @@ pub struct State {
     group: str = "All"
     search: str = ""
     sizing: bool = false
+    pull: native.Hand = native.Hand {}
     custom_w: str = "1080"
     custom_h: str = "1350"
     menu: str = ""
@@ -64,7 +65,7 @@ pub struct State {
     replacing: bool = false
     lift: Lift = Lift {}
     pen: str = "pen"
-    ink: i64 = 0xFFFF6A4D
+    ink: i64 = 0xFF0B4DDB
     thick: f64 = 14.0
     rub: f64 = 60.0
     brush: str = "heal"
@@ -97,6 +98,8 @@ pub enum Msg {
     Toast(str)
     Quiet(i64)
     Back
+    /// A finger on the head of a sheet.
+    Pull(native.Drag)
 
     Show(Panel)
     Tab(str)
@@ -350,6 +353,11 @@ pub fn on(mut s: State, move msg: Msg, mut cmds: native.Cmds<Msg>) {
         .Access => s.ask("grant", "[]", "")
         .Toast(t) => s.say(t)
         .Quiet(turn) => { if turn == s.toast_turn { s.toast = "" } }
+        .Pull(d) => {
+            s.pull = if d.held() { d.down(0.0) } else { native.Hand {} }
+            // Far enough or fast enough puts the sheet away. Crop keeps what was done, like its check mark.
+            if d.phase is .Lift && (d.y > 96.0 || d.y > 24.0 && d.speed_y > 700.0) { cmds.send(if s.panel is .Crop { .Cropped } else { .Back }) }
+        }
         .Back => {
             if s.menu != "" { s.menu = "" }
             else if s.sizing { s.sizing = false }
@@ -478,8 +486,7 @@ priv fn answer(mut s: State, id: i64, ok: bool, body: str, mut cmds: native.Cmds
         }
         "export" => {
             cmds.haptic(.Success)
-            if ask.about != "share" { s.say(if s.format == "pdf" { "Saved to Downloads" } else if body == "1" { "Saved to your gallery" } else { "$body pictures saved to your gallery" }) }
-            s.panel = .None
+            if ask.about != "share" { s.say(if ask.about == "pdf" { "Saved to Downloads" } else if body == "1" { "Saved to your gallery" } else { "$body pictures saved to your gallery" }) }
         }
         _ => ()
     }
@@ -721,15 +728,15 @@ priv fn edit(mut s: State, move msg: Msg, mut cmds: native.Cmds<Msg>) {
         .AddText(kind) => {
             let base = Layer { kind: "text", x: w / 2.0, y: h / 2.0, w: w * 0.8, ..Layer {} }
             let l = match kind {
-                "title" => Layer { text: "Add a big title", font: "bricolage-grotesque", bold: true, size: w * 0.095, leading: 1.05, ..base }
-                "subtitle" => Layer { text: "Add a smaller heading", font: "poppins", bold: true, size: w * 0.052, ..base }
-                "body" => Layer { text: "Add a little more to read", size: w * 0.034, leading: 1.4, ..base }
+                "title" => Layer { text: "Add a big title", font: "gabarito", bold: true, size: w * 0.095, leading: 1.05, ..base }
+                "subtitle" => Layer { text: "Add a smaller heading", font: "gabarito", bold: true, size: w * 0.052, ..base }
+                "body" => Layer { text: "Add a little text", font: "figtree", size: w * 0.034, leading: 1.4, ..base }
                 "sale" => Layer { text: "NEW IN", font: "anton", size: w * 0.17, fill: 0xFFFF6A4D, effect: "echo", effect_color: 0xFFFFC145, ..base }
                 "neon" => Layer { text: "open late", font: "pacifico", size: w * 0.12, effect: "neon", effect_color: 0xFFFF4D8D, ..base }
                 "note" => Layer { text: "don't forget!", font: "caveat", bold: true, size: w * 0.11, effect: "marker", effect_color: 0xFFFFE08A, ..base }
                 "badge" => Layer { text: "hello there", font: "fredoka", bold: true, size: w * 0.08, fill: 0xFFFFFFFF, effect: "plate", effect_color: 0xFF1F9E9A, ..base }
                 "arc" => Layer { text: "round and round", font: "righteous", size: w * 0.07, curve: 0.45, ..base }
-                "retro" => Layer { text: "Groovy", font: "shrikhand", size: w * 0.15, fill: 0xFFFFC145, effect: "outline", effect_color: 0xFF14263A, amount: 0.35, ..base }
+                "retro" => Layer { text: "Groovy", font: "shrikhand", size: w * 0.15, fill: 0xFFFFC145, effect: "outline", effect_color: 0xFF0B1720, amount: 0.35, ..base }
                 _ => Layer { text: "Quietly lovely", font: "cormorant-garamond", italic: true, size: w * 0.1, ..base }
             }
             s.put(Layer { h: l.size * l.leading, ..l }, mut cmds)
@@ -954,7 +961,8 @@ priv fn edit(mut s: State, move msg: Msg, mut cmds: native.Cmds<Msg>) {
             if s.busy("export") { return }
             let quality: i64 = if s.format == "png" { 100 } else { 92 }
             let one = if s.all_pages || s.format == "pdf" { "-1" } else { "${s.page}" }
-            s.ask("export", "[\"${s.format}\",${s.scale},$quality,${s.clear},$one,$share]", if share { "share" } else { "" })
+            s.ask("export", "[\"${s.format}\",${s.scale},$quality,${s.clear},$one,$share]", if share { "share" } else { s.format.clone() })
+            s.panel = .None
         }
         .Fit => cmds.call("stage", "fit", "[]")
         _ => ()

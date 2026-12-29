@@ -33,7 +33,7 @@ priv fn ids(s: State) -> Vec<i64> {
 test "a new design opens in the editor, and going back saves and lists it" {
     let t = opened()
     assert t.app.state.ready && t.app.state.access
-    t.tap("nav/main/home/kinds/k0")
+    t.tap("nav/main/page/home/kinds/k0")
     t.reply("store", 200, "{\"slug\":\"square-post\",\"doc\":{\"name\":\"Square post\",\"width\":1080,\"height\":1080,\"pages\":[{\"id\":1}]}}")
     assert t.app.state.place is .Editor
     assert t.app.state.doc.name == "Square post"
@@ -249,4 +249,28 @@ test "coming back reads the folder again, every time" {
         t.reply("store", 200, "[]")
         assert t.app.state.asks.is_empty()
     }
+}
+
+test "pulling a sheet far enough puts it away, and a little pull doesn't" {
+    let t = opened()
+    t.tap("nav/main/page/bar/new")
+    assert t.app.state.sizing
+    t.drag("nav/main/sizes/head", 0.0, 30.0, 400.0)
+    t.settle()
+    assert t.app.state.sizing
+    t.drag("nav/main/sizes/head", 0.0, 220.0, 200.0)
+    t.settle()
+    assert !t.app.state.sizing
+}
+
+test "a save that finishes leaves the panel that is open now alone" {
+    let t = editing()
+    t.tap("nav/main/top/share")
+    assert t.app.state.panel is .Export
+    t.tap("nav/main/panel/body-Save or share/go/save")
+    assert t.app.state.panel is .None && t.app.state.busy("export")
+    t.tap("nav/main/top/layers")
+    t.reply("store", 200, "1")
+    assert t.app.state.panel is .Layers
+    assert t.app.state.toast == "Saved to your gallery"
 }

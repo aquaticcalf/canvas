@@ -39,7 +39,7 @@ final class Doc {
             outlineW = f(o, "outline_w", 0); filterAmount = f(o, "filter_amount", 1); boxW = f(o, "box_w", 100); boxH = f(o, "box_h", 100);
             flipX = o.optBoolean("flip_x"); flipY = o.optBoolean("flip_y"); locked = o.optBoolean("locked"); hidden = o.optBoolean("hidden");
             bold = o.optBoolean("bold"); italic = o.optBoolean("italic"); underline = o.optBoolean("underline"); upper = o.optBoolean("upper"); shadow = o.optBoolean("shadow");
-            fill = color(o, "fill", 0xff14263a); fill2 = color(o, "fill2", 0); stroke = color(o, "stroke", 0xff14263a);
+            fill = color(o, "fill", 0xff0b1720); fill2 = color(o, "fill2", 0); stroke = color(o, "stroke", 0xff0b1720);
             effectColor = color(o, "effect_color", 0xffff6a4d); shadowColor = color(o, "shadow_color", 0xff000000); outlineColor = color(o, "outline_color", 0xffffffff);
             duoA = color(o, "duo_a", 0); duoB = color(o, "duo_b", 0);
             fx = Fx.read(o.optJSONObject("fx"));

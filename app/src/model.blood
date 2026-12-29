@@ -51,10 +51,10 @@ pub struct Layer {
     outline_color: i64 = 0xFFFFFFFF
     @std.Json(omit_empty) shape: str = ""
     radius: f64 = 0.0
-    fill: i64 = 0xFF14263A
+    fill: i64 = 0xFF0B1720
     fill2: i64 = 0
     angle: f64 = 180.0
-    stroke: i64 = 0xFF14263A
+    stroke: i64 = 0xFF0B1720
     stroke_w: f64 = 0.0
     dash: f64 = 0.0
     @std.Json(omit_empty) text: str = ""
@@ -278,3 +278,6 @@ pub fn Design.resize(mut d: Design, w: f64, h: f64) {
     d.width = w
     d.height = h
 }
+
+/// Whether the corners of this shape can be rounded.
+pub fn Layer.rounds(l: Layer) -> bool { l.shape == "square" || l.shape == "soft" }

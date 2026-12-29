@@ -1,0 +1,112 @@
+namespace app
+
+// What a design can be made of: sizes, colors, fonts, shapes. How the app itself looks is in system.blood.
+
+pub struct Size { pub name: str, pub note: str, pub w: f64, pub h: f64 }
+
+pub const SIZES: [Size; 14] = [
+    Size { name: "Square post", note: "1080 × 1080", w: 1080.0, h: 1080.0 }
+    Size { name: "Story", note: "1080 × 1920", w: 1080.0, h: 1920.0 }
+    Size { name: "Portrait post", note: "1080 × 1350", w: 1080.0, h: 1350.0 }
+    Size { name: "Slides", note: "1920 × 1080", w: 1920.0, h: 1080.0 }
+    Size { name: "Poster", note: "18 × 24 in", w: 1800.0, h: 2400.0 }
+    Size { name: "Greeting card", note: "5 × 7 in", w: 1500.0, h: 2100.0 }
+    Size { name: "Logo", note: "1000 × 1000", w: 1000.0, h: 1000.0 }
+    Size { name: "Video cover", note: "1280 × 720", w: 1280.0, h: 720.0 }
+    Size { name: "Banner", note: "1500 × 500", w: 1500.0, h: 500.0 }
+    Size { name: "Invitation", note: "1400 × 1400", w: 1400.0, h: 1400.0 }
+    Size { name: "Document", note: "A4", w: 1240.0, h: 1754.0 }
+    Size { name: "Resume", note: "8.5 × 11 in", w: 1275.0, h: 1650.0 }
+    Size { name: "Phone wallpaper", note: "1170 × 2532", w: 1170.0, h: 2532.0 }
+    Size { name: "Business card", note: "3.5 × 2 in", w: 1050.0, h: 600.0 }
+]
+
+pub const COLORS: [u32; 35] = [
+    0xFFFFFF, 0xF4F1EA, 0xD9D5CC, 0x9A9FA5, 0x5B636C, 0x0B1720, 0x000000
+    0xFFE3DC, 0xFFB4A2, 0xFF7E5F, 0xFF5A3C, 0xD93A1F, 0x9C2513, 0x5C130A
+    0xFFF3CF, 0xFFE08A, 0xFFC145, 0xF59E1B, 0xC97408, 0x8A4B08, 0x4F2A06
+    0xDDF3EC, 0x9FDCCB, 0x4FBFA5, 0x1F9E9A, 0x0F736F, 0x2F7D4B, 0x123F3D
+    0xE3E6FB, 0xB3BDF5, 0x6F7FEA, 0x3F51D1, 0x8E5BD0, 0xE05A9B, 0xB0276B
+]
+
+pub const FADES: [(u32, u32); 18] = [
+    (0xFF7E5F, 0xFFC145), (0xFF5A3C, 0xE05A9B), (0x1F9E9A, 0x9FDCCB), (0x0B1720, 0x1F9E9A), (0x3F51D1, 0x8E5BD0), (0xE05A9B, 0xFFB4A2)
+    (0xFFE3DC, 0xFFF3CF), (0xE3E6FB, 0xFFE3DC), (0xDDF3EC, 0xE3E6FB), (0x0B1720, 0x3F51D1), (0x5C130A, 0xFF5A3C), (0x123F3D, 0x4FBFA5)
+    (0xFFC145, 0xFFF3CF), (0xB3BDF5, 0xF9C5E0), (0x000000, 0x5B636C), (0xFFFFFF, 0xD9D5CC), (0x4F2A06, 0xF59E1B), (0x8E5BD0, 0xFF7E5F)
+]
+
+pub const DUOS: [(u32, u32); 10] = [
+    (0x0B1720, 0xFFB4A2), (0x3B0A45, 0xFFC145), (0x123F3D, 0xDDF3EC), (0x5C130A, 0xFFE08A), (0x1B1464, 0xF78FB3)
+    (0x000000, 0xFF5A3C), (0x0F2B5B, 0x8FE3D9), (0x40196B, 0x9FDCCB), (0x2B2B2B, 0xF4F1EA), (0x7A1F3D, 0xFFD9CF)
+]
+
+pub const FONTS: [(str, str); 30] = [
+    ("gabarito", "Gabarito"), ("figtree", "Figtree")
+    ("inter", "Inter"), ("bricolage-grotesque", "Bricolage Grotesque"), ("poppins", "Poppins"), ("manrope", "Manrope"), ("space-grotesk", "Space Grotesk"), ("syne", "Syne"), ("unbounded", "Unbounded")
+    ("oswald", "Oswald"), ("anton", "Anton"), ("bebas-neue", "Bebas Neue"), ("archivo-black", "Archivo Black"), ("fredoka", "Fredoka"), ("righteous", "Righteous")
+    ("playfair-display", "Playfair Display"), ("dm-serif-display", "DM Serif Display"), ("lora", "Lora"), ("cormorant-garamond", "Cormorant Garamond"), ("abril-fatface", "Abril Fatface")
+    ("caveat", "Caveat"), ("dancing-script", "Dancing Script"), ("pacifico", "Pacifico"), ("lobster", "Lobster"), ("permanent-marker", "Permanent Marker"), ("shrikhand", "Shrikhand")
+    ("bangers", "Bangers"), ("monoton", "Monoton"), ("space-mono", "Space Mono"), ("press-start-2p", "Press Start 2P")
+]
+
+pub const FILTERS: [(str, str); 17] = [
+    ("", "None"), ("tide", "Tide"), ("dune", "Dune"), ("ember", "Ember"), ("linen", "Linen"), ("polar", "Polar"), ("matcha", "Matcha"), ("rosewater", "Rosewater"), ("dusk", "Dusk")
+    ("punch", "Punch"), ("citrus", "Citrus"), ("velvet", "Velvet"), ("postcard", "Postcard"), ("noir", "Noir"), ("silver", "Silver"), ("darkroom", "Darkroom"), ("mist", "Mist")
+]
+
+pub const TUNES: [(str, str, str); 13] = [
+    ("brightness", "Brightness", "sun"), ("contrast", "Contrast", "contrast"), ("saturation", "Saturation", "droplet"), ("warmth", "Warmth", "thermometer"), ("tint", "Tint", "palette")
+    ("highlights", "Highlights", "sparkles"), ("shadows", "Shadows", "moon"), ("fade", "Fade", "blend"), ("sharpen", "Sharpen", "aperture"), ("blur", "Blur", "focus")
+    ("vignette", "Vignette", "circle"), ("hue", "Hue", "refresh-cw"), ("grain", "Grain", "grip-vertical")
+]
+
+pub const EFFECTS: [(str, str); 10] = [
+    ("", "None"), ("shadow", "Shadow"), ("lift", "Lift"), ("hollow", "Hollow"), ("outline", "Outline"), ("echo", "Echo"), ("glitch", "Glitch"), ("neon", "Neon"), ("plate", "Plate"), ("marker", "Marker")
+]
+
+pub const SHAPES: [str; 54] = [
+    "square", "soft", "squircle", "circle", "pill", "triangle", "corner", "diamond", "pentagon", "hexagon", "octagon", "slant", "trapezoid", "star4", "star5", "star6", "star8", "burst"
+    "seal", "sparkle", "heart", "drop", "leaf", "petal", "arch", "dome", "quarter", "ring", "plus", "cross", "arrow", "chevron", "tag", "moon", "bolt", "shield"
+    "flower", "daisy", "clover", "cookie", "talk", "cloud", "wave", "ribbon", "ticket", "hourglass", "torn", "steps", "blob1", "blob2", "blob3", "blob4", "blob5", "blob6"
+]
+
+pub const FRAMES: [str; 20] = ["soft", "circle", "arch", "heart", "squircle", "pill", "hexagon", "flower", "blob1", "blob3", "star5", "cloud", "petal", "leaf", "shield", "diamond", "cookie", "dome", "seal", "blob5"]
+
+pub const STICKERS: [str; 34] = [
+    "sun", "moon", "cloud", "rainbow", "daisy", "tulip", "cactus", "cup", "lemon", "cherry", "fish", "shell", "whale", "waves", "heart", "hearts", "sparkles"
+    "star", "bow", "balloon", "cake", "gift", "mushroom", "paw", "calf", "planet", "camera", "pencil", "eye", "check", "stamp", "scribble", "under", "loop"
+]
+
+pub const EMOJI: [str; 72] = [
+    "😀", "😂", "🥹", "😍", "🥰", "😎", "🤩", "🥳", "😴", "🤔", "😭", "😡", "🤯", "🫶", "👏", "🙌", "👍", "👎"
+    "🙏", "💪", "👋", "✌️", "🤝", "👀", "❤️", "🧡", "💛", "💚", "💙", "💜", "🖤", "🤍", "💖", "💔", "🔥", "✨"
+    "⭐", "🌈", "☀️", "🌙", "⚡", "❄️", "🌊", "🌸", "🌹", "🌻", "🌿", "🍀", "🐶", "🐱", "🐮", "🐰", "🦊", "🐝"
+    "🦋", "🐳", "🍎", "🍓", "🍕", "🍔", "🍩", "🍰", "☕", "🍹", "🎉", "🎂", "🎁", "🎈", "🎵", "📸", "✈️", "🏆"
+]
+
+pub fn wide(c: u32) -> i64 { c.to_i64() | 0xFF000000 }
+
+pub fn tone(c: i64) -> native.Color { native.Color { argb: (c & 0xFFFFFFFF).to_u32() } }
+
+pub fn hex(c: i64) -> str {
+    let digits = "0123456789ABCDEF"
+    let out = ""
+    let shift: i64 = 20
+    while shift >= 0 {
+        let at = ((c >> shift) & 15).to_u64()
+        out.push(digits[at..at + 1])
+        shift -= 4
+    }
+    out
+}
+
+/// Text that comes dressed. The same looks are made in `.AddText`.
+pub const WORDS: [(str, str, u32, str); 7] = [
+    ("sale", "NEW IN", 0xFF6A4D, "{\"font\":\"anton\",\"size\":30,\"fill\":4294929980,\"effect\":\"echo\",\"effect_color\":4294951237}")
+    ("neon", "open late", 0xFFFFFF, "{\"font\":\"pacifico\",\"size\":26,\"effect\":\"neon\",\"effect_color\":4294921613}")
+    ("note", "don't forget!", 0x0B1720, "{\"font\":\"caveat\",\"bold\":true,\"size\":26,\"effect\":\"marker\",\"effect_color\":4294959242}")
+    ("badge", "hello there", 0xFFFFFF, "{\"font\":\"fredoka\",\"bold\":true,\"size\":21,\"effect\":\"plate\",\"effect_color\":4280262298}")
+    ("arc", "round and round", 0x0B1720, "{\"font\":\"righteous\",\"size\":17,\"curve\":0.45}")
+    ("retro", "Groovy", 0xFFC145, "{\"font\":\"shrikhand\",\"size\":30,\"effect\":\"outline\",\"effect_color\":4278916896,\"amount\":0.35}")
+    ("quiet", "Quietly lovely", 0x0B1720, "{\"font\":\"cormorant-garamond\",\"italic\":true,\"size\":25}")
+]

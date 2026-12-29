@@ -1,4 +1,6 @@
-# Canvas
+<img src="docs/brand/welcome.svg" width="480" alt="A calf in the sea with a pencil">
+
+# Calf Canvas
 
 A design editor for Android. Photos, layers, text, stickers, templates, and machine learning that runs on the phone. It never goes online: the app doesn't even ask for the internet permission.
 
@@ -10,7 +12,7 @@ Written in [Blood](https://blood-lang.org) with [Blood Native](https://github.co
 - **Cut out**: removes the background, and keeps the photo so you can bring parts back.
 - **Erase**: rub over something and it's gone.
 - Crop, 12 adjustments, filters, two tone colours, blur, shadows, outlines, borders, frames.
-- Text with 28 fonts, curves, neon, outlines and more. Shapes, lines, stickers, QR codes, drawing.
+- Text with 30 fonts, curves, neon, outlines and more. Shapes, lines, stickers, QR codes, drawing.
 - Layers, groups, snapping, pages, resizing, undo.
 - PNG, JPG, WebP and PDF.
 
@@ -49,6 +51,7 @@ The APK is signed with a test key made on your computer. Use your own key before
 | `android/src` | The page itself in Java: drawing, touch, files, machine learning |
 | `android/pixels.blood` | The heavy photo loops in Blood: filters, blur, erasing |
 | `app/assets` | Fonts, icons, shapes, stickers, templates, models |
+| `docs/DESIGN.md` | The brand and the design system |
 | `tools` | The build, and the scripts that draw the artwork and templates |
 
 Licences are in `android/licenses`.

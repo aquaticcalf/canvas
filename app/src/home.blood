@@ -1,195 +1,226 @@
 namespace app
 
-priv fn title(mut v: native.View<Msg>, key: str, text: str, more: str, look: Look, msg: Msg) {
-    v.row(key, native.Style { padding_x: 20.0, padding_top: 26.0, padding_bottom: 12.0, align: .Center, justify: .Between }) { mut v => {
-        v.text("text", text, native.Style { font: v.font("bricolage-grotesque"), ..type_of(20.0, .Bold, look.ink) })
-        if more != "" { v.button("more", more, msg.clone(), native.Style { font_size: 14.0, weight: .Semibold, color: look.coral, press_opacity: 0.5, press_area: 12.0 }) }
-    } }
+/// How many columns of cards fit, and how wide one is.
+priv fn columns(env: native.Env) -> (u64, f32) {
+    let n = std.num.clamp(((env.width - 2.0 * L + M) / 176.0).to_i64(), 2, 6)
+    (n.to_u64(), (env.width - 2.0 * L - M * (n - 1).to_f32()) / n.to_f32())
 }
 
 fn home(s: State, mut v: native.View<Msg>, look: Look) {
-    v.scroll("home", native.Style { flex: 1.0, padding_bottom: v.env.bottom + 104.0 }) { mut v => {
-        v.col("hero", native.Style { background: ROSE, gradient_to: SUN, gradient_angle: 140.0, radius_bottom_left: 32.0, radius_bottom_right: 32.0, padding_top: v.env.top + 14.0, padding_bottom: 24.0, padding_x: 20.0, overflow: .Hidden }) { mut v => {
-            // Quiet shapes behind the words.
-            show(mut v, "blob", "shape", "blob2", "", native.WHITE.fade(0.14), 0.0, native.Style { position: .Absolute, right: -50.0, top: -30.0, width: 230.0, height: 230.0 })
-            show(mut v, "whale", "sticker", "whale", "", native.CLEAR, 0.0, native.Style { position: .Absolute, right: 14.0, top: v.env.top + 46.0, width: 92.0, height: 92.0 })
-            v.row("brand", native.Style { gap: 9.0, align: .Center }) { mut v => {
-                show(mut v, "logo", "logo", "", "", native.CLEAR, 9.0, native.Style { width: 32.0, height: 32.0 })
-                v.text("name", "Calf Canvas", native.Style { font: v.font("bricolage-grotesque"), ..type_of(18.0, .Bold, NAVY) })
-            } }
-            v.text("hello", "What shall we\nmake today?", native.Style { padding_top: 22.0, padding_bottom: 20.0, font: v.font("bricolage-grotesque"), font_size: 32.0, line_height: 36.0, weight: .Bold, letter_spacing: -0.6, color: NAVY })
-            v.row("search", native.Style { height: 50.0, radius: 17.0, background: look.card, padding_x: 15.0, gap: 10.0, align: .Center, shadow_y: 4.0, shadow_blur: 14.0, shadow_color: NAVY.fade(0.12) }) { mut v => {
-                v.on_press(.Go(.Designs))
-                v.label("Search your designs")
-                icon(mut v, "icon", "search", 20.0, look.soft)
-                v.text("text", "Search your designs", type_of(15.0, .Regular, look.soft))
-            } }
+    v.col("page", native.Style { flex: 1.0, background: look.ground }) { mut v => {
+        head(mut v, look) { mut v => {
+            v.col("mark", native.Style { width: 32.0, height: 32.0, radius: R_SMALL, background: DEEP }) { mut v => show(mut v, "art", "brand", "mark", "", native.CLEAR, R_SMALL, native.Style { flex: 1.0 }) }
+            fill(mut v, "name", "Calf Canvas", .Heading, look.ink)
+            round(mut v, "search", "search", "Search your designs", look.ink, .Go(.Designs))
         } }
-        v.strip("kinds", native.Style { padding_x: 16.0, padding_top: 20.0, gap: 10.0 }, native.ScrollOptions { bars: false }) { mut v => {
-            for i in 0..8 {
-                let z = SIZES[i]
-                v.col("k$i", native.Style { width: 86.0, align: .Center, gap: 8.0, press_scale: 0.94 }) { mut v => {
-                    v.on_press(.Make { name: z.name.clone(), width: z.w, height: z.h, from: "" })
-                    v.label("New ${z.name}")
-                    v.col("tile", native.Style { width: 86.0, height: 86.0, radius: 24.0, background: native.rgb(z.tone), align: .Center, justify: .Center }) { mut v => paper(mut v, "paper", z.w, z.h, 46.0, native.WHITE, NAVY) }
-                    v.lines("name", z.name, 1, type_of(12.5, .Medium, look.ink))
-                } }
+        v.scroll("home", native.Style { flex: 1.0, padding_top: S, padding_bottom: v.env.bottom + TABS + XL }) { mut v => {
+            v.test_id("home")
+            if s.ready && s.items.is_empty() { welcome(mut v) }
+            kinds(mut v, look)
+            if s.ready && !s.access { access(mut v, look) }
+            if !s.ready { waiting(mut v, look) }
+            else if !s.items.is_empty() {
+                let (n, _) = columns(v.env)
+                section(mut v, "recent", "Recent designs", if s.items.len() > n * 3 { "See all" } else { "" }, look, .Go(.Designs))
+                recent(s, mut v, look)
             }
-            v.col("custom", native.Style { width: 86.0, align: .Center, gap: 8.0, press_scale: 0.94 }) { mut v => {
-                v.on_press(.Sizing(true))
-                v.label("Custom size")
-                v.col("tile", native.Style { width: 86.0, height: 86.0, radius: 24.0, background: look.well, align: .Center, justify: .Center }) { mut v => icon(mut v, "icon", "scaling", 28.0, look.ink) }
-                v.lines("name", "Custom", 1, type_of(12.5, .Medium, look.ink))
+            section(mut v, "looks", "Templates", "See all", look, .Go(.Templates))
+            v.strip("templates", native.Style { padding_x: L, gap: M, height: 180.0 }, BARE) { mut v => {
+                for i in 0..std.num.min(s.templates.len(), 10) {
+                    let t = s.templates[i].clone()
+                    v.col("t$i", native.Style { press_scale: 0.97 }) { mut v => {
+                        v.on_press(.Make { name: t.name.clone(), width: t.width, height: t.height, from: t.id.clone() })
+                        v.label("${t.name} template")
+                        framed(mut v, "art", "template", t.id, "", std.num.min((180.0 * t.width / t.height).to_f32(), 280.0), 180.0, look)
+                    } }
+                }
             } }
         } }
-        if s.ready && !s.access {
-            v.row("access", native.Style { margin_x: 16.0, margin_top: 22.0, padding: 16.0, gap: 14.0, radius: 22.0, background: look.card, border_width: 1.0, border_color: look.line, align: .Center, press_scale: 0.98 }) { mut v => {
-                v.on_press(.Access)
-                v.label("Keep designs in your own folder")
-                icon(mut v, "icon", "folder", 26.0, look.teal)
-                v.col("words", native.Style { flex: 1.0, gap: 2.0 }) { mut v => {
-                    v.text("title", "Keep designs in your own folder", type_of(15.0, .Semibold, look.ink))
-                    v.text("note", "Allow file access and they live in ~/.aquaticcalf/canvas, ready to copy or sync.", type_of(13.0, .Regular, look.soft))
-                } }
-                icon(mut v, "go", "chevron-right", 18.0, look.soft)
-            } }
-        }
-        title(mut v, "looks", "Start with a look", "See all", look, .Go(.Templates))
-        v.strip("templates", native.Style { padding_x: 20.0, gap: 12.0, height: 190.0 }, native.ScrollOptions { bars: false }) { mut v => {
-            for i in 0..std.num.min(s.templates.len(), 8) {
-                let t = s.templates[i].clone()
-                v.col("t$i", native.Style { width: std.num.min((190.0 * t.width / t.height).to_f32(), 270.0), height: 190.0, press_scale: 0.96 }) { mut v => {
-                    v.on_press(.Make { name: t.name.clone(), width: t.width, height: t.height, from: t.id.clone() })
-                    v.label("${t.name} template")
-                    show(mut v, "art", "template", t.id, "", native.CLEAR, 18.0, native.Style { flex: 1.0 })
-                } }
-            }
-        } }
-        title(mut v, "recent", "Your designs", if s.items.len() > 12 { "See all" } else { "" }, look, .Go(.Designs))
-        if s.ready && s.items.is_empty() {
-            v.col("empty", native.Style { align: .Center, padding_y: 26.0, padding_x: 40.0, gap: 8.0 }) { mut v => {
-                show(mut v, "calf", "sticker", "calf", "", native.CLEAR, 0.0, native.Style { width: 96.0, height: 96.0 })
-                v.text("a", "Nothing here yet", type_of(16.0, .Semibold, look.ink))
-                v.text("b", "Pick a size or a look above and it will be saved on your phone.", native.Style { text_align: .Center, ..type_of(14.0, .Regular, look.soft) })
-            } }
-        }
-        columns(s, mut v, look)
+        tabs_of(s, mut v, look)
     } }
-    bar(s, mut v, look)
 }
 
-/// The newest designs in two columns. Each one goes to the shorter column.
-priv fn columns(s: State, mut v: native.View<Msg>, look: Look) {
-    let wide = (v.env.width - 52.0) / 2.0
-    let left: Vec<u64> = []
-    let right: Vec<u64> = []
-    let a: f32 = 0.0
-    let b: f32 = 0.0
-    for i in 0..std.num.min(s.items.len(), 12) {
-        let tall = card_height(s.items[i], wide) + 50.0
-        if a <= b {
-            left.push(i)
-            a += tall
-        } else {
-            right.push(i)
-            b += tall
+/// The first thing anyone sees. Once there are designs, those are more welcome than a poster.
+priv fn welcome(mut v: native.View<Msg>) {
+    v.col("welcome", native.Style { margin_x: L, margin_bottom: S, height: 200.0 * std.num.max(grown(v.env), 1.0), radius: R_SHEET, background: DEEP, press_scale: 0.98 }) { mut v => {
+        v.on_press(.Sizing(true))
+        v.label("Make a splash. Start your first design")
+        show(mut v, "art", "brand", "welcome", "", native.CLEAR, R_SHEET, native.Style { position: .Absolute, left: 0.0, right: 0.0, bottom: 0.0, height: 200.0 })
+        v.col("words", native.Style { padding: L + XS, gap: S, width: 212.0 }) { mut v => {
+            tell(mut v, "title", "Make a splash", .Display, MILK)
+            tell(mut v, "note", "Start your first design", .Strong, FOAM)
+        } }
+    } }
+}
+
+/// Sizes people reach for most, to start with one tap.
+priv fn kinds(mut v: native.View<Msg>, look: Look) {
+    v.strip("kinds", native.Style { padding_x: S, padding_y: S }, BARE) { mut v => {
+        kind(mut v, "custom", "Any size", look, .Sizing(true)) { mut v => icon(mut v, "icon", "plus", 24.0, look.act) }
+        for i in 0..8 {
+            let z = SIZES[i]
+            kind(mut v, "k$i", z.name, look, .Make { name: z.name.clone(), width: z.w, height: z.h, from: "" }) { mut v => paper(mut v, "paper", z.w, z.h, 36.0, look) }
         }
+    } }
+}
+
+priv fn kind(mut v: native.View<Msg>, key: str, name: str, look: Look, msg: Msg, body: |mut native.View<Msg>| -> ()) {
+    v.col(key, native.Style { width: 88.0 * std.num.max(grown(v.env), 1.0), align: .Center, gap: S, press_scale: 0.95 }) { mut v => {
+        v.on_press(msg.clone())
+        v.label("New $name")
+        v.col("tile", native.Style { width: TILE, height: TILE, radius: R_CARD, background: look.tint, align: .Center, justify: .Center }, body)
+        say(mut v, "name", name, .Note, look.ink)
+    } }
+}
+
+priv fn access(mut v: native.View<Msg>, look: Look) {
+    v.row("access", native.Style { margin_x: L, margin_top: S, padding: L, gap: M, radius: R_CARD, background: look.surface, border_width: 1.0, border_color: look.line, align: .Center, press_scale: 0.98 }) { mut v => {
+        v.on_press(.Access)
+        v.label("Keep designs in your own folder")
+        icon(mut v, "icon", "folder", 24.0, look.act)
+        v.col("words", native.Style { flex: 1.0, gap: XS }) { mut v => {
+            tell(mut v, "title", "Keep designs in your own folder", .Strong, look.ink)
+            tell(mut v, "note", "Allow file access to find them in ~/.aquaticcalf/canvas, ready to copy or sync.", .Note, look.soft)
+        } }
+        icon(mut v, "go", "chevron-right", 20.0, look.soft)
+    } }
+}
+
+/// The shape of what is about to appear, so that nothing jumps.
+priv fn waiting(mut v: native.View<Msg>, look: Look) {
+    let (n, wide) = columns(v.env)
+    v.row("waiting", native.Style { padding_x: L, padding_top: ROW + L, gap: M }) { mut v => {
+        for i in 0..n { v.space("w$i", native.Style { width: wide, height: wide, radius: R_CONTROL, background: look.well }) }
+    } }
+}
+
+/// The newest designs. Each one goes to the shortest column.
+priv fn recent(s: State, mut v: native.View<Msg>, look: Look) {
+    let (n, wide) = columns(v.env)
+    let side: Vec<u64> = []
+    let tall: Vec<f32> = []
+    for _ in 0..n { tall.push(0.0) }
+    let count = std.num.min(s.items.len(), n * 3)
+    for i in 0..count {
+        let to = shortest(tall)
+        side.push(to)
+        tall[to] += card_height(s.items[i], wide) + UNDER
     }
-    v.row("designs", native.Style { padding_x: 20.0, gap: 12.0, align: .Start }) { mut v => {
-        v.col("left", native.Style { width: wide, gap: 14.0 }) { mut v => { for i in left { card(mut v, s.items[i], wide, card_height(s.items[i], wide), look) } } }
-        v.col("right", native.Style { width: wide, gap: 14.0 }) { mut v => { for i in right { card(mut v, s.items[i], wide, card_height(s.items[i], wide), look) } } }
+    v.row("designs", native.Style { padding_x: L, gap: M, align: .Start }) { mut v => {
+        for c in 0..n { v.col("side$c", native.Style { width: wide, gap: S }) { mut v => {
+            for i in 0..count { if side[i] == c { card(mut v, s.items[i], wide, card_height(s.items[i], wide), look) } }
+        } } }
     } }
 }
 
-priv fn card_height(i: Item, wide: f32) -> f32 { std.num.clamp(wide * (i.height / std.num.max(i.width, 1.0)).to_f32(), wide * 0.5, wide * 1.6) }
+priv fn shortest(tall: Vec<f32>) -> u64 {
+    let to: u64 = 0
+    for c in 0..tall.len() { if tall[c] < tall[to] { to = c } }
+    to
+}
+
+const UNDER: f32 = 52.0
+
+priv fn card_height(i: Item, wide: f32) -> f32 { std.num.clamp(wide * (i.height / std.num.max(i.width, 1.0)).to_f32(), wide * 0.5, wide * 1.5) }
 
 priv fn card(mut v: native.View<Msg>, i: Item, wide: f32, tall: f32, look: Look) {
-    v.col("d-${i.slug}", native.Style { width: wide, gap: 7.0, press_scale: 0.97 }) { mut v => {
+    v.col("d-${i.slug}", native.Style { width: wide, press_scale: 0.98 }) { mut v => {
         v.on_press(.Open(i.slug.clone()))
         v.on_long_press(.Menu(i.slug.clone()))
         v.label("${i.name}, design")
-        show(mut v, "art", "design", i.slug, "${i.changed}", native.CLEAR, 18.0, native.Style { height: tall })
-        v.row("under", native.Style { align: .Center }) { mut v => {
-            v.col("words", native.Style { flex: 1.0 }) { mut v => {
-                v.lines("name", i.name, 1, type_of(14.0, .Semibold, look.ink))
-                v.lines("note", if i.pages == 1 { "${i.width.to_i64()} × ${i.height.to_i64()}" } else { "${i.pages} pages" }, 1, type_of(12.0, .Regular, look.soft))
+        framed(mut v, "art", "design", i.slug, "${i.changed}", wide, tall, look)
+        v.row("under", native.Style { height: UNDER, align: .Center }) { mut v => {
+            v.col("words", native.Style { flex: 1.0, padding_left: XS }) { mut v => {
+                say(mut v, "name", i.name, .Label, look.ink)
+                say(mut v, "note", if i.pages == 1 { "${i.width.to_i64()} × ${i.height.to_i64()}" } else { "${i.pages} pages" }, .Note, look.soft)
             } }
-            round(mut v, "more", "ellipsis-vertical", "More for ${i.name}", look.soft, native.CLEAR, .Menu(i.slug.clone()))
+            round(mut v, "more", "ellipsis-vertical", "More for ${i.name}", look.soft, .Menu(i.slug.clone()))
         } }
     } }
 }
 
-priv fn bar(s: State, mut v: native.View<Msg>, look: Look) {
-    v.row("bar", native.Style { position: .Absolute, left: 0.0, right: 0.0, bottom: 0.0, height: 66.0 + v.env.bottom, padding_bottom: v.env.bottom, background: look.card, align: .Center, justify: .Around, shadow_y: -2.0, shadow_blur: 16.0, shadow_color: NAVY.fade(0.09) }) { mut v => {
-        wash(mut v, "home", "house", "Home", s.place is .Home, look, .Go(.Home))
-        wash(mut v, "all", "folder", "Designs", s.place is .Designs, look, .Go(.Designs))
-        wash(mut v, "looks", "layout-template", "Templates", s.place is .Templates, look, .Go(.Templates))
-        v.col("new", native.Style { width: 58.0, height: 46.0, radius: 18.0, background: look.coral, align: .Center, justify: .Center, press_scale: 0.92 }) { mut v => {
+const TABS: f32 = 72.0
+
+priv fn tabs_of(s: State, mut v: native.View<Msg>, look: Look) {
+    foot(mut v, "bar", TABS, look) { mut v => {
+        v.space("a", native.Style { flex: 1.0 })
+        tool(mut v, "home", "house", "Home", s.place is .Home, look, .Go(.Home))
+        v.space("b", native.Style { flex: 2.0 })
+        tool(mut v, "looks", "layout-template", "Templates", s.place is .Templates, look, .Go(.Templates))
+        v.space("c", native.Style { flex: 2.0 })
+        tool(mut v, "all", "folder", "Designs", s.place is .Designs, look, .Go(.Designs))
+        v.space("d", native.Style { flex: 2.0 })
+        v.col("new", native.Style { width: 56.0, height: TARGET, radius: R_CARD, background: look.act, align: .Center, justify: .Center, press_scale: 0.93 }) { mut v => {
             v.on_press(.Sizing(true))
             v.label("Create a design")
-            icon(mut v, "icon", "plus", 25.0, if look.dark { NAVY } else { native.WHITE })
+            icon(mut v, "icon", "plus", 26.0, look.on_act)
         } }
-    } }
-}
-
-priv fn seek(s: State, mut v: native.View<Msg>, hint: str, look: Look) {
-    v.row("search", native.Style { margin_x: 20.0, height: 50.0, radius: 17.0, background: look.card, border_width: 1.0, border_color: look.line, padding_left: 15.0, padding_right: 4.0, gap: 10.0, align: .Center }) { mut v => {
-        icon(mut v, "icon", "search", 20.0, look.soft)
-        v.field("field", s.search, native.Field { placeholder: hint.clone(), keyboard: .Search, return_key: .Search, tint: look.coral, placeholder_color: look.soft }, native.Style { flex: 1.0, height: 48.0, font_size: 15.0, color: look.ink }) { move t => .Search(t) }
-        if s.search != "" { round(mut v, "clear", "x", "Clear search", look.soft, native.CLEAR, .Search("")) }
+        v.space("e", native.Style { flex: 1.0 })
     } }
 }
 
 priv fn matches(name: str, search: str) -> bool { search == "" || name.lower().contains(search.trim().lower()) }
 
 fn designs(s: State, mut v: native.View<Msg>, look: Look) {
-    v.col("designs", native.Style { flex: 1.0, padding_top: v.env.top + 14.0 }) { mut v => {
-        v.text("title", "Your designs", native.Style { padding_x: 20.0, padding_bottom: 14.0, font: v.font("bricolage-grotesque"), ..type_of(28.0, .Bold, look.ink) })
-        seek(s, mut v, "Search by name", look)
+    v.col("designs", native.Style { flex: 1.0, background: look.ground }) { mut v => {
+        head(mut v, look) { mut v => fill(mut v, "title", "Your designs", .Title, look.ink) }
+        seek(mut v, s.search, "Search by name", look)
+        v.space("gap", native.Style { height: M })
         let found: Vec<u64> = []
         for i in 0..s.items.len() { if matches(s.items[i].name, s.search) { found.push(i) } }
-        if found.is_empty() { v.text("none", if s.search == "" { "Your designs will show up here" } else { "No design has that name" }, native.Style { text_align: .Center, padding_top: 60.0, ..type_of(15.0, .Regular, look.soft) }) }
-        let wide = (v.env.width - 52.0) / 2.0
-        v.list("list", (found.len() + 1) / 2, wide + 64.0, native.Style { flex: 1.0, padding_x: 20.0, padding_top: 16.0, padding_bottom: v.env.bottom + 90.0 }) { mut v, row => v.row("row", native.Style { gap: 12.0 }) { mut v => {
-            for k in row * 2..std.num.min(row * 2 + 2, found.len()) { card(mut v, s.items[found[k]], wide, wide, look) }
-        } } }
+        if found.is_empty() && s.ready {
+            v.scroll("none", native.Style { flex: 1.0, padding_top: XL }) { mut v => {
+                if s.search == "" { nothing(mut v, "calf", "Still waters", "Your designs will show up here as soon as you make one.", look) }
+                else { nothing(mut v, "under", "Nothing by that name", "Try fewer letters, or another word.", look) }
+            } }
+        } else {
+            let (n, wide) = columns(v.env)
+            v.list("list", (found.len() + n - 1) / n, wide + UNDER + S, native.Style { flex: 1.0, padding_x: L, padding_top: XS, padding_bottom: v.env.bottom + TABS + L }) { mut v, row => v.row("row", native.Style { gap: M }) { mut v => {
+                for k in row * n..std.num.min(row * n + n, found.len()) { card(mut v, s.items[found[k]], wide, wide, look) }
+            } } }
+        }
+        tabs_of(s, mut v, look)
     } }
-    bar(s, mut v, look)
 }
 
 fn templates(s: State, mut v: native.View<Msg>, look: Look) {
     let groups: Vec<str> = ["All"]
     for t in s.templates { if !groups.contains(t.group) { groups.push(t.group.clone()) } }
-    v.scroll("templates", native.Style { flex: 1.0, padding_top: v.env.top + 14.0, padding_bottom: v.env.bottom + 96.0 }) { mut v => {
-        v.text("title", "Start with a look", native.Style { padding_x: 20.0, padding_bottom: 14.0, font: v.font("bricolage-grotesque"), ..type_of(28.0, .Bold, look.ink) })
-        v.strip("groups", native.Style { padding_x: 20.0, gap: 8.0, padding_bottom: 18.0 }, native.ScrollOptions { bars: false }) { mut v => {
+    v.col("looks", native.Style { flex: 1.0, background: look.ground }) { mut v => {
+        head(mut v, look) { mut v => fill(mut v, "title", "Templates", .Title, look.ink) }
+        v.strip("groups", native.Style { padding_x: L, gap: S, height: CHIP + M }, BARE) { mut v => {
             for g in groups { chip(mut v, "g-$g", g, s.group == g, look, .Group(g.clone())) }
         } }
-        let wide = (v.env.width - 52.0) / 2.0
-        let sides: [Vec<u64>; 2] = [[], []]
-        let tall: [f32; 2] = [0.0, 0.0]
-        for i in 0..s.templates.len() {
-            let t = s.templates[i].clone()
-            if s.group != "All" && t.group != s.group { continue }
-            let to: u64 = if tall[0] <= tall[1] { 0 } else { 1 }
-            sides[to].push(i)
-            tall[to] += wide * (t.height / t.width).to_f32() + 36.0
+        let (n, wide) = columns(v.env)
+        let side: Vec<u64> = []
+        let tall: Vec<f32> = []
+        for _ in 0..n { tall.push(0.0) }
+        for t in s.templates {
+            if s.group != "All" && t.group != s.group {
+                side.push(n)
+                continue
+            }
+            let to = shortest(tall)
+            side.push(to)
+            tall[to] += wide * (t.height / t.width).to_f32() + 40.0
         }
-        v.row("all", native.Style { padding_x: 20.0, gap: 12.0, align: .Start }) { mut v => {
-            for side in 0..2 {
-                v.col("side$side", native.Style { width: wide, gap: 14.0 }) { mut v => {
-                    for i in sides[side] {
+        v.scroll("templates-${s.group}", native.Style { flex: 1.0, padding_top: XS, padding_bottom: v.env.bottom + TABS + XL }) { mut v => {
+            v.test_id("templates-${s.group}")
+            v.row("all", native.Style { padding_x: L, gap: M, align: .Start }) { mut v => {
+                for c in 0..n { v.col("side$c", native.Style { width: wide, gap: L }) { mut v => {
+                    for i in 0..s.templates.len() {
+                        if side[i] != c { continue }
                         let t = s.templates[i].clone()
-                        v.col(t.id, native.Style { gap: 7.0, press_scale: 0.97 }) { mut v => {
+                        v.col(t.id, native.Style { gap: S, press_scale: 0.98 }) { mut v => {
                             v.on_press(.Make { name: t.name.clone(), width: t.width, height: t.height, from: t.id.clone() })
                             v.label("${t.name} template")
-                            show(mut v, "art", "template", t.id, "", native.CLEAR, 18.0, native.Style { height: wide * (t.height / t.width).to_f32() })
-                            v.lines("name", t.name, 1, type_of(13.5, .Medium, look.ink))
+                            framed(mut v, "art", "template", t.id, "", wide, wide * (t.height / t.width).to_f32(), look)
+                            v.col("under", native.Style { padding_x: XS }) { mut v => say(mut v, "name", t.name, .Label, look.ink) }
                         } }
                     }
-                } }
-            }
+                } } }
+            } }
         } }
+        tabs_of(s, mut v, look)
     } }
-    bar(s, mut v, look)
 }

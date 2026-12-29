@@ -1,6 +1,6 @@
 namespace app
 
-const TOOLS: f32 = 74.0
+const TOOLS: f32 = 72.0
 
 priv fn mode(s: State) -> str {
     match s.panel {
@@ -13,12 +13,12 @@ priv fn mode(s: State) -> str {
 }
 
 fn editor(s: State, mut v: native.View<Msg>, look: Look) {
-    let top = v.env.top + 56.0
+    let top = v.env.top + BAR
     let open = s.panel != .None
     let tall = if open { panel_height(s, v.env) } else { TOOLS + v.env.bottom }
     let ids = std.json.encode(s.picked)
     let pen = if s.panel is .Brush { s.brush.clone() } else { s.pen.clone() }
-    v.native("stage", "Stage", "{\"mode\":\"${mode(s)}\",\"picked\":$ids,\"pen\":\"$pen\",\"ink\":${s.ink},\"thick\":${s.real_thick()},\"above\":$top,\"below\":${tall + if open { 0.0 } else { 50.0 }},\"backdrop\":${look.desk.argb},\"accent\":${look.coral.argb}}", native.Style { flex: 1.0 }) { mut v => {
+    v.native("stage", "Stage", "{\"mode\":\"${mode(s)}\",\"picked\":$ids,\"pen\":\"$pen\",\"ink\":${s.ink},\"thick\":${s.real_thick()},\"above\":$top,\"below\":${tall + if open { 0.0 } else { TARGET + S }},\"backdrop\":${look.desk.argb},\"accent\":${look.act.argb}}", native.Style { flex: 1.0 }) { mut v => {
         v.label("Page ${s.page + 1}")
         v.on_event("onPicked") { move e => .Pick(ids_of(e.body)) }
         v.on_event("onMoved") { move e => .Moved(e.body.clone()) }
@@ -30,20 +30,21 @@ fn editor(s: State, mut v: native.View<Msg>, look: Look) {
         v.on_event("onLifted") { move e => .Lifted(e.body.clone()) }
         v.on_event("onBrushed") { move e => .Brushed(e.body.clone()) }
     } }
-    v.row("top", native.Style { position: .Absolute, left: 0.0, right: 0.0, top: 0.0, height: top, padding_top: v.env.top, padding_left: 4.0, padding_right: 12.0, align: .Center, background: look.card, shadow_y: 1.0, shadow_blur: 10.0, shadow_color: NAVY.fade(0.08) }) { mut v => {
-        round(mut v, "home", "arrow-left", "Back to your designs", look.ink, native.CLEAR, .Back)
-        round(mut v, "undo", "undo-2", "Undo", if s.undo.is_empty() { look.soft.fade(0.4) } else { look.ink }, native.CLEAR, .Undo)
-        round(mut v, "redo", "redo-2", "Redo", if s.redo.is_empty() { look.soft.fade(0.4) } else { look.ink }, native.CLEAR, .Redo)
-        v.col("name", native.Style { flex: 1.0, height: 44.0, justify: .Center, align: .Center, padding_x: 6.0, press_opacity: 0.5 }) { mut v => {
+    v.row("top", native.Style { position: .Absolute, left: 0.0, right: 0.0, top: 0.0, height: top, padding_top: v.env.top, padding_right: S, align: .Center, background: look.surface }) { mut v => {
+        v.space("edge", native.Style { position: .Absolute, left: 0.0, right: 0.0, bottom: 0.0, height: 1.0, background: look.line })
+        round(mut v, "home", "arrow-left", "Back to your designs", look.ink, .Back)
+        maybe(mut v, "undo", "undo-2", "Undo", !s.undo.is_empty(), look, .Undo)
+        maybe(mut v, "redo", "redo-2", "Redo", !s.redo.is_empty(), look, .Redo)
+        v.col("name", native.Style { flex: 1.0, height: TARGET, justify: .Center, align: .Center, padding_x: XS, press_opacity: 0.5 }) { mut v => {
             v.on_press(.Show(.Rename))
             v.label("Rename ${s.doc.name}")
-            v.lines("text", s.doc.name, 1, type_of(14.0, .Medium, look.soft))
+            say(mut v, "text", s.doc.name, .Label, look.soft)
         } }
-        round(mut v, "layers", "layers", "Layers", if s.panel is .Layers { look.coral } else { look.ink }, native.CLEAR, .Show(.Layers))
-        v.row("share", native.Style { height: 40.0, radius: 14.0, padding_x: 14.0, gap: 7.0, align: .Center, background: look.coral, press_scale: 0.94 }) { mut v => {
+        round(mut v, "layers", "layers", "Layers", if s.panel is .Layers { look.act } else { look.ink }, .Show(.Layers))
+        v.col("share", native.Style { width: TARGET, height: 40.0, radius: R_CONTROL, align: .Center, justify: .Center, background: look.act, press_scale: 0.94, press_area: XS }) { mut v => {
             v.on_press(.Show(.Export))
             v.label("Save or share")
-            icon(mut v, "icon", "share", 18.0, if look.dark { NAVY } else { native.WHITE })
+            icon(mut v, "icon", "share", 20.0, look.on_act)
         } }
     } }
     if !open {
@@ -54,9 +55,9 @@ fn editor(s: State, mut v: native.View<Msg>, look: Look) {
     }
     for what in ["cutout", "export", "auto"] {
         if s.busy(what) {
-            v.col("busy", native.Style { position: .Absolute, left: 0.0, right: 0.0, top: top + 14.0, align: .Center }) { mut v => v.row("pill", native.Style { height: 44.0, radius: 22.0, padding_x: 18.0, gap: 10.0, align: .Center, background: look.card, shadow_y: 4.0, shadow_blur: 16.0, shadow_color: NAVY.fade(0.2) }) { mut v => {
-                v.spinner("spin", look.coral)
-                v.text("text", if what == "cutout" { "Cutting out" } else if what == "export" { "Saving" } else { "Looking at the light" }, type_of(14.0, .Medium, look.ink))
+            v.col("busy", native.Style { position: .Absolute, left: 0.0, right: 0.0, top: top + M, align: .Center }) { mut v => v.row("pill", native.Style { padding_x: L, gap: S, ..float_of(look) }) { mut v => {
+                v.spinner("spin", look.act)
+                say(mut v, "text", if what == "cutout" { "Cutting out" } else if what == "export" { "Saving" } else { "Looking at the light" }, .Label, look.ink)
             } } }
             break
         }
@@ -78,18 +79,18 @@ priv fn id_of(body: str) -> i64 {
 
 /// What floats above the tools: quick actions for what is chosen, or which page this is.
 priv fn pill(s: State, mut v: native.View<Msg>, look: Look) {
-    v.row("float", native.Style { position: .Absolute, left: 0.0, right: 0.0, bottom: TOOLS + v.env.bottom + 6.0, justify: .Center }) { mut v => {
-        v.row("pill", native.Style { height: 44.0, radius: 22.0, background: look.card, align: .Center, shadow_y: 3.0, shadow_blur: 14.0, shadow_color: NAVY.fade(0.16), overflow: .Hidden }) { mut v => {
+    v.row("float", native.Style { position: .Absolute, left: 0.0, right: 0.0, bottom: TOOLS + v.env.bottom + S, justify: .Center }) { mut v => {
+        v.row("pill", float_of(look)) { mut v => {
             if s.picked.is_empty() {
-                if s.page > 0 { round(mut v, "before", "chevron-left", "Page before", look.ink, native.CLEAR, .PageTo(s.page - 1)) }
-                v.button("page", "Page ${s.page + 1} of ${s.doc.pages.len()}", .Show(.Pages), native.Style { height: 44.0, padding_x: 14.0, font_size: 13.5, weight: .Semibold, color: look.ink, press_opacity: 0.5 })
-                if s.page + 1 < s.doc.pages.len() { round(mut v, "after", "chevron-right", "Next page", look.ink, native.CLEAR, .PageTo(s.page + 1)) }
-                else { round(mut v, "add", "plus", "Add a page", look.ink, native.CLEAR, .PageAdd(false)) }
+                if s.page > 0 { round(mut v, "before", "chevron-left", "Page before", look.ink, .PageTo(s.page - 1)) }
+                v.button("page", "Page ${s.page + 1} of ${s.doc.pages.len()}", .Show(.Pages), native.Style { height: TARGET, padding_x: L, press_opacity: 0.5, ..words(mut v, .Label, look.ink) })
+                if s.page + 1 < s.doc.pages.len() { round(mut v, "after", "chevron-right", "Next page", look.ink, .PageTo(s.page + 1)) }
+                else { round(mut v, "add", "plus", "Add a page", look.ink, .PageAdd(false)) }
             } else {
-                round(mut v, "twin", "copy", "Duplicate", look.ink, native.CLEAR, .Twin)
-                round(mut v, "many", if s.many { "check" } else { "square-dashed-mouse-pointer" }, if s.many { "Done choosing" } else { "Choose more" }, if s.many { look.coral } else { look.ink }, native.CLEAR, .Many)
-                round(mut v, "remove", "trash", "Delete", look.ink, native.CLEAR, .Delete)
-                round(mut v, "more", "ellipsis", "More", look.ink, native.CLEAR, .Show(.More))
+                round(mut v, "twin", "copy", "Duplicate", look.ink, .Twin)
+                round(mut v, "many", if s.many { "check" } else { "square-dashed-mouse-pointer" }, if s.many { "Done choosing" } else { "Choose more" }, if s.many { look.act } else { look.ink }, .Many)
+                round(mut v, "remove", "trash", "Delete", look.ink, .Delete)
+                round(mut v, "more", "ellipsis", "More", look.ink, .Show(.More))
             }
         } }
     } }
@@ -97,50 +98,53 @@ priv fn pill(s: State, mut v: native.View<Msg>, look: Look) {
 
 priv fn toolbar(s: State, mut v: native.View<Msg>, look: Look) {
     let kind = s.kind()
-    v.row("tools", native.Style { position: .Absolute, left: 0.0, right: 0.0, bottom: 0.0, height: TOOLS + v.env.bottom, padding_bottom: v.env.bottom, background: look.card, align: .Center, shadow_y: -2.0, shadow_blur: 14.0, shadow_color: NAVY.fade(0.08) }) { mut v => {
-        if kind != "" { v.col("done", native.Style { padding_left: 6.0 }) { mut v => round(mut v, "x", "chevron-down", "Done with this layer", look.ink, look.well, .Pick([])) } }
-        v.col("room", native.Style { flex: 1.0 }) { mut v => v.strip("strip-$kind", native.Style { height: TOOLS, padding_x: 8.0, gap: 2.0, align: .Center }, native.ScrollOptions { bars: false }) { mut v => {
+    foot(mut v, "tools", TOOLS, look) { mut v => {
+        if kind != "" {
+            round(mut v, "done", "chevron-down", "Done with this layer", look.ink, .Pick([]))
+            v.space("part", native.Style { width: 1.0, height: XXL, background: look.line })
+        }
+        v.col("room", native.Style { flex: 1.0 }) { mut v => v.strip("strip-$kind", native.Style { height: TOOLS, padding_x: XS, align: .Center }, BARE) { mut v => {
             let l = s.layer()
             match kind {
                 "" => {
-                    wash(mut v, "elements", "shapes", "Elements", false, look, .Show(.Elements))
-                    wash(mut v, "text", "type", "Text", false, look, .Show(.Text))
-                    wash(mut v, "photos", "image", "Photos", false, look, .Show(.Photos))
-                    wash(mut v, "draw", "pencil", "Draw", false, look, .Show(.Draw))
-                    wash(mut v, "back", "wallpaper", "Background", false, look, .Show(.Page))
-                    wash(mut v, "pages", "files", "Pages", false, look, .Show(.Pages))
-                    wash(mut v, "size", "scaling", "Resize", false, look, .Show(.Size))
-                    if !s.copied.is_empty() { wash(mut v, "paste", "clipboard-paste", "Paste", false, look, .PasteLayers) }
+                    tool(mut v, "elements", "shapes", "Elements", false, look, .Show(.Elements))
+                    tool(mut v, "text", "type", "Text", false, look, .Show(.Text))
+                    tool(mut v, "photos", "image", "Photos", false, look, .Show(.Photos))
+                    tool(mut v, "draw", "pencil", "Draw", false, look, .Show(.Draw))
+                    tool(mut v, "back", "wallpaper", "Background", false, look, .Show(.Page))
+                    tool(mut v, "pages", "files", "Pages", false, look, .Show(.Pages))
+                    tool(mut v, "size", "scaling", "Resize", false, look, .Show(.Size))
+                    if !s.copied.is_empty() { tool(mut v, "paste", "clipboard-paste", "Paste", false, look, .PasteLayers) }
                 }
                 "image" => {
-                    wash(mut v, "replace", "replace", "Replace", false, look, .Replace)
-                    wash(mut v, "cutout", "scissors", "Cut out", false, look, .Cutout)
-                    wash(mut v, "magic", "wand-sparkles", "Lift", false, look, .Show(.Magic))
-                    wash(mut v, "brush", "eraser", "Erase", false, look, .Show(.Brush))
-                    wash(mut v, "filters", "sparkles", "Filters", l.filter != "" || l.duo_b != 0, look, .Show(.Filters))
-                    wash(mut v, "adjust", "sliders-horizontal", "Adjust", l.fx != Fx {}, look, .Show(.Adjust))
-                    wash(mut v, "crop", "crop", "Crop", false, look, .Show(.Crop))
-                    wash(mut v, "outline", "frame", "Edges", l.outline_w > 0.0, look, .Show(.Outline))
+                    tool(mut v, "replace", "replace", "Replace", false, look, .Replace)
+                    tool(mut v, "cutout", "scissors", "Cut out", false, look, .Cutout)
+                    tool(mut v, "magic", "wand-sparkles", "Lift", false, look, .Show(.Magic))
+                    tool(mut v, "brush", "eraser", "Erase", false, look, .Show(.Brush))
+                    tool(mut v, "filters", "sparkles", "Filters", l.filter != "" || l.duo_b != 0, look, .Show(.Filters))
+                    tool(mut v, "adjust", "sliders-horizontal", "Adjust", l.fx != Fx {}, look, .Show(.Adjust))
+                    tool(mut v, "crop", "crop", "Crop", false, look, .Show(.Crop))
+                    tool(mut v, "outline", "frame", "Edges", l.outline_w > 0.0, look, .Show(.Outline))
                     after(l, mut v, look)
                 }
                 "text" => {
-                    wash(mut v, "write", "text-cursor", "Edit", false, look, .Show(.Write))
-                    wash(mut v, "font", "type", "Font", false, look, .Show(.Font))
-                    wash(mut v, "color", "palette", "Color", false, look, .Aim("fill"))
-                    wash(mut v, "style", "a-large-small", "Style", false, look, .Show(.Style))
-                    wash(mut v, "effect", "sparkles", "Effects", l.effect != "" || l.curve != 0.0, look, .Show(.Effect))
+                    tool(mut v, "write", "text-cursor", "Edit", false, look, .Show(.Write))
+                    tool(mut v, "font", "type", "Font", false, look, .Show(.Font))
+                    tool(mut v, "color", "palette", "Color", false, look, .Aim("fill"))
+                    tool(mut v, "style", "a-large-small", "Style", false, look, .Show(.Style))
+                    tool(mut v, "effect", "sparkles", "Effects", l.effect != "" || l.curve != 0.0, look, .Show(.Effect))
                     after(l, mut v, look)
                 }
                 "many" => {
-                    wash(mut v, "group", if l.group != 0 { "ungroup" } else { "group" }, if l.group != 0 { "Ungroup" } else { "Group" }, l.group != 0, look, .Flag("group"))
-                    wash(mut v, "position", "move", "Position", false, look, .Show(.Position))
-                    wash(mut v, "opacity", "blend", "Opacity", l.opacity < 1.0, look, .Show(.Opacity))
-                    wash(mut v, "copy", "clipboard-paste", "Copy", false, look, .CopyLayers)
+                    tool(mut v, "group", if l.group != 0 { "ungroup" } else { "group" }, if l.group != 0 { "Ungroup" } else { "Group" }, l.group != 0, look, .Flag("group"))
+                    tool(mut v, "position", "move", "Position", false, look, .Show(.Position))
+                    tool(mut v, "opacity", "blend", "Opacity", l.opacity < 1.0, look, .Show(.Opacity))
+                    tool(mut v, "copy", "clipboard-paste", "Copy", false, look, .CopyLayers)
                 }
                 _ => {
-                    if kind == "code" { wash(mut v, "write", "text-cursor", "Edit", false, look, .Show(.Write)) }
-                    if kind != "sticker" && kind != "emoji" { wash(mut v, "color", "palette", "Color", false, look, .Tint) }
-                    if kind == "shape" || kind == "line" || kind == "draw" { wash(mut v, "border", "square", if kind == "shape" { "Border" } else { "Line" }, false, look, .Show(.Border)) }
+                    if kind == "code" { tool(mut v, "write", "text-cursor", "Edit", false, look, .Show(.Write)) }
+                    if kind != "sticker" && kind != "emoji" { tool(mut v, "color", "palette", "Color", false, look, .Tint) }
+                    if kind == "shape" || kind == "line" || kind == "draw" { tool(mut v, "border", "square", if kind == "shape" { "Border" } else { "Line" }, false, look, .Show(.Border)) }
                     after(l, mut v, look)
                 }
             }
@@ -149,11 +153,11 @@ priv fn toolbar(s: State, mut v: native.View<Msg>, look: Look) {
 }
 
 priv fn after(l: Layer, mut v: native.View<Msg>, look: Look) {
-    wash(mut v, "shadow", "box", "Shadow", l.shadow, look, .Show(.Shadow))
-    wash(mut v, "opacity", "blend", "Opacity", l.opacity < 1.0 || l.blend != "", look, .Show(.Opacity))
-    wash(mut v, "position", "move", "Position", false, look, .Show(.Position))
+    tool(mut v, "shadow", "box", "Shadow", l.shadow, look, .Show(.Shadow))
+    tool(mut v, "opacity", "blend", "Opacity", l.opacity < 1.0 || l.blend != "", look, .Show(.Opacity))
+    tool(mut v, "position", "move", "Position", false, look, .Show(.Position))
     if l.kind != "text" && l.kind != "code" {
-        wash(mut v, "flip-x", "flip-x", "Flip", l.flip_x, look, .Flag("flip_x"))
-        wash(mut v, "flip-y", "flip-y", "Flip up", l.flip_y, look, .Flag("flip_y"))
+        tool(mut v, "flip-x", "flip-x", "Flip", l.flip_x, look, .Flag("flip_x"))
+        tool(mut v, "flip-y", "flip-y", "Flip up", l.flip_y, look, .Flag("flip_y"))
     }
 }

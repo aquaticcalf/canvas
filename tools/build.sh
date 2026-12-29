@@ -25,7 +25,7 @@ cp -R "$kit/blood/native" "$kit/standalone/host" app/.blood-native/
 cp android/pixels.blood app/.blood-native/host/
 
 case "${1:-apk}" in
-  check) cd app; exec blood check app ;;
+  check) python3 tools/system.py; cd app; exec blood check app ;;
   test) cd app; exec blood test app ;;
   apk|install) ;;
   *) sed -n 2,3p "$0"; exit 2 ;;

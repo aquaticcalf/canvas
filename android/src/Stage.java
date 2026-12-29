@@ -24,7 +24,7 @@ final class Stage extends View {
     final Magic magic = new Magic(this);
     private final Set<Long> picked = new LinkedHashSet<>();
     private String mode = "edit", pen = "pen";
-    private int penColor = 0xff14263a, backdrop = 0xfff1f0ec, accent = 0xffff5a3c;
+    private int penColor = 0xff0b1720, backdrop = 0xffdfe7ec, accent = 0xff0b4ddb;
     private float penWidth = 12, insetTop, insetBottom;
     float zoom = 1, panX, panY;
     private boolean fitted;
@@ -169,7 +169,7 @@ final class Stage extends View {
         c.scale(zoom, zoom);
         paint.setStyle(Paint.Style.FILL);
         paint.setColor(0xffffffff);
-        paint.setShadowLayer(14 * dp / zoom, 0, 4 * dp / zoom, 0x2414263a);
+        paint.setShadowLayer(14 * dp / zoom, 0, 4 * dp / zoom, 0x240b1720);
         c.drawRect(0, 0, doc.width, doc.height, paint);
         paint.clearShadowLayer();
         c.clipRect(0, 0, doc.width, doc.height);
@@ -259,22 +259,22 @@ final class Stage extends View {
         for (int i = 0; i < 4; i++) knob(c, i % 2 == 0 ? -hw : hw, i < 2 ? -hh : hh, r);
         if (knobs) {
             float y = hh + KNOB * dp;
-            knob(c, -20 * dp, y, 14 * dp); icon(c, "refresh-cw", -20 * dp, y, 15 * dp, 0xff14263a);
-            knob(c, 20 * dp, y, 14 * dp); icon(c, "move", 20 * dp, y, 15 * dp, 0xff14263a);
+            knob(c, -20 * dp, y, 14 * dp); icon(c, "refresh-cw", -20 * dp, y, 15 * dp, 0xff0b1720);
+            knob(c, 20 * dp, y, 14 * dp); icon(c, "move", 20 * dp, y, 15 * dp, 0xff0b1720);
         }
     }
     private static final float KNOB = 30;
 
     private void knob(Canvas c, float x, float y, float r) {
         paint.setStyle(Paint.Style.FILL); paint.setColor(0xffffffff);
-        paint.setShadowLayer(4 * dp, 0, dp, 0x4014263a);
+        paint.setShadowLayer(4 * dp, 0, dp, 0x400b1720);
         c.drawCircle(x, y, r, paint);
         paint.clearShadowLayer();
     }
 
     private void pill(Canvas c, float x, float y, float w, float h) {
         paint.setStyle(Paint.Style.FILL); paint.setColor(0xffffffff);
-        paint.setShadowLayer(4 * dp, 0, dp, 0x4014263a);
+        paint.setShadowLayer(4 * dp, 0, dp, 0x400b1720);
         rect.set(x - w / 2, y - h / 2, x + w / 2, y + h / 2);
         c.drawRoundRect(rect, 4 * dp, 4 * dp, paint);
         paint.clearShadowLayer();
@@ -290,11 +290,11 @@ final class Stage extends View {
     }
 
     void badge(Canvas c, String text, float x, float y) {
-        paint.setTypeface(Art.face("inter", 600, false)); paint.setTextSize(12 * dp); paint.setTextAlign(Paint.Align.CENTER); paint.setStyle(Paint.Style.FILL);
+        paint.setTypeface(Art.face("figtree", 600, false)); paint.setTextSize(12 * dp); paint.setTextAlign(Paint.Align.CENTER); paint.setStyle(Paint.Style.FILL);
         float w = paint.measureText(text) / 2 + 9 * dp;
         y = Math.min(y, getHeight() - insetBottom - 16 * dp);
         rect.set(x - w, y - 12 * dp, x + w, y + 12 * dp);
-        paint.setColor(0xee14263a);
+        paint.setColor(0xee0b1720);
         c.drawRoundRect(rect, 12 * dp, 12 * dp, paint);
         paint.setColor(0xffffffff);
         c.drawText(text, x, y + 4.2f * dp, paint);

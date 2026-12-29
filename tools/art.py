@@ -1,5 +1,6 @@
 """Draws the app's own shapes and stickers. Every one is made here from maths."""
 import json, math, random
+import brand
 from pathlib import Path
 
 def n(v): return ('%.2f' % v).rstrip('0').rstrip('.')
@@ -103,7 +104,7 @@ STICKERS = {
     'gift': [(rrect(10, 40, 80, 54, 6), SEA), (rrect(4, 28, 92, 18, 5), '#26B5B0'), (rrect(43, 28, 14, 66, 0.1), SUN), ('M50 28C36 28 20 22 24 10C30 0 46 10 50 28Z', SUN), ('M50 28C64 28 80 22 76 10C70 0 54 10 50 28Z', SUN)],
     'mushroom': [('M36 50L64 50C62 66 70 82 66 92C62 98 38 98 34 92C30 82 38 66 36 50Z', CREAM), ('M4 50C4 22 26 4 50 4C74 4 96 22 96 50C96 58 4 58 4 50Z', CORAL), (circle(32, 28, 8), WHITE), (circle(62, 20, 6), WHITE), (circle(74, 40, 7), WHITE)] + eyes(50, 70, 10, 2),
     'paw': [(ellipse(50, 68, 26, 22), INK), (ellipse(16, 42, 10, 13), INK), (ellipse(38, 22, 10, 14), INK), (ellipse(62, 22, 10, 14), INK), (ellipse(84, 42, 10, 13), INK)],
-    'calf': [('M22 26C8 18 2 26 4 34C8 44 20 44 26 38Z', '#C98E6B'), ('M78 26C92 18 98 26 96 34C92 44 80 44 74 38Z', '#C98E6B'), ('M50 10C74 10 82 28 80 50C78 78 66 94 50 94C34 94 22 78 20 50C18 28 26 10 50 10Z', WHITE), ('M50 10C74 10 82 28 80 50C66 52 54 40 50 10Z', INK), (ellipse(50, 76, 23, 17), PINK), (circle(42, 74, 3), INK), (circle(58, 74, 3), INK), (circle(36, 46, 4), INK), (circle(65, 46, 4), WHITE)],
+    'calf': brand.placed(brand.CALF, .926, 0, 0),
     'planet': [(circle(50, 50, 30), CORAL), ('M30 34C44 40 60 36 72 30C76 34 78 40 79 44C62 50 40 50 22 44Z', SUN), ('M8 68C0 58 14 52 24 48L25 54C14 60 14 66 30 64C56 60 84 46 88 36C90 30 82 30 74 32L71 27C84 22 98 22 97 34C94 52 22 86 8 68Z', INK)],
     'camera': [(rrect(4, 24, 92, 64, 12), INK), (rrect(32, 12, 36, 20, 6), INK), (circle(50, 56, 23), SKY), (circle(50, 56, 14), SEA), (circle(44, 50, 4), WHITE), (circle(82, 38, 4), CORAL)],
     'pencil': [('M8 92L14 68L72 10C78 4 96 22 90 28L32 86Z', SUN), ('M8 92L14 68L32 86Z', CREAM), ('M8 92L11 80L20 89Z', INK), ('M72 10C78 4 96 22 90 28L82 36L64 18Z', PINK)],

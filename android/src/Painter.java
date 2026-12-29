@@ -198,7 +198,7 @@ final class Painter {
         c.save();
         c.translate(-s / 2, -s / 2);
         c.scale(s / 24, s / 24);
-        line.setStyle(Paint.Style.STROKE); line.setStrokeWidth(1.7f); line.setColor(0x8814263a); line.setStrokeCap(Paint.Cap.ROUND); line.setStrokeJoin(Paint.Join.ROUND); line.setPathEffect(null); line.setXfermode(null);
+        line.setStyle(Paint.Style.STROKE); line.setStrokeWidth(1.7f); line.setColor(0x880b1720); line.setStrokeCap(Paint.Cap.ROUND); line.setStrokeJoin(Paint.Join.ROUND); line.setPathEffect(null); line.setXfermode(null);
         c.drawPath(Art.icon("image-plus"), line);
         c.restore();
     }

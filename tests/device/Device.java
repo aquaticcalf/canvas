@@ -35,12 +35,26 @@ public final class Device extends ContextWrapper {
     /** args: a folder, the APK, the library, and the tests to run. */
     public static void main(String[] a) {
         Looper.prepareMainLooper();
+        // Encoders ask this service who is calling, and wait for it forever while the rest of Android sleeps.
+        try { Class<?> all = Class.forName("android.os.ServiceManager"); if (all.getMethod("checkService", String.class).invoke(null, "package_native") == null) all.getMethod("addService", String.class, android.os.IBinder.class).invoke(null, "package_native", new android.os.Binder()); } catch (ReflectiveOperationException e) { System.out.println("no stand-in " + e); }
+        // An app gets its fonts from the process it is made of. This one has to load them.
+        try { android.graphics.Typeface.class.getMethod("loadPreinstalledSystemFontMap").invoke(null); } catch (ReflectiveOperationException e) { /* Older Androids do it by themselves. */ }
         new Thread(() -> {
             int code = 1;
-            try { System.load(a[2]); Device d = new Device(new File(a[0]), a[1]); d.only = a.length > 3 ? a[3] : ""; code = d.go(); } catch (Throwable e) { e.printStackTrace(); }
+            try { System.load(a[2]); Device d = new Device(new File(a[0]), a[1]); d.pretend(); d.only = a.length > 3 ? a[3] : ""; code = d.go(); } catch (Throwable e) { e.printStackTrace(); }
             System.out.flush(); System.exit(code);
         }).start();
         Looper.loop();
+    }
+    /** Newer Androids ask the app itself before they lay out a line of text. */
+    private void pretend() {
+        try {
+            Class<?> k = Class.forName("android.app.ActivityThread"); Object t = k.getMethod("currentActivityThread").invoke(null);
+            if (t == null) { Class<?> u = Class.forName("sun.misc.Unsafe"); java.lang.reflect.Field one = u.getDeclaredField("theUnsafe"); one.setAccessible(true); t = u.getMethod("allocateInstance", Class.class).invoke(one.get(null), k); java.lang.reflect.Field f = k.getDeclaredField("sCurrentActivityThread"); f.setAccessible(true); f.set(null, t);
+                for (java.lang.reflect.Field g : k.getDeclaredFields()) if (g.getName().endsWith("Lock") && g.getType() == Object.class && !java.lang.reflect.Modifier.isStatic(g.getModifiers())) { g.setAccessible(true); g.set(t, new Object()); } }
+            android.app.Application app = new android.app.Application(); java.lang.reflect.Method m = ContextWrapper.class.getDeclaredMethod("attachBaseContext", Context.class); m.setAccessible(true); m.invoke(app, this);
+            java.lang.reflect.Field f = k.getDeclaredField("mInitialApplication"); f.setAccessible(true); f.set(t, app);
+        } catch (ReflectiveOperationException | RuntimeException e) { say("     no app " + e + " " + e.getCause()); }
     }
     private void say(String s) { System.out.println(s); }
     private void test(String name, Test t) {
@@ -74,8 +88,21 @@ public final class Device extends ContextWrapper {
             for (String f : new String[]{"grey.mp4", "tone.mp3", "talk.mp4", "ball.gif"}) copy(f, "assets/" + f);
             film[0] = new JSONObject(new String(Files.readAllBytes(new File(in, "film.json").toPath()), "UTF-8"));
         });
-        test("mp4", () -> { long t = System.nanoTime(); Film.mp4(new Reel(film[0], home), new File(in, "out.mp4"), 360, 30, x -> {}); say("     " + (System.nanoTime() - t) / 1_000_000 + " ms for " + new Reel(film[0], home).seconds() + " s"); });
+        test("mp4", () -> { long t = System.nanoTime(); if (!Film.mp4(new Reel(film[0], home), new File(in, "out.mp4"), 360, 30, x -> {})) throw new AssertionError("no sound"); say("     " + (System.nanoTime() - t) / 1_000_000 + " ms for " + new Reel(film[0], home).seconds() + " s"); });
+        test("ways", () -> {
+            JSONObject d = new JSONObject(film[0].toString()); d.put("pages", new JSONArray().put(d.getJSONArray("pages").getJSONObject(2).put("seconds", .5))).put("sounds", new JSONArray());
+            for (android.media.MediaCodecInfo e : Film.encoders("video/avc")) for (boolean chip : new boolean[]{true, false}) {
+                String name = e.getName() + (chip ? " chip" : " hand"); File f = new File(in, chip ? "chip.mp4" : "hand.mp4"); Reel r = new Reel(d, home);
+                Film.make(e, chip, r, f, 1080, 30, r.seconds(), null, x -> {}); float[] facts = Clip.facts(f); say("     " + name + " " + facts[0] + "x" + facts[1]); near(facts[2], .5, .05, "seconds");
+            }
+        });
         test("gif", () -> Film.gif(new Reel(film[0], home), new File(in, "out.gif"), 240, false, x -> {}));
+        // The phone's own reader has to see the same pictures as ours.
+        test("gifs", () -> {
+            Gif g = new Gif(Files.readAllBytes(new File(in, "out.gif").toPath())); int[] px = g.frame(0);
+            android.graphics.Bitmap b = android.graphics.BitmapFactory.decodeFile(new File(in, "out.gif").getPath()); near(b.getWidth(), g.w, 0, "width"); near(b.getHeight(), g.h, 0, "height");
+            int bad = 0; for (int i = 0; i < px.length; i++) if (px[i] != b.getPixel(i % g.w, i / g.w)) bad++; near(bad, 0, 0, "other dots");
+        });
         String[] id = {""};
         test("sticker", () -> {
             Reel r = new Reel(film[0], home); JSONObject o = Stickers.add(c, r, "", "Moo", "\uD83D\uDC2E", 0, 1, true, true, true, x -> {}); id[0] = o.getString("id");

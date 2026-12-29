@@ -34,5 +34,5 @@ cp tests/device/film.json "$out/in/"
 "$adb" push "$out/dex/classes.dex" .build/Canvas.apk "$out/libpixels.so" "$far/" >/dev/null 2>&1
 (cd "$out/in" && "$adb" push grey.mp4 turned.mp4 tone.mp3 talk.mp4 ball.gif film.json "$far/in/" >/dev/null 2>&1)
 "$adb" shell "cd $far && CLASSPATH=$far/classes.dex app_process $far dev.bloodnative.tour.Device $far $far/Canvas.apk $far/libpixels.so ${2:-}" | tee "$to/said.txt"
-for f in out.mp4 out.gif pack; do "$adb" pull "$far/in/$f" "$to/" >/dev/null 2>&1 || true; done
+for f in out.mp4 chip.mp4 hand.mp4 out.gif pack; do "$adb" pull "$far/in/$f" "$to/" >/dev/null 2>&1 || true; done
 grep -q "all good" "$to/said.txt"

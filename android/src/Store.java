@@ -488,7 +488,7 @@ final class Store {
     private void film(int token, Work w) {
         films.execute(() -> {
             try { ok(token, w.run()); }
-            catch (Exception | OutOfMemoryError e) { android.util.Log.w("Canvas", "Could not make the film", e); engine.reply(token, false, 500, String.valueOf(e.getMessage())); }
+            catch (Exception | OutOfMemoryError e) { android.util.Log.w("Canvas", "Could not make the film", e); engine.reply(token, false, 500, e instanceof Film.Stopped ? "stopped" : e instanceof OutOfMemoryError ? "memory" : Film.reason(e) + " (" + Build.MODEL + ", Android " + Build.VERSION.RELEASE + ")"); }
         });
     }
     static void progress(double part) { new Handler(Looper.getMainLooper()).post(() -> { if (Stage.live != null) Stage.live.send.send("topProgress", "at", part); }); }
@@ -515,11 +515,12 @@ final class Store {
                 File made = File.createTempFile("film", "." + kind, activity.getCacheDir());
                 try {
                     Reel reel = new Reel(d, home);
-                    if (kind.equals("mp4")) Film.mp4(reel, made, a.getInt(1), a.getInt(2), Store::progress); else Film.gif(reel, made, a.getInt(1), a.getBoolean(3), Store::progress);
+                    boolean heard = true;
+                    if (kind.equals("mp4")) heard = Film.mp4(reel, made, a.getInt(1), a.getInt(2), Store::progress); else Film.gif(reel, made, a.getInt(1), a.getBoolean(3), Store::progress);
                     String mime = kind.equals("mp4") ? "video/mp4" : "image/gif";
                     Uri to = put(name + "." + kind, mime, out -> { try (InputStream in = new FileInputStream(made)) { byte[] b = new byte[65536]; for (int n; (n = in.read(b)) > 0; ) out.write(b, 0, n); } });
                     if (a.getBoolean(5)) share(Collections.singletonList(to), mime);
-                    return 1;
+                    return heard ? "1" : "quiet";
                 } finally { made.delete(); }
             });
             return;

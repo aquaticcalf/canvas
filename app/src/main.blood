@@ -33,7 +33,7 @@ pub fn draw(s: State, mut v: native.View<Msg>) {
         v.call("ask-$id", "store", a.method, a.args) { move r => .Answer(id, r.ok, r.body.clone()) }
     }
     if s.hearing != "" && s.place is .Uploads { for p in s.uploads { if p.src == s.hearing { v.after("heard-${p.src}", p.long.to_f32() * 1000.0, .Heard) } } }
-    if s.toast != "" { v.after("quiet-${s.toast_turn}", 3200.0, .Quiet(s.toast_turn)) }
+    if s.toast != "" { v.after("quiet-${s.toast_turn}", if s.toast.len > 90 { 12000.0 } else { 3200.0 }, .Quiet(s.toast_turn)) }
 }
 
 priv fn toast(s: State, mut v: native.View<Msg>) {

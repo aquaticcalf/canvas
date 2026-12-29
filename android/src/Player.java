@@ -107,7 +107,7 @@ final class Player {
     }
     static void close() { open = false; if (playing) stop(); else rest(); head = 0; reel = null; reelOf = null; hush(); }
 
-    private static Reel.Clips clips(Reel r) { if (clips == null) clips = new Reel.Clips(r.home, 900); return clips; }
+    private static Reel.Clips clips(Reel r) { if (clips == null) clips = new Reel.Clips(r.home, 900, 0); return clips; }
 
     static void seek(double t) {
         Reel r = reel(); Stage s = Stage.live;

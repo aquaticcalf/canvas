@@ -63,7 +63,11 @@ final class Reel {
         private static final class One { Clip clip; Bitmap[] of = new Bitmap[3]; int turn; int[] work; String look = ""; }
         private final Map<Long, One> open = new HashMap<>();
         private final File home; private final int side;
-        Clips(File home, int side) { this.home = home; this.side = side; }
+        /** How many dots one step of the design gets. With 0 every clip is as big as `side`. */
+        private final float scale;
+        Clips(File home, int side, float scale) { this.home = home; this.side = side; this.scale = scale; }
+        /** No more dots than will be seen. Shrinking twice makes fine lines crawl. */
+        private int side(Doc.Layer l) { return scale <= 0 ? side : Math.max(32, Math.min(side, (int) Math.ceil(scale * Math.max(l.w / Math.max(.05f, l.cropW), l.h / Math.max(.05f, l.cropH))))); }
 
         /** The clip's picture at a moment of its page. The same bitmap comes back while nothing changed. */
         Bitmap at(Doc.Layer l, double t) {
@@ -71,7 +75,7 @@ final class Reel {
             try {
                 String of = l.src + "|" + l.clip;
                 if (o != null && !o.look.startsWith(of + "|")) { if (o.clip != null) o.clip.close(); o = null; }
-                if (o == null) { open.put(l.id, o = new One()); o.look = of + "|"; o.clip = Clip.open(new File(home, l.src), l.clip, side); }
+                if (o == null) { open.put(l.id, o = new One()); o.look = of + "|"; o.clip = Clip.open(new File(home, l.src), l.clip, side(l)); }
                 if (o.clip == null) return null;
                 boolean fresh = o.clip.seek(inside(l, t));
                 String look = of + "|" + l.look;
@@ -108,7 +112,7 @@ final class Reel {
             this.reel = reel; this.clear = clear; scale = w / reel.width;
             out = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888); canvas = new Canvas(out); px = new int[w * h];
             painter.wait = true; painter.side = Math.max(480, Math.min(2048, Math.round(Math.max(w, h) * 1.25f)));
-            clips = new Clips(reel.home, Math.max(w, h));
+            clips = new Clips(reel.home, 2 * Math.max(w, h), scale);
         }
         private void part(Doc d) {
             parts.clear(); painter.last.clear(); clips.keep(d);

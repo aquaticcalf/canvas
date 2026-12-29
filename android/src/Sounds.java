@@ -198,11 +198,12 @@ final class Sounds {
                 if (!fed) {
                     int i = codec.dequeueInputBuffer(2000);
                     if (i >= 0) {
-                        int n = (int) Math.min(960, total - done);
+                        // Phones differ in how much they take at once.
+                        ShortBuffer b = codec.getInputBuffer(i).order(ByteOrder.nativeOrder()).asShortBuffer();
+                        int n = (int) Math.min(Math.min(960, b.capacity() / channels), total - done);
                         if (n <= 0) { codec.queueInputBuffer(i, 0, 0, done * 1_000_000 / RATE, MediaCodec.BUFFER_FLAG_END_OF_STREAM); fed = true; }
                         else {
                             mix(tracks, start + done, mixed, n);
-                            ShortBuffer b = codec.getInputBuffer(i).order(ByteOrder.nativeOrder()).asShortBuffer();
                             for (int j = 0; j < n; j++) { if (channels == 1) b.put(clip((mixed[2 * j] + mixed[2 * j + 1]) / 2)); else { b.put(clip(mixed[2 * j])); b.put(clip(mixed[2 * j + 1])); } }
                             codec.queueInputBuffer(i, 0, 2 * n * channels, done * 1_000_000 / RATE, 0); done += n;
                         }
@@ -212,13 +213,13 @@ final class Sounds {
                 if (i == MediaCodec.INFO_OUTPUT_FORMAT_CHANGED) out.format = codec.getOutputFormat();
                 if (i >= 0) {
                     until = System.nanoTime() + 20_000_000_000L;
-                    if (info.size > 0 && (info.flags & MediaCodec.BUFFER_FLAG_CODEC_CONFIG) == 0) { byte[] b = new byte[info.size]; ByteBuffer o = codec.getOutputBuffer(i); o.position(info.offset); o.get(b); out.parts.add(b); out.times.add(info.presentationTimeUs); }
+                    if (info.size > 0 && (info.flags & MediaCodec.BUFFER_FLAG_CODEC_CONFIG) == 0) { byte[] b = new byte[info.size]; ByteBuffer o = codec.getOutputBuffer(i); o.position(info.offset); o.get(b); out.parts.add(b); out.times.add(out.times.isEmpty() ? Math.max(0, info.presentationTimeUs) : Math.max(info.presentationTimeUs, out.times.get(out.times.size() - 1) + 1)); }
                     codec.releaseOutputBuffer(i, false);
                     if ((info.flags & MediaCodec.BUFFER_FLAG_END_OF_STREAM) != 0) return out;
                 }
                 if (System.nanoTime() > until) throw new IOException("Packing the sound takes too long");
             }
-        } catch (IllegalStateException e) { throw new IOException(e); }
+        } catch (RuntimeException e) { throw new IOException(e); }
         finally { codec.release(); }
     }
     private static short clip(float v) { return (short) Math.max(-32768, Math.min(32767, Math.round(v))); }

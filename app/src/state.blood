@@ -628,7 +628,7 @@ priv fn answer(mut s: State, id: i64, ok: bool, body: str, mut cmds: native.Cmds
             }
             "cutout" => s.say(if body == "nothing" { "No clear subject found. Try Lift and tap what you want" } else { "Couldn't cut it out. Your photo hasn't changed" })
             "export" if body == "stopped" => s.say("Stopped. Nothing was saved")
-            "export" => s.say(if body == "access" { "Saving needs file access. You can turn it on in Settings" } else { "Couldn't make the file. Your design hasn't changed" })
+            "export" => s.say(if body == "access" { "Saving needs file access. You can turn it on in Settings" } else if body == "memory" { "Not enough memory. Try 720p or fewer pages" } else if body != "" && (ask.about == "mp4" || ask.about == "gif") { "Couldn't make the file. $body" } else { "Couldn't make the file. Your design hasn't changed" })
             "remove" => s.say("Couldn't move it to trash. It's still in your designs")
             "copy" => s.say("Couldn't make a copy")
             "create" => s.say("Couldn't create the design")
@@ -736,7 +736,7 @@ priv fn answer(mut s: State, id: i64, ok: bool, body: str, mut cmds: native.Cmds
         }
         "export" => {
             cmds.haptic(.Success)
-            if ask.about != "share" { s.say(if ask.about == "pdf" { "Saved to Downloads" } else if ask.about == "mp4" { "Video saved to your gallery" } else if ask.about == "gif" { "GIF saved to your gallery" } else if body == "1" { "Saved to your gallery" } else { "$body pictures saved to your gallery" }) }
+            if ask.about != "share" { s.say(if ask.about == "pdf" { "Saved to Downloads" } else if body == "quiet" { "Video saved, but this phone couldn't add its sound" } else if ask.about == "mp4" { "Video saved to your gallery" } else if ask.about == "gif" { "GIF saved to your gallery" } else if body == "1" { "Saved to your gallery" } else { "$body pictures saved to your gallery" }) }
         }
         _ => answered(mut s, ask, body, mut cmds)
     }

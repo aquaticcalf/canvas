@@ -1,0 +1,11 @@
+<resources>
+  <!-- From Android 12 the system shows the start screen: the calf on its own sea. -->
+  <style name="App" parent="@android:style/Theme.Material.Light.NoActionBar">
+    <item name="android:windowBackground">@color/ground</item>
+    <item name="android:colorAccent">@color/act</item>
+    <item name="android:statusBarColor">@android:color/transparent</item>
+    <item name="android:navigationBarColor">@android:color/transparent</item>
+    <item name="android:windowSplashScreenBackground">@color/deep</item>
+    <item name="android:windowSplashScreenAnimatedIcon">@drawable/mark</item>
+  </style>
+</resources>

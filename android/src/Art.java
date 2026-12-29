@@ -74,6 +74,14 @@ final class Art {
         String key = family + weight + italic;
         Typeface face = faces.get(key);
         if (face != null) return face;
+        if (family.startsWith("own/")) {
+            File f = Library.font(family); Typeface own = Typeface.DEFAULT;
+            if (f.exists()) try { own = new Typeface.Builder(f).build(); } catch (RuntimeException e) { android.util.Log.w("Canvas", "Not a font: " + f, e); }
+            if (own == null) own = Typeface.DEFAULT;
+            face = Typeface.create(own, (italic ? Typeface.ITALIC : 0) | (weight >= 600 ? Typeface.BOLD : 0));
+            faces.put(key, face);
+            return face;
+        }
         int found = 0;
         for (int w : new int[]{400, 500, 600, 700, 800}) {
             if (Math.abs(w - weight) < Math.abs(found - weight) && has("fonts/" + family + "-" + w + ".ttf")) found = w;
@@ -85,6 +93,8 @@ final class Art {
         faces.put(key, face);
         return face;
     }
+
+    static synchronized void forget() { faces.clear(); }
 
     private static Set<String> files;
     private static boolean has(String asset) {

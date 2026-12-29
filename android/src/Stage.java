@@ -24,11 +24,11 @@ final class Stage extends View {
     final Magic magic = new Magic(this);
     private final Set<Long> picked = new LinkedHashSet<>();
     private String mode = "edit", pen = "pen";
-    private int penColor = 0xff14263a, backdrop = 0xfff1f0ec, accent = 0xffff5a3c;
+    private int penColor = 0xff0b1720, backdrop = 0xffdfe7ec, accent = 0xff0b4ddb;
     private float penWidth = 12, insetTop, insetBottom;
     float zoom = 1, panX, panY;
     private boolean fitted;
-    private Object back;
+    Object back;
     private int slop;
 
     Stage(Context context, Send send) {
@@ -80,8 +80,18 @@ final class Stage extends View {
         back = null;
         if (fresh) painter.last.clear();
         if (resized || fresh) fit(!fresh && fitted);
+        if (mode.equals("magic")) magic.again(one());
         invalidate();
     }
+
+    // ---- while time runs
+
+    void playing(int page) { invalidate(); }
+    /** Everything stands where it was put again. */
+    void still() { painter.time = -1; painter.shown.clear(); stale(); invalidate(); }
+    /** New frames for the clips of a page. */
+    void frames(int page, Map<Long, Bitmap> now) { if (Store.now != null && page == Store.now.page()) { painter.shown.putAll(now); invalidate(); } }
+    void turned() { painter.last.clear(); painter.shown.clear(); }
 
     /** Shows a value while a slider moves. Nothing is saved until the finger lifts. */
     void preview(String key, Object value) {
@@ -137,14 +147,18 @@ final class Stage extends View {
 
     private void stale() { back = null; if (doc != null) for (Doc.Layer l : doc.layers) l.node = null; }
 
+    /** Android empties every recording while the app is out of sight, so one is only used while it still holds something. */
     private RenderNode record(Doc.Layer l) {
-        String key = l.look + "|" + l.w + "|" + l.h + "|" + l.size + "|" + l.cropX + "|" + l.cropY + "|" + l.cropW + "|" + l.cropH + (l.shadow ? l.rot : 0);
-        if (l.node != null && key.equals(l.nodeKey)) return (RenderNode) l.node;
+        String key = l.look + "|" + l.w + "|" + l.h + "|" + l.size + "|" + l.cropX + "|" + l.cropY + "|" + l.cropW + "|" + l.cropH + (l.shadow ? l.rot : 0) + (painter.time >= 0 && l.moves() ? "|" + System.identityHashCode(painter.shown.get(l.id)) : "");
+        if (l.node != null && key.equals(l.nodeKey) && ((RenderNode) l.node).hasDisplayList()) return (RenderNode) l.node;
         RenderNode n = l.node == null ? new RenderNode("layer") : (RenderNode) l.node;
-        n.setPosition(0, 0, 1, 1);
+        // Text leaves out the rows it thinks can't be seen, so the recording has to be big enough for all of them.
+        int room = (int) Math.ceil(Math.max(l.w, painter.height(l)) + 2 * l.size) + 64;
+        n.setPosition(-room, -room, room, room);
         n.setClipToBounds(false);
-        n.setPivotX(0); n.setPivotY(0);
+        n.setPivotX(room); n.setPivotY(room);
         Canvas c = n.beginRecording();
+        c.translate(room, room);
         painter.content(c, l);
         n.endRecording();
         l.node = n; l.nodeKey = key;
@@ -153,28 +167,34 @@ final class Stage extends View {
 
     private void drawLayer(Canvas c, Doc.Layer l) {
         if (Build.VERSION.SDK_INT < 29 || !c.isHardwareAccelerated()) { painter.layer(c, l); return; }
+        boolean moving = painter.time >= 0 && l.alive();
+        if (moving && !Painter.Motion.at(l, painter.time, painter.height(l), motion)) return;
         RenderNode n = record(l);
-        n.setTranslationX(l.x); n.setTranslationY(l.y); n.setRotationZ(l.rot);
+        n.setTranslationX(l.x + (moving ? motion[1] : 0)); n.setTranslationY(l.y + (moving ? motion[2] : 0)); n.setRotationZ(l.rot + (moving ? motion[4] : 0));
+        n.setAlpha(moving ? Math.max(0, Math.min(1, motion[0])) : 1); n.setScaleX(moving ? motion[3] : 1); n.setScaleY(moving ? motion[3] : 1);
         c.drawRenderNode(n);
     }
 
+    private final float[] motion = new float[5];
     private final Paint paint = new Paint(Paint.ANTI_ALIAS_FLAG | Paint.FILTER_BITMAP_FLAG);
     private final RectF rect = new RectF();
 
     @Override protected void onDraw(Canvas c) {
         c.drawColor(backdrop);
         if (doc == null) return;
+        boolean live = Player.live() && mode.equals("edit");
+        painter.time = live ? Player.inside(Player.beat()) : -1;
         c.save();
         c.translate(panX, panY);
         c.scale(zoom, zoom);
         paint.setStyle(Paint.Style.FILL);
         paint.setColor(0xffffffff);
-        paint.setShadowLayer(14 * dp / zoom, 0, 4 * dp / zoom, 0x2414263a);
+        paint.setShadowLayer(14 * dp / zoom, 0, 4 * dp / zoom, 0x240b1720);
         c.drawRect(0, 0, doc.width, doc.height, paint);
         paint.clearShadowLayer();
         c.clipRect(0, 0, doc.width, doc.height);
         if (Build.VERSION.SDK_INT >= 29 && c.isHardwareAccelerated()) {
-            if (back == null) {
+            if (back == null || !((RenderNode) back).hasDisplayList()) {
                 RenderNode n = new RenderNode("back");
                 n.setPosition(0, 0, (int) Math.ceil(doc.width), (int) Math.ceil(doc.height));
                 painter.background(n.beginRecording(), doc);
@@ -192,7 +212,8 @@ final class Stage extends View {
         if (mode.equals("crop") && crop != null) drawCrop(c);
         else if (mode.equals("magic")) magic.draw(c);
         else if (mode.equals("brush")) drawBrush(c);
-        else if (mode.equals("edit")) drawPicked(c);
+        else if (mode.equals("edit") && !Player.playing()) drawPicked(c);
+        if (Player.playing()) postInvalidateOnAnimation();
     }
 
     void enter(Canvas c, Doc.Layer l) {
@@ -259,22 +280,22 @@ final class Stage extends View {
         for (int i = 0; i < 4; i++) knob(c, i % 2 == 0 ? -hw : hw, i < 2 ? -hh : hh, r);
         if (knobs) {
             float y = hh + KNOB * dp;
-            knob(c, -20 * dp, y, 14 * dp); icon(c, "refresh-cw", -20 * dp, y, 15 * dp, 0xff14263a);
-            knob(c, 20 * dp, y, 14 * dp); icon(c, "move", 20 * dp, y, 15 * dp, 0xff14263a);
+            knob(c, -20 * dp, y, 14 * dp); icon(c, "refresh-cw", -20 * dp, y, 15 * dp, 0xff0b1720);
+            knob(c, 20 * dp, y, 14 * dp); icon(c, "move", 20 * dp, y, 15 * dp, 0xff0b1720);
         }
     }
     private static final float KNOB = 30;
 
     private void knob(Canvas c, float x, float y, float r) {
         paint.setStyle(Paint.Style.FILL); paint.setColor(0xffffffff);
-        paint.setShadowLayer(4 * dp, 0, dp, 0x4014263a);
+        paint.setShadowLayer(4 * dp, 0, dp, 0x400b1720);
         c.drawCircle(x, y, r, paint);
         paint.clearShadowLayer();
     }
 
     private void pill(Canvas c, float x, float y, float w, float h) {
         paint.setStyle(Paint.Style.FILL); paint.setColor(0xffffffff);
-        paint.setShadowLayer(4 * dp, 0, dp, 0x4014263a);
+        paint.setShadowLayer(4 * dp, 0, dp, 0x400b1720);
         rect.set(x - w / 2, y - h / 2, x + w / 2, y + h / 2);
         c.drawRoundRect(rect, 4 * dp, 4 * dp, paint);
         paint.clearShadowLayer();
@@ -290,11 +311,11 @@ final class Stage extends View {
     }
 
     void badge(Canvas c, String text, float x, float y) {
-        paint.setTypeface(Art.face("inter", 600, false)); paint.setTextSize(12 * dp); paint.setTextAlign(Paint.Align.CENTER); paint.setStyle(Paint.Style.FILL);
+        paint.setTypeface(Art.face("figtree", 600, false)); paint.setTextSize(12 * dp); paint.setTextAlign(Paint.Align.CENTER); paint.setStyle(Paint.Style.FILL);
         float w = paint.measureText(text) / 2 + 9 * dp;
         y = Math.min(y, getHeight() - insetBottom - 16 * dp);
         rect.set(x - w, y - 12 * dp, x + w, y + 12 * dp);
-        paint.setColor(0xee14263a);
+        paint.setColor(0xee0b1720);
         c.drawRoundRect(rect, 12 * dp, 12 * dp, paint);
         paint.setColor(0xffffffff);
         c.drawText(text, x, y + 4.2f * dp, paint);
@@ -385,6 +406,7 @@ final class Stage extends View {
 
     @Override public boolean onTouchEvent(MotionEvent e) {
         if (doc == null) return true;
+        if (Player.playing()) { if (e.getActionMasked() == MotionEvent.ACTION_UP && !Sounds.recording()) { Player.stop(); performClick(); } return true; }
         if (glide != null && e.getActionMasked() == MotionEvent.ACTION_DOWN) glide.cancel();
         if (speed == null) speed = VelocityTracker.obtain();
         speed.addMovement(e);

@@ -3,6 +3,7 @@ package dev.bloodnative.tour;
 import android.app.Activity;
 import android.graphics.*;
 import android.os.Looper;
+import android.text.Layout;
 import android.os.SystemClock;
 import android.widget.*;
 import android.view.*;
@@ -19,7 +20,7 @@ import org.robolectric.shadows.ShadowLooper;
 
 /** Runs the whole app, Blood core and models included, on this computer. Taps it by the names a screen reader hears. */
 @RunWith(RobolectricTestRunner.class)
-@Config(sdk = 35, shadows = Disk.class, qualifiers = "w393dp-h852dp-xxhdpi")
+@Config(sdk = 35, shadows = {Disk.class, Bars.class}, qualifiers = "w393dp-h852dp-xxhdpi")
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
 @LooperMode(LooperMode.Mode.PAUSED)
 public class Screens {
@@ -38,9 +39,244 @@ public class Screens {
         app = controller.get();
         controller.windowFocusChanged(true);
         root = (ViewGroup) app.getWindow().getDecorView();
+        bars(24, 24);
         home = new File(app.getFilesDir(), ".aquaticcalf/canvas");
         settle();
     }
+
+    /** The status bar and the gesture bar of a real phone. */
+    void bars(int top, int bottom) {
+        float d = app.getResources().getDisplayMetrics().density;
+        WindowInsets in = new WindowInsets.Builder().setInsets(WindowInsets.Type.statusBars(), Insets.of(0, Math.round(top * d), 0, 0)).setInsets(WindowInsets.Type.navigationBars(), Insets.of(0, 0, 0, Math.round(bottom * d))).build();
+        Bars.now = in; root.dispatchApplyWindowInsets(in);
+    }
+
+    // ---- what must always hold on a screen
+
+    static String called(View v) { return v.getContentDescription() != null ? v.getContentDescription().toString() : v instanceof TextView ? ((TextView) v).getText().toString() : v.getClass().getSimpleName(); }
+    static Rect box(View v) { int[] at = new int[2]; v.getLocationInWindow(at); return new Rect(at[0], at[1], at[0] + v.getWidth(), at[1] + v.getHeight()); }
+    static boolean scroller(View v) { return v instanceof ScrollView || v instanceof HorizontalScrollView; }
+
+    /** Text that is cut off, things past the edge of the screen, and scrolls that cannot reach their own end. */
+    void audit(String where, View v, Rect room, boolean slides, List<String> wrong) {
+        if (v.getVisibility() != View.VISIBLE || v.getWidth() == 0 || v.getHeight() == 0) return;
+        Rect at = box(v);
+        if (v instanceof TextView && !(v instanceof EditText)) {
+            TextView t = (TextView) v; Layout l = t.getLayout();
+            if (l != null && t.length() > 0) {
+                if (l.getHeight() > t.getHeight() + 3) wrong.add(where + ": \"" + t.getText() + "\" is cut off");
+                if (l.getLineCount() > 0 && l.getEllipsisCount(l.getLineCount() - 1) > 0) wrong.add(where + ": \"" + t.getText() + "\" does not fit");
+            }
+        }
+        if (!slides && v.getBackground() == null && !(v instanceof Stage) && v.getContentDescription() != null && (at.left < room.left - 2 || at.right > room.right + 2 || at.bottom > room.bottom + 2)) wrong.add(where + ": " + called(v) + " leaves the screen " + at + " in " + room);
+        if (scroller(v)) {
+            View in = ((ViewGroup) v).getChildAt(0);
+            if (in != null) { ViewGroup.LayoutParams p = in.getLayoutParams(); if (Math.abs(in.getHeight() - p.height) > 2 || Math.abs(in.getWidth() - p.width) > 2) wrong.add(where + ": scroll content is " + in.getWidth() + "x" + in.getHeight() + " and should be " + p.width + "x" + p.height); }
+            slides = true;
+        }
+        if (v instanceof ViewGroup) for (int i = 0; i < ((ViewGroup) v).getChildCount(); i++) audit(where, ((ViewGroup) v).getChildAt(i), room, slides, wrong);
+    }
+
+    void scrollers(View v, List<ViewGroup> out) {
+        if (v.getVisibility() != View.VISIBLE) return;
+        if (scroller(v) && v.getWidth() > 0) out.add((ViewGroup) v);
+        if (v instanceof ViewGroup) for (int i = 0; i < ((ViewGroup) v).getChildCount(); i++) scrollers(((ViewGroup) v).getChildAt(i), out);
+    }
+
+    /** Drags every scroll with a finger and checks that nothing outside of it changes, and that its end can be reached. */
+    void slide(String where, List<String> wrong) {
+        for (int i = 0; i < 12 && !still(); i++) settle(300);
+        if (shotsOn) shot(where.replace(' ', '-'));
+        audit(where, root, new Rect(0, 0, root.getWidth(), root.getHeight()), false, wrong);
+        List<ViewGroup> all = new ArrayList<>(); scrollers(root, all);
+        int n = 0;
+        for (ViewGroup v : all) {
+            n++;
+            boolean across = v instanceof HorizontalScrollView; View in = v.getChildAt(0);
+            int most = in == null ? 0 : across ? in.getWidth() - v.getWidth() : in.getHeight() - v.getHeight();
+            Rect at = box(v), seen = new Rect();
+            if (most < 8 || !v.getGlobalVisibleRect(seen) || seen.height() < 60 || !v.isAttachedToWindow()) continue;
+            Bitmap before = picture();
+            v.scrollBy(across ? most / 2 : 0, across ? 0 : most / 2); settle(260);
+            Bitmap after = picture();
+            int hit = outside(before, after, at);
+            if (hit > 40) { wrong.add(where + ": scroll " + n + " paints outside of itself, " + hit + " spots"); save("broken-" + where.replace(' ', '-') + "-" + n, after); }
+            v.scrollTo(across ? 1 << 20 : 0, across ? 0 : 1 << 20); settle(500);
+            v.scrollTo(across ? 1 << 20 : 0, across ? 0 : 1 << 20); settle(300);
+            audit(where + " at the end", root, new Rect(0, 0, root.getWidth(), root.getHeight()), false, wrong);
+            if (!across && shotsOn) shot(where.replace(' ', '-') + "-end");
+            v.scrollTo(0, 0); settle(200);
+        }
+    }
+    /** Whether every picture has arrived. */
+    boolean still() { Bitmap a = picture(); settle(200); return outside(a, picture(), new Rect()) == 0; }
+    boolean shotsOn = true;
+    Bitmap picture() { Bitmap b = Bitmap.createBitmap(root.getWidth(), root.getHeight(), Bitmap.Config.ARGB_8888); root.draw(new Canvas(b)); settle(260); root.draw(new Canvas(b)); return b; }
+    static int outside(Bitmap a, Bitmap b, Rect in) {
+        int n = 0; for (int y = 0; y < a.getHeight(); y += 6) for (int x = 0; x < a.getWidth(); x += 6) if (!(x >= in.left - 3 && x < in.right + 3 && y >= in.top - 3 && y < in.bottom + 3)) {
+            int p = a.getPixel(x, y), q = b.getPixel(x, y); if (Math.abs((p >> 16 & 255) - (q >> 16 & 255)) + Math.abs((p >> 8 & 255) - (q >> 8 & 255)) + Math.abs((p & 255) - (q & 255)) > 60) n++; }
+        return n;
+    }
+    void save(String name, Bitmap b) { shots.mkdirs(); try (OutputStream out = new FileOutputStream(new File(shots, name + ".png"))) { b.compress(Bitmap.CompressFormat.PNG, 100, out); } catch (IOException e) { throw new UncheckedIOException(e); } }
+    static void none(List<String> wrong) { if (!wrong.isEmpty()) throw new AssertionError(wrong.size() + " wrong\n" + String.join("\n", new LinkedHashSet<>(wrong))); }
+
+    /** The pages outside of the editor. */
+    void outsidePages(String size) {
+        List<String> wrong = new ArrayList<>();
+        until("home", () -> has("New Square post")); settle(500);
+        slide(size + " home", wrong); tap("Create a design"); slide(size + " sizes", wrong); tap("Close");
+        tap("Templates"); slide(size + " templates", wrong); tap("Designs"); slide(size + " designs", wrong);
+        tap("Uploads"); slide(size + " uploads", wrong); tap("New folder"); slide(size + " name", wrong); tap("Close"); tap("Back to your designs");
+        tap("Brand kit"); slide(size + " brand", wrong); tap("Add a color"); slide(size + " mix", wrong); tap("Save"); Assert.assertTrue(has("Change #0B4DDB")); tap("Back to your designs");
+        none(wrong);
+    }
+    /** Every panel, for each kind of layer. */
+    void panels(String size, String kind, String... names) {
+        List<String> wrong = new ArrayList<>();
+        begin();
+        if (kind.equals("text")) { tap("Text"); tap("Add a big title"); settle(300); if (has("Done")) tap("Done"); }
+        if (kind.equals("photo")) add(photo("chelsea.png"));
+        if (kind.equals("shape")) { tap("Elements"); tap("circle"); settle(300); }
+        slide(size + " " + kind, wrong);
+        for (String n : names) { tap(n); settle(300); slide(size + " " + n, wrong); tap("Done"); settle(200); }
+        none(wrong);
+    }
+    static final String[] PAGE = {"Elements", "Text", "Uploads", "Draw", "Timeline", "Music", "Background", "Pages", "Resize", "Layers"}, TEXT = {"Font", "Color", "Style", "Effects", "Shadow", "Opacity", "Position"},
+        PHOTO = {"Filters", "Adjust", "Crop", "Edges", "Magic eraser", "Brush", "Animate", "Shadow", "Opacity", "Position", "More"}, SHAPE = {"Color", "Border", "Shadow", "Opacity", "Position", "Save or share"};
+    @Test public void bigOutside() { outsidePages("big"); }
+    @Test public void bigPage() { panels("big", "empty", PAGE); }
+    @Test public void bigText() { panels("big", "text", TEXT); }
+    @Test public void bigPhoto() { panels("big", "photo", PHOTO); }
+    @Test public void bigShape() { panels("big", "shape", SHAPE); }
+    /** A page is where it was left when you come back to it, and a tap on something that scrolls still counts. */
+    @Test @Config(qualifiers = SMALL) public void comesBack() {
+        until("home", () -> has("New Square post"));
+        ViewGroup v = first(ScrollView.class); v.scrollTo(0, 200); settle(300); int at = v.getScrollY();
+        if (at < 100) throw new AssertionError("Home didn't scroll");
+        tap("Templates"); tap("Home"); settle(300);
+        if (Math.abs(first(ScrollView.class).getScrollY() - at) > 3) throw new AssertionError("Home came back at " + first(ScrollView.class).getScrollY() + ", not " + at);
+        first(ScrollView.class).scrollTo(0, 1 << 20); settle(300);
+        tap("Slow Sunday template"); until("the editor", () -> has("Elements"));
+    }
+    /** Draws the page the way a phone's screen does, from recordings, rather than straight into a picture. */
+    Bitmap likeAPhone(Stage s) {
+        int w = s.getWidth(), h = s.getHeight();
+        android.graphics.RenderNode screen = new android.graphics.RenderNode("screen"); screen.setPosition(0, 0, w, h);
+        s.draw(screen.beginRecording()); screen.endRecording();
+        try (android.media.ImageReader reader = android.media.ImageReader.newInstance(w, h, android.graphics.PixelFormat.RGBA_8888, 1)) {
+            android.graphics.HardwareRenderer r = new android.graphics.HardwareRenderer();
+            r.setSurface(reader.getSurface()); r.setContentRoot(screen); r.createRenderRequest().setWaitForPresent(true).syncAndDraw();
+            android.media.Image image = reader.acquireNextImage(); android.media.Image.Plane plane = image.getPlanes()[0];
+            Bitmap wide = Bitmap.createBitmap(plane.getRowStride() / 4, h, Bitmap.Config.ARGB_8888); wide.copyPixelsFromBuffer(plane.getBuffer());
+            image.close(); r.destroy();
+            return Bitmap.createBitmap(wide, 0, 0, w, h);
+        }
+    }
+    /** Every row of text and every kind of layer looks the same on a phone's screen as in a saved picture. */
+    @Test public void phone() throws Exception {
+        begin(); Stage s = Stage.live; List<String> wrong = new ArrayList<>();
+        String[] looks = {"", "\"effect\":\"neon\",", "\"effect\":\"marker\",", "\"rot\":30,", "\"opacity\":0.5,", "\"curve\":0.4,", "\"shadow\":true,"};
+        String[] texts = {"One row", "Two\\nrows", "Now\\nthere are\\nfour whole\\nrows"};
+        for (String look : looks) for (String text : texts) {
+            s.show(new org.json.JSONObject("{\"id\":1,\"color\":4294967295,\"layers\":[{\"id\":5,\"kind\":\"text\"," + look + "\"text\":\"" + text + "\",\"x\":540,\"y\":540,\"w\":800,\"h\":300,\"size\":120,\"font\":\"gabarito\",\"color\":4278917920}]}"), 1080, 1080, true);
+            settle(100);
+            Bitmap plain = Bitmap.createBitmap(s.getWidth(), s.getHeight(), Bitmap.Config.ARGB_8888); s.draw(new Canvas(plain));
+            Bitmap phone = likeAPhone(s); long off = 0, ink = 0; int[] a = new int[plain.getWidth()], b = new int[a.length];
+            for (int y = 0; y < plain.getHeight(); y += 2) {
+                plain.getPixels(a, 0, a.length, 0, y, a.length, 1); phone.getPixels(b, 0, b.length, 0, y, b.length, 1);
+                for (int x = 0; x < a.length; x += 2) { int g = a[x] >> 8 & 255, k = b[x] >> 8 & 255; if (g < 200) ink++; if (Math.abs(g - k) > 60) off++; }
+            }
+            if (ink < 200 || off > ink / 12) { wrong.add(look + text + ": " + off + " of " + ink); if (wrong.size() == 1) try (FileOutputStream out = new FileOutputStream(System.getProperty("shots", "/tmp") + "/phone-wrong.png")) { phone.compress(Bitmap.CompressFormat.PNG, 100, out); } }
+        }
+        none(wrong);
+    }
+    /** Out of sight, Android throws away what was recorded for the screen. The page must be drawn again, not left white. */
+    @Test public void recents() {
+        begin(); add(photo("chelsea.png")); settle(400);
+        Stage s = Stage.live; List<Object> kept = new ArrayList<>();
+        android.graphics.RenderNode screen = new android.graphics.RenderNode("screen"); screen.setPosition(0, 0, s.getWidth(), s.getHeight());
+        for (int pass = 0; pass < 3; pass++) {
+            s.draw(screen.beginRecording()); screen.endRecording();
+            kept.clear(); kept.add(s.back); for (Doc.Layer l : s.doc.layers) kept.add(l.node);
+            Assert.assertEquals(2, kept.size());
+            for (Object n : kept) Assert.assertTrue("Nothing was drawn, time " + pass, ((android.graphics.RenderNode) n).hasDisplayList());
+            controller.pause().stop();
+            for (Object n : kept) ((android.graphics.RenderNode) n).discardDisplayList();
+            controller.restart().start().resume(); controller.windowFocusChanged(true); settle(300);
+            Assert.assertSame("The page was replaced", s, Stage.live); Assert.assertTrue(has("Back to your designs"));
+        }
+    }
+    /** Closes the popup that asks for file access, which comes up on the first way home. */
+    void later() { settle(500); if (has("Not now")) { tap("Not now"); settle(300); } }
+    /** The popup comes once, after the first design, and Settings has the same question. */
+    void offer(String size) {
+        List<String> wrong = new ArrayList<>();
+        begin(); Assert.assertFalse(has("Not now")); tap("Back to your designs"); until("the popup", () -> has("Not now")); settle(500);
+        slide(size + " offer", wrong); tap("Not now"); settle(300); shot(size + "-home-after");
+        tap("New Square post"); until("the editor", () -> has("Elements")); tap("Back to your designs"); settle(700); Assert.assertFalse("It asked again", has("Not now"));
+        tap("Settings"); slide(size + " settings", wrong); tap("Turn on file access");
+        android.content.Intent went = Shadows.shadowOf(controller.get()).getNextStartedActivity();
+        Assert.assertEquals("android.settings.MANAGE_APP_ALL_FILES_ACCESS_PERMISSION", went.getAction());
+        none(wrong);
+    }
+    @Test public void bigOffer() { offer("big"); }
+    @Test @Config(qualifiers = SMALL, fontScale = 1.3f) public void hugeOffer() { offer("huge"); }
+    @Test @Config(qualifiers = "w393dp-h852dp-night-xxhdpi") public void nightOffer() { offer("night"); }
+    /** Two designs of one name are thrown away. One comes back, one goes for good, and an old one leaves by itself. */
+    void trash(String size) throws Exception {
+        List<String> wrong = new ArrayList<>(); File bin = new File(home, ".trash");
+        for (int i = 0; i < 2; i++) {
+            until("home", () -> has("New Square post")); begin(); tap("Text"); tap("Add a big title"); settle(300); if (has("Done")) tap("Done");
+            tap("Back to your designs"); later(); until("the card", () -> has("Square post, design")); tap("Designs");
+            tap("More for Square post"); shot(size + "-menu"); tap("Move to trash"); until("the card to go", () -> !has("Square post, design")); tap("Home");
+        }
+        Assert.assertTrue(new File(bin, "square-post/design.json").exists() && new File(bin, "square-post-2/design.json").exists());
+        File old = new File(bin, "old"); old.mkdirs();
+        Files.write(new File(old, "design.json").toPath(), "{\"name\":\"Old\",\"pages\":[]}".getBytes()); Files.write(new File(old, ".trashed").toPath(), String.valueOf(System.currentTimeMillis() - 31 * 86400000L).getBytes());
+        tap("Designs");
+        tap("Trash"); until("the trash", () -> has("Square post, 30 days left")); Assert.assertFalse("The old one stayed", old.exists());
+        slide(size + " trash", wrong);
+        tap("Square post, 30 days left"); slide(size + " bin", wrong); tap("Restore"); until("it to be back", () -> new File(home, "square-post/design.json").exists() || new File(home, "square-post-2/design.json").exists());
+        settle(400); tap("Empty trash"); slide(size + " sure", wrong); tap("Cancel");
+        Assert.assertEquals(1, bin.list().length);
+        tap("Empty trash"); tap("Delete forever"); until("the trash to be empty", () -> bin.list().length == 0); settle(500); shot(size + "-empty");
+        tap("Back to your designs"); until("the restored one", () -> has("Square post, design"));
+        none(wrong);
+    }
+    @Test public void bigTrash() throws Exception { trash("big"); }
+    @Test @Config(qualifiers = SMALL, fontScale = 1.3f) public void hugeTrash() throws Exception { trash("huge"); }
+    @Test @Config(qualifiers = "w393dp-h852dp-night-xxhdpi") public void nightTrash() throws Exception { trash("night"); }
+    /** What is saved is a real file of the right kind and size. PDF is missing: Robolectric has no PdfDocument, so check that one on a phone. */
+    @Test public void exports() throws Exception {
+        org.robolectric.Robolectric.setupContentProvider(Gallery.class, "media");
+        begin(); add(photo("coffee.png")); tap("Done with this layer");
+        for (String kind : new String[]{"PNG", "JPG", "WebP"}) {
+            tap("Save or share"); tap(kind); int before = Gallery.files.size(); tap("Save");
+            until(kind, () -> Gallery.files.size() > before && Gallery.files.get(before).length() > 1000 && !has("Saving the file")); settle(600);
+            File f = Gallery.files.get(before); byte[] b = Files.readAllBytes(f.toPath());
+            String head = new String(b, 0, 12, java.nio.charset.StandardCharsets.ISO_8859_1);
+            Assert.assertTrue(kind + " starts with " + head, kind.equals("PNG") ? head.startsWith("\u0089PNG") : kind.equals("JPG") ? head.startsWith("\u00ff\u00d8") : head.endsWith("WEBP"));
+            Bitmap p = BitmapFactory.decodeFile(f.getPath());
+            Assert.assertEquals(1080, p.getWidth()); Assert.assertEquals(1080, p.getHeight());
+            Assert.assertTrue("The photo is missing", Color.luminance(p.getPixel(540, 700)) < .8f && Color.luminance(p.getPixel(5, 5)) > .95f);
+        }
+        System.out.println("saved " + Gallery.saved.keySet());
+    }
+    ViewGroup first(Class<?> kind) { List<ViewGroup> all = new ArrayList<>(); scrollers(root, all); for (ViewGroup g : all) if (kind.isInstance(g)) return g; throw new AssertionError("Nothing scrolls"); }
+    /** The largest text a phone offers, on a small phone. */
+    @Test @Config(qualifiers = SMALL, fontScale = 1.3f) public void hugeOutside() { outsidePages("huge"); }
+    @Test @Config(qualifiers = SMALL, fontScale = 1.3f) public void hugePage() { panels("huge", "empty", PAGE); }
+    @Test @Config(qualifiers = SMALL, fontScale = 1.3f) public void hugeText() { panels("huge", "text", TEXT); }
+    @Test @Config(qualifiers = SMALL, fontScale = 1.3f) public void hugePhoto() { panels("huge", "photo", PHOTO); }
+    @Test @Config(qualifiers = SMALL, fontScale = 1.3f) public void hugeShape() { panels("huge", "shape", SHAPE); }
+    static final String SMALL = "w360dp-h640dp-xhdpi", WIDE = "w800dp-h1100dp-xhdpi";
+    @Test @Config(qualifiers = SMALL) public void smallOutside() { outsidePages("small"); }
+    @Test @Config(qualifiers = SMALL) public void smallPage() { panels("small", "empty", PAGE); }
+    @Test @Config(qualifiers = SMALL) public void smallText() { panels("small", "text", TEXT); }
+    @Test @Config(qualifiers = SMALL) public void smallPhoto() { panels("small", "photo", PHOTO); }
+    @Test @Config(qualifiers = SMALL) public void smallShape() { panels("small", "shape", SHAPE); }
+    @Test @Config(qualifiers = WIDE) public void wideOutside() { outsidePages("wide"); }
+    @Test @Config(qualifiers = WIDE) public void widePage() { panels("wide", "empty", PAGE); }
 
     void settle() { settle(500); }
 
@@ -120,7 +356,7 @@ public class Screens {
 
     /** Adds a photo the way the phone's picker would. */
     void add(File photo) {
-        tap("Photos"); tap(has("Add from your phone") ? "Add from your phone" : "Choose a photo");
+        tap("Uploads"); tap(has("Add from your phone") ? "Add from your phone" : "Choose from your phone");
         android.net.Uri uri = android.net.Uri.parse("content://photos/" + photo.getName());
         try { Shadows.shadowOf(app.getContentResolver()).registerInputStreamSupplier(uri, () -> { try { return new FileInputStream(photo); } catch (IOException e) { throw new UncheckedIOException(e); } }); } catch (RuntimeException e) { throw e; }
         org.robolectric.shadows.ShadowActivity.IntentForResult asked = Shadows.shadowOf(app).getNextStartedActivityForResult();
@@ -161,8 +397,71 @@ public class Screens {
         tap("Adjust"); shot("adjust"); tap("Auto"); settle(900); shot("auto");
     }
 
+    /** The view whose name starts like this. A slider tells its value after its name. */
+    View like(View v, String start) {
+        if (v.getContentDescription() != null && v.getContentDescription().toString().startsWith(start) && v.getWidth() > 0) return v;
+        if (v instanceof ViewGroup) for (int i = 0; i < ((ViewGroup) v).getChildCount(); i++) { View got = like(((ViewGroup) v).getChildAt(i), start); if (got != null) return got; }
+        return null;
+    }
+    void slideTo(String name, float part) { Rect r = box(like(root, name)); drag(r.left + 24, r.bottom - 40, r.left + r.width() * part, r.bottom - 40); }
+
+    /** A white edge around a cutout hugs it at every width, and one around a whole photo frames it. */
+    @Test public void outline() {
+        begin(); tap("Background"); tap("#3F51D1"); tap("Done"); add(photo("chelsea.png"));
+        tap("Edges"); slideTo("Outline", .3f); Assert.assertTrue(layer(1).outlineW > 8); settle(500); shot("outline-photo"); tap("Undo"); tap("Done");
+        tap("Cut out"); until("the cutout", () -> !layer(1).mask.isEmpty()); settle(500);
+        tap("Edges");
+        for (float part : new float[]{.1f, .35f, 1f}) { slideTo("Sticker outline", part); settle(900); shot("outline-" + Math.round(part * 100)); }
+        tap("Undo"); tap("Done"); tap("Crop"); Doc.Layer l = layer(1); dragPage(l.x + l.w / 2, l.y + l.h / 2, l.x + l.w * .2f, l.y + l.h * .2f); tap("Done cropping"); settle(900); shot("outline-crop");
+    }
+
+    /** Taps a cup away. */
+    @Test public void wipe() {
+        begin(); add(photo("coffee.png")); String src = layer(1).src;
+        tap("Magic eraser"); until("the photo to be read", () -> Stage.live.magic.state.equals("ready")); shot("wipe-ready");
+        Doc.Layer l = layer(1); tapPage(l.x - l.w / 2 + l.w * .5f, l.y - l.h / 2 + l.h * .45f);
+        until("a piece", () -> Stage.live.magic.state.equals("found")); settle(300); tap("Whole"); settle(300); shot("wipe-found");
+        tap("Erase"); until("the healing", () -> !layer(1).src.equals(src)); settle(900); shot("wipe-done"); Assert.assertEquals(1, layers());
+        until("the next thing to erase", () -> Stage.live.magic.state.equals("ready"));
+    }
+
+    @Test public void folders() throws Exception {
+        begin(); tap("Back to your designs"); until("home", () -> has("Settings")); settle(400); if (has("Not now")) tap("Not now");
+        tap("Designs"); tap("More for Square post"); shot("menu-move"); tap("Move to a folder"); shot("move"); tap("New folder");
+        ((EditText) typing(root)).setText("Moo things"); settle(200); shot("folder-name"); tap("Create folder"); settle(900); shot("folder-root");
+        Assert.assertTrue(new File(home, "Moo things/square-post/design.json").exists());
+        tap("Moo things"); settle(500); shot("folder-in"); Assert.assertTrue(has("Square post, design"));
+        tap("Rename or delete this folder"); shot("folder-menu"); tap("Delete folder"); settle(900);
+        Assert.assertTrue(new File(home, "square-post/design.json").exists());
+    }
+    static View typing(View v) { if (v instanceof EditText && v.getWidth() > 0) return v; if (v instanceof ViewGroup) for (int i = ((ViewGroup) v).getChildCount() - 1; i >= 0; i--) { View got = typing(((ViewGroup) v).getChildAt(i)); if (got != null) return got; } return null; }
+
+    /** Music on the timeline, animations, and the panel for stickers. */
+    @Test public void film() throws Exception {
+        begin(); tap("Text"); tap("Add a big title"); settle(300); if (has("Done")) tap("Done");
+        tap("Animate"); shot("animate"); tap("Pop"); settle(1500); tap("Timing"); shot("timing"); tap("Done"); tap("Done with this layer");
+        tap("Music"); shot("music"); tap("Done"); if (has("Done")) tap("Done");
+        // There is nothing here that can read a sound, so the design gets one while nobody looks. tests/device tries the real thing.
+        tap("Back to your designs"); until("home", () -> has("Settings")); if (has("Not now")) tap("Not now"); settle(900);
+        File f = new File(home, "square-post/design.json");
+        org.json.JSONObject d = new org.json.JSONObject(read(f));
+        d.put("sounds", new org.json.JSONArray("[{\"id\":1,\"kind\":\"music\",\"src\":\"assets/a.ogg\",\"name\":\"Sunny side\",\"at\":0,\"from\":0,\"to\":5,\"long\":17,\"volume\":0.7,\"fade_in\":0,\"fade_out\":1},{\"id\":2,\"kind\":\"voice\",\"src\":\"assets/b.m4a\",\"name\":\"Voice-over\",\"at\":0.6,\"from\":0,\"to\":2,\"long\":2,\"volume\":1,\"fade_in\":0,\"fade_out\":0}]"));
+        Files.write(f.toPath(), d.toString().getBytes("UTF-8"));
+        tap("Square post, design"); until("the editor", () -> has("Elements")); settle(500); shot("playable");
+        tap("Timeline"); settle(500); shot("timeline");
+        Rect r = box(find(root, "Timeline")); tap(r.left + r.width() * .6f, r.top + (24 + 52 + 8 + 18) * app.getResources().getDisplayMetrics().density); shot("timeline-sound"); r = box(find(root, "Timeline"));
+        tap(r.left + r.width() * .6f, r.top + (24 + 26) * app.getResources().getDisplayMetrics().density); shot("timeline-page"); tap("Done");
+        tap("Save or share"); shot("export-film"); tap("GIF"); shot("export-gif"); tap("Make WhatsApp stickers"); settle(400); shot("stickers");
+        // A pack from another day is in the drop-down.
+        File pack = new File(home, ".library/stickers/moo"); pack.mkdirs();
+        Files.write(new File(pack, "a.webp").toPath(), Files.readAllBytes(photo("chelsea.png").toPath()));
+        Files.write(new File(pack, "pack.json").toPath(), "{\"id\":\"moo\",\"name\":\"Moo moods\",\"publisher\":\"Calf Canvas\",\"version\":3,\"moving\":false,\"stickers\":[{\"file\":\"a.webp\",\"emoji\":\"X\",\"text\":\"Cat\"}]}".getBytes("UTF-8"));
+        tap("Done"); tap("Save or share"); tap("Make WhatsApp stickers"); settle(500);
+        tap("Pack: New pack"); settle(300); shot("sticker-packs"); tap("Moo moods, 1 of 30, still"); settle(400); shot("sticker-old"); Assert.assertTrue(has("Pack: Moo moods"));
+    }
+
     @Test public void heal() {
-        begin(); add(photo("coffee.png")); tap("Erase"); shot("brush");
+        begin(); add(photo("coffee.png")); tap("Brush"); shot("brush");
         Doc.Layer l = layer(1); String src = l.src;
         dragPage(l.x + l.w * .15f, l.y + l.h * .28f, l.x + l.w * .24f, l.y + l.h * .12f); 
         until("the healing", () -> !layer(1).src.equals(src)); settle(500); shot("healed");
@@ -179,15 +478,15 @@ public class Screens {
         org.json.JSONObject o = new org.json.JSONObject(read(design));
         String src = o.getJSONArray("pages").getJSONObject(0).getJSONArray("layers").getJSONObject(0).getString("src");
         Assert.assertTrue(src, new File(at, src).length() > 1000);
-        tap("Back to your designs"); until("the list", () -> has("Square post, design")); until("the picture", () -> new File(at, "thumb.webp").exists()); shot("home-designs");
-        tap("Designs"); tap("More for Square post"); shot("menu"); tap("Make a copy"); until("the copy", () -> new File(home, "square-post-copy/design.json").exists());
+        tap("Back to your designs"); later(); until("the list", () -> has("Square post, design")); until("the picture", () -> new File(at, "thumb.webp").exists()); shot("home-designs");
+        tap("Designs"); tap("More for Square post"); audit("menu", root, new Rect(0, 0, root.getWidth(), root.getHeight()), false, new ArrayList<>()); shot("menu"); tap("Make a copy"); until("the copy", () -> new File(home, "square-post-copy/design.json").exists());
         Disk.allowed = true;
         controller.pause().stop(); controller.restart().start().resume(); controller.windowFocusChanged(true);
         // Coming back is told to the app by its lifecycle, and the list is read again.
         File moved = new File(Disk.shared, ".aquaticcalf/canvas/square-post/design.json");
         until("the move", moved::exists);
-        until("the card to go", () -> !has("Keep designs in your own folder"));
-        Assert.assertFalse(design.exists());
+        tap("Home"); tap("Settings"); until("the new place", () -> has("Manage file access")); shot("settings-on"); tap("Back to Home"); tap("Designs");
+        until("the old one to be gone", () -> !design.exists());
         Assert.assertTrue(new File(moved.getParentFile(), src).exists());
         // A design someone else wrote, with almost nothing in it.
         File hand = new File(Disk.shared, ".aquaticcalf/canvas/by-hand/design.json"); hand.getParentFile().mkdirs();

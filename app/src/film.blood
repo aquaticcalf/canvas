@@ -1,0 +1,213 @@
+namespace app
+
+// The panels for what moves and what is heard, and the one that makes stickers.
+
+const TAPE: f32 = 168.0
+const CUT: f32 = 84.0
+
+fn film(s: State, mut v: native.View<Msg>, look: Look) {
+    v.native("tape", "Tape", "{\"ink\":${look.ink.argb},\"soft\":${look.soft.argb},\"act\":${look.act.argb},\"on_act\":${look.on_act.argb},\"well\":${look.well.argb},\"tint\":${look.tint.argb},\"night\":${NIGHT.argb},\"foam\":${FOAM.argb},\"nose\":${NOSE.argb},\"tag\":${TAG.argb},\"chosen\":\"${s.chose}\",\"id\":${s.chose_id}}", native.Style { height: TAPE }) { mut v => {
+        v.label("Timeline")
+        v.on_event("onChose") { move e => .Chose(e.body.clone()) }
+        v.on_event("onPageLong") { move e => .PageLong(e.body.clone()) }
+        v.on_event("onSoundMoved") { move e => .SoundMoved(e.body.clone()) }
+    } }
+    if s.voicing {
+        v.row("voicing", native.Style { padding_x: L, padding_top: S, gap: M, height: TOOL + S, align: .Center }) { mut v => {
+            fill(mut v, "text", "Recording. Talk over your design", .Strong, look.ink)
+            v.row("stop", native.Style { width: 112.0 }) { mut v => button(mut v, "stop", "circle-stop", "Stop", .Danger, look, .Voice) }
+        } }
+        return
+    }
+    if s.sound() is .Some(i) {
+        let x = s.doc.sounds[i].clone()
+        room(mut v) { mut v => slide(mut v, "sound", x.name, x.volume, 0.0, 1.5, 1.0, 100.0, "%", look) }
+        v.row("one", native.Style { padding_x: S, padding_top: S }) { mut v => {
+            tool(mut v, "fade", "volume-2", "Fade in and out", x.fade_in > 0.0, look, .SoundFade)
+            tool(mut v, "twin", "copy", "Duplicate", false, look, .SoundTwin)
+            tool(mut v, "remove", "trash", "Delete", false, look, .SoundDrop)
+        } }
+        return
+    }
+    if s.chose == "page" && s.chose_id.to_u64() < s.doc.pages.len() {
+        let p = s.doc.pages[s.chose_id.to_u64()].clone()
+        v.row("page", native.Style { padding_x: L, padding_top: S, gap: M, height: TOOL + S, align: .Center }) { mut v => {
+            v.col("words", native.Style { flex: 1.0 }) { mut v => {
+                say(mut v, "title", "Page ${s.chose_id + 1} stays ${tenths(p.long())} s", .Strong, look.ink)
+                say(mut v, "note", "Drag its end to change that", .Note, look.soft)
+            } }
+            if p.seconds > 0.0 { chip(mut v, "auto", "Automatic", false, look, .PageAuto) }
+        } }
+        return
+    }
+    v.row("add", native.Style { padding_x: S, padding_top: S }) { mut v => {
+        tool(mut v, "music", "music", "Music", false, look, .Show(.Music))
+        tool(mut v, "voice", "mic", "Voice-over", false, look, .Voice)
+        tool(mut v, "clip", "video", "Video", false, look, .Show(.Photos))
+    } }
+}
+
+fn tenths(t: f64) -> str {
+    let n = (t * 10.0 + 0.5).to_i64()
+    "${n / 10}.${n % 10}"
+}
+
+const SONGS: [(str, str, str, f64); 5] = [("sunny", "Sunny side", "Plucks, bells and claps", 17.1), ("cozy", "Cozy", "Slow keys, soft drums", 24.6), ("bounce", "Bounce", "Quick and bright", 15.5), ("dreamy", "Dreamy", "Pads and slow bells", 21.8), ("strut", "Strut", "A bass line that walks", 20.0)]
+const HITS: [(str, str, f64); 8] = [("moo", "Moo", 1.3), ("pop", "Pop", 0.14), ("whoosh", "Whoosh", 0.55), ("ding", "Ding", 1.4), ("tada", "Ta-da", 1.06), ("boing", "Boing", 0.5), ("click", "Click", 0.05), ("drumroll", "Drum roll", 1.4)]
+
+fn music(s: State, mut v: native.View<Msg>, look: Look) {
+    tabs(s, mut v, [("music", "Music"), ("hits", "Sounds"), ("own", "Yours")], look)
+    v.scroll("list-${s.tab}", native.Style { flex: 1.0, padding_bottom: v.env.bottom + L }) { mut v => match s.tab {
+        "hits" => { for (key, name, long) in HITS { song(s, mut v, "tune:$key", name, "${tenths(long)} s", "effect", look) } }
+        "own" => {
+            v.row("from", native.Style { padding_x: L, padding_bottom: S }) { mut v => button(mut v, "pick", "upload", "Choose from your phone", .Main, look, .Bring("song")) }
+            let any = false
+            for p in s.uploads { if p.clip == "sound" {
+                any = true
+                song(s, mut v, p.src, p.name, clock(p.long), "music", look)
+            } }
+            if !any { nothing(mut v, "", "No sounds of your own yet", "Only use music you have the rights to when you share your design.", look) }
+        }
+        _ => {
+            for (key, name, note, long) in SONGS { song(s, mut v, "tune:$key", name, "$note, ${clock(long)}", "tune", look) }
+            v.col("free", native.Style { padding_x: L, padding_top: S }) { mut v => tell(mut v, "text", "Made for Calf Canvas. Use them anywhere, for anything.", .Note, look.soft) }
+        }
+    } }
+}
+
+priv fn song(s: State, mut v: native.View<Msg>, src: str, name: str, note: str, kind: str, look: Look) {
+    let on = s.hearing == src
+    v.row("s-$src", native.Style { height: ROW, padding_left: S, padding_right: L, gap: S, align: .Center, press_background: look.well }) { mut v => {
+        v.on_press(.Hear(src.clone()))
+        v.label(if on { "Stop $name" } else { "Listen to $name" })
+        v.col("play", native.Style { width: TARGET, height: TARGET, align: .Center, justify: .Center }) { mut v => icon(mut v, "icon", if on { "pause" } else { "play" }, 22.0, look.act) }
+        v.col("words", native.Style { flex: 1.0 }) { mut v => {
+            say(mut v, "name", name, .Strong, if on { look.act } else { look.ink })
+            say(mut v, "note", note, .Note, look.soft)
+        } }
+        chip(mut v, "add", "Add", false, look, .Tune(src.clone(), name.clone(), kind.clone()))
+    } }
+}
+
+fn cut(l: Layer, mut v: native.View<Msg>, look: Look) {
+    v.native("cutter", "Cutter", "{\"src\":${native.quoted(l.src)},\"clip\":\"${l.clip}\",\"long\":${l.clip_long},\"from\":${l.clip_from},\"to\":${l.clip_to},\"act\":${look.act.argb},\"on_act\":${look.on_act.argb},\"well\":${look.well.argb},\"ink\":${look.soft.argb}}", native.Style { height: CUT }) { mut v => {
+        v.label("Trim")
+        v.on_event("onTrimmed") { move e => .Trimmed(e.body.clone()) }
+    } }
+    v.strip("speeds", native.Style { padding_x: L, gap: S, height: PICKS + S, padding_top: S, align: .Center }, BARE) { mut v => {
+        for (label, k) in SPEEDS { chip(mut v, label, label, l.speed == k, look, .Num("speed", k)) }
+    } }
+    if l.clip == "video" { room(mut v) { mut v => slide(mut v, "volume", "Volume", l.volume, 0.0, 1.5, 1.0, 100.0, "%", look) } }
+}
+
+const ENTERS: [(str, str, str); 9] = [("", "None", "x"), ("fade", "Fade", "blend"), ("rise", "Rise", "arrow-up"), ("drop", "Drop", "arrow-down"), ("pan", "Pan", "arrow-right"), ("slide", "Slide", "arrow-left"), ("pop", "Pop", "sparkles"), ("zoom", "Zoom", "maximize"), ("spin", "Spin", "rotate-cw")]
+const SWAYS: [(str, str, str); 7] = [("", "None", "x"), ("pulse", "Pulse", "heart"), ("wiggle", "Wiggle", "activity"), ("float", "Float", "move"), ("bounce", "Bounce", "chevron-up"), ("turn", "Turn", "refresh-cw"), ("blink", "Blink", "eye")]
+
+fn motion(s: State, l: Layer, mut v: native.View<Msg>, look: Look) {
+    tabs(s, mut v, [("enter", "Arrives"), ("sway", "Keeps moving"), ("when", "Timing")], look)
+    if s.tab == "when" {
+        let long = s.doc.pages[s.page].long()
+        room(mut v) { mut v => {
+            slide(mut v, "starts", "Appears after", l.starts, 0.0, long, 0.0, 1.0, " s", look)
+            slide(mut v, "ends", "Leaves after", if l.ends > 0.0 { l.ends } else { long }, 0.0, long, long, 1.0, " s", look)
+        } }
+        return
+    }
+    v.strip("ways-${s.tab}", native.Style { padding_x: L, gap: S, height: tile_height(v.env) }, BARE) { mut v => {
+        if s.tab == "sway" { for (key, label, name) in SWAYS { way(mut v, "sway", key, label, name, l.sway == key, look) } }
+        else { for (key, label, name) in ENTERS { way(mut v, "enter", key, label, name, l.enter == key, look) } }
+    } }
+}
+
+priv fn way(mut v: native.View<Msg>, what: str, key: str, label: str, name: str, on: bool, look: Look) {
+    tile(mut v, "w-$key", label, on, look.well, look, .Word(what.clone(), key.clone())) { mut v => {
+        v.col("mid", native.Style { flex: 1.0, align: .Center, justify: .Center }) { mut v => icon(mut v, "icon", name, 26.0, if on { look.act } else { look.ink }) }
+    } }
+}
+
+const SPEEDS: [(str, f64); 5] = [("Half speed", 0.5), ("Normal speed", 1.0), ("1.5×", 1.5), ("2×", 2.0), ("4×", 4.0)]
+const FACES: [str; 16] = ["🐮", "😂", "❤️", "😍", "😊", "😭", "🔥", "🎉", "👍", "🙏", "😎", "😡", "🥳", "🤔", "😴", "✨"]
+
+priv fn inside_of(p: Pack) -> str { "${p.stickers.len()} of 30, ${if p.moving { "moving" } else { "still" }}" }
+
+/// The first sticker of a pack, or a plus for one that doesn't exist yet.
+priv fn cover_of(mut v: native.View<Msg>, p: Pack, look: Look) {
+    v.col("cover", native.Style { width: 40.0, height: 40.0, radius: R_SMALL, background: look.surface, align: .Center, justify: .Center }) { mut v => {
+        if p.stickers.is_empty() { icon(mut v, "icon", if p.id == "" { "plus" } else { "sticker" }, 20.0, look.act) }
+        else { show(mut v, "art", "whole", p.stickers[0].src, "", native.CLEAR, 0.0, native.Style { width: 36.0, height: 36.0 }) }
+    } }
+}
+
+priv fn pack_row(mut v: native.View<Msg>, key: str, p: Pack, note: str, on: bool, look: Look) {
+    v.row(key, native.Style { height: ROW, padding_x: M, gap: M, align: .Center, press_background: look.well }) { mut v => {
+        v.on_press(.PackPick(p.id.clone()))
+        v.label(if note == "" { p.name.clone() } else { "${p.name}, $note" })
+        v.selected(on)
+        cover_of(mut v, p, look)
+        v.col("words", native.Style { flex: 1.0 }) { mut v => {
+            say(mut v, "name", p.name, .Strong, if on { look.act } else { look.ink })
+            if note != "" { say(mut v, "note", note, .Note, look.soft) }
+        } }
+        if on { icon(mut v, "on", "check", 20.0, look.act) }
+    } }
+}
+
+fn stickers(s: State, mut v: native.View<Msg>, look: Look) {
+    let pack = s.the_pack()
+    let n = pack.stickers.len()
+    v.scroll("stickers", native.Style { flex: 1.0, padding_bottom: std.num.max(v.env.bottom, v.env.keyboard) + L }) { mut v => {
+        v.row("pack", native.Style { margin_x: L, margin_bottom: S, height: ROW, radius: R_CONTROL, padding_x: M, gap: M, background: look.well, align: .Center, press_opacity: 0.6 }) { mut v => {
+            v.on_press(.PackOpen)
+            v.label(if s.pack == "" { "Pack: New pack" } else { "Pack: ${pack.name}" })
+            cover_of(mut v, pack, look)
+            v.col("words", native.Style { flex: 1.0 }) { mut v => {
+                say(mut v, "name", if s.pack == "" { "New pack" } else { pack.name.clone() }, .Strong, look.ink)
+                if s.pack != "" { say(mut v, "note", inside_of(pack), .Note, look.soft) }
+            } }
+            icon(mut v, "arrow", if s.pack_open { "chevron-up" } else { "chevron-down" }, 20.0, look.soft)
+        } }
+        if s.pack_open {
+            v.col("packs", native.Style { margin_x: L, margin_bottom: M, radius: R_CONTROL, border_width: 1.0, border_color: look.line }) { mut v => {
+                pack_row(mut v, "new", Pack { name: "New pack" }, "", s.pack == "", look)
+                for p in s.packs { pack_row(mut v, "p-${p.id}", p, inside_of(p), s.pack == p.id, look) }
+            } }
+        }
+        if s.pack == "" {
+            let how = native.Style { margin_x: L, margin_bottom: S, ..typed(mut v, look) }
+            v.field("name", s.pack_name, native.Field { placeholder: "Name of the pack", return_key: .Done, tint: look.act, max_length: 60, placeholder_color: look.soft }, how) { move t => .PackName(t) }
+        } else if n > 0 {
+            v.strip("have", native.Style { padding_x: L, gap: S, height: TILE + S }, BARE) { mut v => {
+                for x in pack.stickers { v.col("k-${x.file}", native.Style { width: TILE, height: TILE, radius: R_CARD, background: look.well }) { mut v => {
+                    show(mut v, "art", "whole", x.src, "", native.CLEAR, 0.0, native.Style { width: TILE, height: TILE })
+                    if x.sound != "" { v.col("loud", native.Style { position: .Absolute, left: XS, bottom: XS }) { mut v => icon(mut v, "icon", "volume-2", 16.0, look.act) } }
+                    v.col("drop", native.Style { position: .Absolute, right: 0.0, top: 0.0, width: XL, height: XL, radius: M, background: NIGHT.fade(0.72), align: .Center, justify: .Center, press_area: S }) { mut v => {
+                        v.on_press(.StickerDrop(x.file.clone()))
+                        v.label("Take this sticker out of the pack")
+                        icon(mut v, "icon", "x", 14.0, MILK)
+                    } }
+                } } }
+            } }
+        }
+        legend(mut v, "mood", "Which emoji should find it?", look)
+        v.strip("moods", native.Style { padding_x: M, height: TARGET }, BARE) { mut v => {
+            for e in FACES { v.col("e-$e", native.Style { width: TARGET, height: TARGET, radius: R_CONTROL, background: if s.emoji == e { look.tint } else { native.CLEAR }, align: .Center, justify: .Center }) { mut v => {
+                v.on_press(.PackEmoji(e.clone()))
+                v.label(e)
+                v.selected(s.emoji == e)
+                show(mut v, "art", "emoji", e, "", native.CLEAR, 0.0, native.Style { width: 30.0, height: 30.0 })
+            } } }
+        } }
+        room(mut v) { mut v => {
+            flip(mut v, "clear", "See-through background", "", s.bare, look, .Bare)
+            if s.bare { flip(mut v, "edge", "White edge", "Easier to see on dark chats", s.edge, look, .Edge) }
+            if s.doc.heard() { flip(mut v, "aloud", "With sound", "Plays in the newest WhatsApp. Others see it silent", s.aloud, look, .Aloud) }
+            if s.doc.pages.len() > 1 { flip(mut v, "all", "All ${s.doc.pages.len()} pages", if s.all_pages { "Each page becomes a sticker" } else { "Only page ${s.page + 1}" }, s.all_pages, look, .AllPages) }
+        } }
+        v.row("go", native.Style { padding_x: L, padding_top: S, gap: S }) { mut v => {
+            button(mut v, "make", "plus", if s.pack == "" { if s.all_pages && s.doc.pages.len() > 1 { "Make ${s.doc.pages.len()} stickers" } else { "Make sticker" } } else if s.all_pages && s.doc.pages.len() > 1 { "Add ${s.doc.pages.len()}" } else { "Add this one" }, if n >= 3 { .Quiet } else { .Main }, look, .StickerMake)
+            if n >= 3 { button(mut v, "send", "message-circle", "To WhatsApp", .Main, look, .PackSend) }
+        } }
+        v.col("rules", native.Style { padding_x: L, padding_top: S }) { mut v => tell(mut v, "text", if n > 0 && n < 3 { "WhatsApp takes packs of 3 to 30. This one has $n." } else { "WhatsApp takes packs of 3 to 30 stickers, each up to 10 seconds." }, .Note, look.soft) }
+        if s.pack != "" { loss(mut v, "drop", "trash", "Delete this pack", look, .PackDrop) }
+    } }
+}

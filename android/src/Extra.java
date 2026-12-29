@@ -16,6 +16,8 @@ final class Extra {
             case "Picture": return new Picture(context);
             case "Slide": return new Slide(context, send);
             case "Hue": return new Hue(context, send);
+            case "Tape": return new Tape(context, send);
+            case "Cutter": return new Tape.Cutter(context, send);
             default: return null;
         }
     }
@@ -25,6 +27,8 @@ final class Extra {
         else if (v instanceof Picture) ((Picture) v).configure(props);
         else if (v instanceof Slide) ((Slide) v).configure(props);
         else if (v instanceof Hue) ((Hue) v).configure(props);
+        else if (v instanceof Tape) ((Tape) v).configure(props);
+        else if (v instanceof Tape.Cutter) ((Tape.Cutter) v).configure(props);
         else return false;
         return true;
     }
@@ -36,7 +40,7 @@ final class Extra {
         private final RectF rect = new RectF();
         private String kind = "", value = "", extra = "", state = "";
         private int color; private float round;
-        private Bitmap shown; private long since;
+        private Bitmap shown; private long since; private BitmapShader fill; private float fillW, fillH;
 
         Picture(Context c) { super(c); setImportantForAccessibility(IMPORTANT_FOR_ACCESSIBILITY_NO); }
 
@@ -45,27 +49,30 @@ final class Extra {
             if (now.equals(state)) return;
             boolean same = kind.equals(Stage.text(p, "show", "")) && (kind.equals("page") || kind.equals("design"));
             state = now;
-            kind = Stage.text(p, "show", ""); value = Stage.text(p, "of", ""); extra = Stage.text(p, "extra", ""); color = Stage.number(p, "tone", 0xff14263a); round = Stage.real(p, "round", 0) * getResources().getDisplayMetrics().density;
+            kind = Stage.text(p, "show", ""); value = Stage.text(p, "of", ""); extra = Stage.text(p, "extra", ""); color = Stage.number(p, "tone", 0xff0b1720); round = Stage.real(p, "round", 0) * getResources().getDisplayMetrics().density;
             if (!same) shown = null;
             invalidate();
         }
 
         private void picture(Canvas c, String key, java.util.concurrent.Callable<Bitmap> make, boolean cover) {
             Bitmap b = Photos.peek(key);
+            boolean had = b != null;
             if (b == null) { String mine = state; b = Photos.get(key, make, () -> { if (mine.equals(state)) invalidate(); }); }
-            if (b != null && b != shown) { if (shown == null) since = android.os.SystemClock.uptimeMillis(); shown = b; }
+            if (b != null && b != shown) { since = shown == null && !had ? android.os.SystemClock.uptimeMillis() : 0; shown = b; fill = null; }
             if (shown == null) {
-                paint.setStyle(Paint.Style.FILL); paint.setColor(0x1014263a);
+                paint.setStyle(Paint.Style.FILL); paint.setColor(0x1f7f95a3);
                 rect.set(0, 0, getWidth(), getHeight());
                 c.drawRoundRect(rect, round, round, paint);
                 return;
             }
             float w = getWidth(), h = getHeight(), k = cover ? Math.max(w / shown.getWidth(), h / shown.getHeight()) : Math.min(w / shown.getWidth(), h / shown.getHeight());
-            BitmapShader s = new BitmapShader(shown, Shader.TileMode.CLAMP, Shader.TileMode.CLAMP);
-            Matrix m = new Matrix(); m.setScale(k, k); m.postTranslate((w - shown.getWidth() * k) / 2, (h - shown.getHeight() * k) / 2);
-            s.setLocalMatrix(m);
+            if (fill == null || w != fillW || h != fillH) {
+                fill = new BitmapShader(shown, Shader.TileMode.CLAMP, Shader.TileMode.CLAMP); fillW = w; fillH = h;
+                Matrix m = new Matrix(); m.setScale(k, k); m.postTranslate((w - shown.getWidth() * k) / 2, (h - shown.getHeight() * k) / 2);
+                fill.setLocalMatrix(m);
+            }
             float t = Math.min(1, (android.os.SystemClock.uptimeMillis() - since) / 180f);
-            paint.setStyle(Paint.Style.FILL); paint.setShader(s); paint.setColor(0xff000000); paint.setAlpha(Math.round(255 * t));
+            paint.setStyle(Paint.Style.FILL); paint.setShader(fill); paint.setColor(0xff000000); paint.setAlpha(Math.round(255 * t));
             if (cover) rect.set(0, 0, w, h); else { float hw = shown.getWidth() * k / 2, hh = shown.getHeight() * k / 2; rect.set(w / 2 - hw, h / 2 - hh, w / 2 + hw, h / 2 + hh); }
             c.drawRoundRect(rect, round, round, paint);
             paint.setShader(null); paint.setAlpha(255);
@@ -99,12 +106,14 @@ final class Extra {
                     float lh = Math.max(1, s.painter.height(l)), k = Math.min(w / Math.max(1, l.w), h / lh) * .9f;
                     c.translate(w / 2f, h / 2f); c.scale(k, k);
                     boolean pale = l.words() && Color.luminance(l.fill) > .8f;
-                    if (pale) c.drawColor(0xff14263a);
+                    if (pale) c.drawColor(0xff0b1720);
                     Painter own = new Painter(); own.side = Photos.DRAFT; own.later = this::invalidate;
                     own.content(c, l);
                     return;
                 }
-                case "photo": picture(c, Photos.folder.getName() + "|small|" + value, () -> Photos.decode(Photos.file(value), 420), true); return;
+                case "photo": picture(c, Photos.folder.getPath() + "|small|" + value, () -> small(Photos.file(value)), true); return;
+                case "file": picture(c, "file|" + value, () -> small(new File(value)), true); return;
+                case "whole": picture(c, "whole|" + value, () -> small(new File(value)), false); return;
                 case "design": picture(c, "design|" + value + "|" + extra, () -> Photos.decode(new File(Store.root(getContext()), value + "/thumb.webp"), 720), true); return;
                 case "template": picture(c, "template|" + value, () -> Store.preview(Art.json("templates/" + value + ".json"), 0, 440), true); return;
                 case "page": { JSONObject d = Store.doc; int i = (int) number(value); picture(c, Store.slug + "|page|" + i + "|" + extra, () -> Store.preview(d, i, 360), true); return; }
@@ -112,7 +121,7 @@ final class Extra {
                     Stage s = Stage.live; Doc.Layer l = s == null ? null : s.one();
                     if (l == null) return;
                     Doc.Layer as = l.with("filter", value).with("filter_amount", 1).with("mask", "");
-                    picture(c, Photos.folder.getName() + "|filter|" + as.look, () -> Photos.make(Photos.folder, as, 160), true);
+                    picture(c, Photos.folder.getPath() + "|filter|" + as.look, () -> Photos.make(Photos.folder, as, 160), true);
                     return;
                 }
                 case "duo": {
@@ -120,7 +129,7 @@ final class Extra {
                     if (l == null) return;
                     String[] ab = value.split(",");
                     Doc.Layer as = l.with("duo_a", number(ab[0])).with("duo_b", number(ab[1])).with("mask", "");
-                    picture(c, Photos.folder.getName() + "|duo|" + as.look, () -> Photos.make(Photos.folder, as, 160), true);
+                    picture(c, Photos.folder.getPath() + "|duo|" + as.look, () -> Photos.make(Photos.folder, as, 160), true);
                     return;
                 }
                 case "font": {
@@ -152,65 +161,77 @@ final class Extra {
                     rect.set(0, 0, w, h); c.drawRoundRect(rect, round, round, paint); paint.setShader(null);
                     return;
                 }
-                case "logo": logo(c, w, h, round); return;
+                case "brand": brand(c, w, h); return;
             }
         }
+        /** The first picture of a photo, a GIF or a video. */
+        private static Bitmap small(File f) throws java.io.IOException { String k = Library.kind(f.getName()); return k.equals("video") || k.equals("gif") ? Clip.still(f, k, 0, 420) : Photos.decode(f, 420); }
         private Doc.Layer words; private String wordsOf = "";
         private static long number(String s) { try { return Long.parseLong(s); } catch (NumberFormatException e) { return 0; } }
 
-        private void logo(Canvas c, float w, float h, float r) {
-            paint.setStyle(Paint.Style.FILL); paint.setColor(0xffff5a3c);
-            rect.set(0, 0, w, h); c.drawRoundRect(rect, r, r, paint);
-            c.scale(w / 108, h / 108);
-            for (Art.Piece p : MARK) { paint.setColor(p.color); c.drawPath(p.path, paint); }
+        /** The calf. Its scenes are drawn by tools/brand.py. */
+        private void brand(Canvas c, float w, float h) {
+            JSONObject o = Art.json("brand.json").optJSONObject(value);
+            if (o == null) return;
+            if (pieces == null || !piecesOf.equals(value)) {
+                JSONArray of = o.optJSONArray("of"); pieces = new Art.Piece[of.length()]; piecesOf = value;
+                for (int i = 0; i < pieces.length; i++) pieces[i] = new Art.Piece(Art.parse(of.optJSONArray(i).optString(0)), Color.parseColor(of.optJSONArray(i).optString(1)));
+            }
+            float bw = (float) o.optDouble("w"), bh = (float) o.optDouble("h"), k = o.optString("at").equals("right") ? h / bh : Math.min(w / bw, h / bh);
+            c.save(); c.clipRect(0, 0, w, h);
+            if (round > 0) { Path edge = new Path(); edge.addRoundRect(0, 0, w, h, round, round, Path.Direction.CW); c.clipPath(edge); }
+            c.translate(o.optString("at").equals("right") ? w - bw * k : (w - bw * k) / 2, (h - bh * k) / 2); c.scale(k, k);
+            paint.setStyle(Paint.Style.FILL);
+            for (Art.Piece p : pieces) { paint.setColor(p.color); c.drawPath(p.path, paint); }
+            c.restore();
         }
+        private Art.Piece[] pieces; private String piecesOf = "";
     }
-
-    /** A calf's patch riding a wave. Drawn for this app. */
-    static final Art.Piece[] MARK = {
-        new Art.Piece(Art.parse("M34 52C31 38 42 27 56 28C72 29 81 41 76 53C73 62 63 60 58 63C52 67 48 72 41 68C36 65 35 58 34 52Z"), 0xfffff8ef),
-        new Art.Piece(Art.parse("M24 72C32 64 40 64 47 71C54 78 62 78 69 71C74 66 79 65 84 68L84 79C78 76 74 77 70 80C60 88 50 86 43 79C37 73 31 75 24 81Z"), 0xff14263a),
-        new Art.Piece(Art.parse("M52 43A4 4 0 1 1 44 43A4 4 0 1 1 52 43Z M68 45A4 4 0 1 1 60 45A4 4 0 1 1 68 45Z"), 0xff14263a)};
 
     /** A slider that shows its change on the page while it moves, and tells Blood once at the end. */
     static final class Slide extends View {
         private final Stage.Send send; private final float dp;
         private final Paint paint = new Paint(Paint.ANTI_ALIAS_FLAG);
-        private float value, from, to = 1, rest; private String key = ""; private int tint, track, ink; private boolean down, whole; private float grow, times; private String name = "", tail = "";
-        Slide(Context c, Stage.Send send) { super(c); this.send = send; dp = getResources().getDisplayMetrics().density; }
+        private float value, from, to = 1, rest; private String key = ""; private int tint, track, ink; private boolean down, whole; private float startX; private final int slop; private float grow, times, grown = 1; private String name = "", tail = "";
+        Slide(Context c, Stage.Send send) { super(c); this.send = send; dp = getResources().getDisplayMetrics().density; slop = ViewConfiguration.get(c).getScaledTouchSlop() / 2; }
         void configure(Map<String, Object> p) {
             key = Stage.text(p, "key", ""); from = Stage.real(p, "from", 0); to = Stage.real(p, "to", 1); rest = Stage.real(p, "rest", from);
-            tint = Stage.number(p, "tone", 0xffff5a3c); track = Stage.number(p, "track", 0x2214263a); ink = Stage.number(p, "ink", 0xff14263a); whole = Boolean.TRUE.equals(p.get("whole"));
+            tint = Stage.number(p, "tone", 0xff0b4ddb); track = Stage.number(p, "track", 0x220b1720); ink = Stage.number(p, "ink", 0xff0b1720); whole = Boolean.TRUE.equals(p.get("whole"));
             if (!down) value = Stage.real(p, "at", 0);
-            name = Stage.text(p, "name", ""); tail = Stage.text(p, "tail", ""); times = Stage.real(p, "times", 100);
+            name = Stage.text(p, "name", ""); tail = Stage.text(p, "tail", ""); times = Stage.real(p, "times", 100); grown = Stage.real(p, "grown", 1);
             setContentDescription(name + " " + Math.round(value * times));
             invalidate();
         }
-        private float room() { return 14 * dp; }
+        private float room() { return 13 * dp; }
         private float x(float v) { return room() + (getWidth() - 2 * room()) * (v - from) / (to - from); }
         @Override protected void onDraw(Canvas c) {
             boolean titled = !name.isEmpty();
             float y = titled ? getHeight() - 17 * dp : getHeight() / 2f, x = x(value);
             if (titled) {
-                paint.setTextSize(android.util.TypedValue.applyDimension(android.util.TypedValue.COMPLEX_UNIT_SP, 13, getResources().getDisplayMetrics())); paint.setTypeface(Art.face("inter", 500, false));
-                paint.setColor(ink); paint.setTextAlign(Paint.Align.LEFT); c.drawText(name, 4 * dp, 15 * dp, paint);
-                paint.setColor(down ? tint : ink); paint.setTextAlign(Paint.Align.RIGHT); c.drawText(Math.round(value * times) + tail, getWidth() - 4 * dp, 15 * dp, paint);
+                paint.setTextSize(13 * dp * grown); paint.setTypeface(Art.face("figtree", 600, false));
+                paint.setColor(ink); paint.setTextAlign(Paint.Align.LEFT); c.drawText(name, 0, 4 * dp + 12 * dp * grown, paint);
+                paint.setColor(down ? tint : ink); paint.setTextAlign(Paint.Align.RIGHT); c.drawText((tail.equals(" s") ? String.format(Locale.getDefault(), "%.1f", value * times) : String.valueOf(Math.round(value * times))) + tail, getWidth(), 4 * dp + 12 * dp * grown, paint);
             }
             paint.setStrokeCap(Paint.Cap.ROUND); paint.setStrokeWidth(4 * dp);
             paint.setColor(track); c.drawLine(room(), y, getWidth() - room(), y, paint);
             paint.setColor(tint); c.drawLine(x(rest), y, x, y, paint);
             if (rest > from && rest < to) { paint.setColor(tint); c.drawCircle(x(rest), y, 3 * dp, paint); }
             grow += ((down ? 1 : 0) - grow) * .35f;
-            paint.setColor(0xffffffff); paint.setShadowLayer(5 * dp, 0, 1.5f * dp, 0x4014263a);
+            paint.setColor(0xffffffff); paint.setShadowLayer(5 * dp, 0, 1.5f * dp, 0x400b1720);
             c.drawCircle(x, y, (10 + 3 * grow) * dp, paint); paint.clearShadowLayer();
             paint.setColor(tint); c.drawCircle(x, y, (4 + grow) * dp, paint);
             if (Math.abs(grow - (down ? 1 : 0)) > .02f) postInvalidateOnAnimation();
         }
         @Override public boolean onTouchEvent(MotionEvent e) {
             switch (e.getActionMasked()) {
-                case MotionEvent.ACTION_DOWN: getParent().requestDisallowInterceptTouchEvent(true); down = true; set(e.getX()); return true;
-                case MotionEvent.ACTION_MOVE: set(e.getX()); return true;
-                case MotionEvent.ACTION_UP: case MotionEvent.ACTION_CANCEL: down = false; invalidate(); send.send("topSlid", "value", (double) value); return true;
+                case MotionEvent.ACTION_DOWN: startX = e.getX(); return true;
+                case MotionEvent.ACTION_MOVE:
+                    // Only a sideways finger slides. Up and down belongs to the panel around it.
+                    if (!down && Math.abs(e.getX() - startX) > slop) { down = true; getParent().requestDisallowInterceptTouchEvent(true); }
+                    if (down) set(e.getX());
+                    return true;
+                case MotionEvent.ACTION_UP: if (!down) set(e.getX()); down = false; invalidate(); send.send("topSlid", "value", (double) value); return true;
+                case MotionEvent.ACTION_CANCEL: if (down) { down = false; invalidate(); send.send("topSlid", "value", (double) value); } return true;
             }
             return true;
         }

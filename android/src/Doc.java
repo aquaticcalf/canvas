@@ -10,7 +10,8 @@ final class Doc {
     static final class Layer {
         final JSONObject json;
         final long id, group;
-        final String kind, src, mask, shape, text, font, align, effect, blend, filter, path, pen, list;
+        final String kind, src, mask, shape, text, font, align, effect, blend, filter, path, pen, list, clip, enter, sway;
+        final float clipFrom, clipTo, speed, volume, starts, ends;
         float x, y, w, h, rot, cropX, cropY, cropW, cropH;
         final float opacity, radius, angle, strokeW, dash, spacing, leading, amount, curve;
         final float shadowDist, shadowAngle, shadowBlur, shadowAlpha, outlineW, filterAmount, boxW, boxH;
@@ -29,6 +30,8 @@ final class Doc {
             kind = o.optString("kind"); src = o.optString("src"); mask = o.optString("mask"); shape = o.optString("shape");
             text = o.optString("text"); font = o.optString("font", "inter"); align = o.optString("align", "center"); effect = o.optString("effect");
             blend = o.optString("blend"); filter = o.optString("filter"); path = o.optString("path"); pen = o.optString("pen"); list = o.optString("list");
+            clip = o.optString("clip"); enter = o.optString("enter"); sway = o.optString("sway");
+            clipFrom = f(o, "clip_from", 0); clipTo = Math.max(clipFrom + .05f, f(o, "clip_to", 0)); speed = Math.max(.1f, f(o, "speed", 1)); volume = f(o, "volume", 1); starts = f(o, "starts", 0); ends = f(o, "ends", 0);
             x = f(o, "x", 0); y = f(o, "y", 0); w = f(o, "w", 100); h = f(o, "h", 100); rot = f(o, "rot", 0); size = f(o, "size", 48);
             opacity = f(o, "opacity", 1);
             JSONObject crop = o.optJSONObject("crop");
@@ -39,14 +42,18 @@ final class Doc {
             outlineW = f(o, "outline_w", 0); filterAmount = f(o, "filter_amount", 1); boxW = f(o, "box_w", 100); boxH = f(o, "box_h", 100);
             flipX = o.optBoolean("flip_x"); flipY = o.optBoolean("flip_y"); locked = o.optBoolean("locked"); hidden = o.optBoolean("hidden");
             bold = o.optBoolean("bold"); italic = o.optBoolean("italic"); underline = o.optBoolean("underline"); upper = o.optBoolean("upper"); shadow = o.optBoolean("shadow");
-            fill = color(o, "fill", 0xff14263a); fill2 = color(o, "fill2", 0); stroke = color(o, "stroke", 0xff14263a);
+            fill = color(o, "fill", 0xff0b1720); fill2 = color(o, "fill2", 0); stroke = color(o, "stroke", 0xff0b1720);
             effectColor = color(o, "effect_color", 0xffff6a4d); shadowColor = color(o, "shadow_color", 0xff000000); outlineColor = color(o, "outline_color", 0xffffffff);
             duoA = color(o, "duo_a", 0); duoB = color(o, "duo_b", 0);
             fx = Fx.read(o.optJSONObject("fx"));
-            look = kind.equals("image") ? src + "|" + mask + "|" + Arrays.hashCode(fx) + "|" + filter + filterAmount + "|" + duoA + "," + duoB : "";
+            look = kind.equals("image") ? src + "|" + mask + "|" + Arrays.hashCode(fx) + "|" + filter + filterAmount + "|" + duoA + "," + duoB + (clip.isEmpty() ? "" : "|" + clip + clipFrom) : "";
         }
 
         boolean image() { return kind.equals("image"); }
+        /** A video or a moving GIF. */
+        boolean moves() { return !clip.isEmpty() && !src.isEmpty(); }
+        /** Whether it looks different at different moments. */
+        boolean alive() { return moves() || !enter.isEmpty() || !sway.isEmpty() || starts > 0 || ends > 0; }
         boolean words() { return kind.equals("text"); }
 
         /** The same layer with one value changed, for showing a slider while it moves. */

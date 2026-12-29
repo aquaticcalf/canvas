@@ -19,7 +19,7 @@ import org.json.*;
 
 /** Designs are plain folders: ~/.aquaticcalf/canvas/<slug>/ with design.json, assets and thumb.webp. */
 final class Store {
-    private static final int PICK = 4701, CAMERA = 4702, ACCESS = 4703, WRITE = 4704;
+    private static final int PICK = 4701, CAMERA = 4702, ACCESS = 4703, WRITE = 4704, MIC = 4705, FONT = 4706, PACK = 4707;
     static Store now;
     static volatile JSONObject doc;
     static volatile String slug = "";
@@ -32,7 +32,7 @@ final class Store {
     private int asking, picking;
     private Uri shot;
 
-    Store(Activity activity, Engine engine) { this.activity = activity; this.engine = engine; Art.open(activity); place = access(activity) ? shared() : inside(activity); }
+    Store(Activity activity, Engine engine) { this.activity = activity; this.engine = engine; Art.open(activity); Sounds.open(activity); place = access(activity) ? shared() : inside(activity); }
 
     static boolean access(Context c) {
         if (Build.VERSION.SDK_INT >= 30) return Environment.isExternalStorageManager();
@@ -41,7 +41,7 @@ final class Store {
     private static File shared() { return new File(Environment.getExternalStorageDirectory(), ".aquaticcalf/canvas"); }
     private static File inside(Context c) { return new File(c.getFilesDir(), ".aquaticcalf/canvas"); }
     /** Changes only while no design is open, so an open design never moves under its photos. */
-    private static volatile File place;
+    static volatile File place;
     static File root(Context c) { File at = place; return at != null ? at : access(c) ? shared() : inside(c); }
 
     private void ok(int token, Object body) { engine.reply(token, true, 200, String.valueOf(body)); }
@@ -58,8 +58,67 @@ final class Store {
         if (!module.equals("store")) return false;
         Context c = activity;
         switch (method) {
-            case "list": work(token, () -> { adopt(); return list(root(c)); }); return true;
+            case "list": work(token, () -> { adopt(); purge(root(c)); JSONArray folders = new JSONArray(), items = all(root(c), "", folders); return new JSONObject().put("items", items).put("folders", folders); }); return true;
+            case "folder": work(token, () -> {
+                File in = a.getString(0).isEmpty() ? root(c) : folder(a.getString(0)); String name = Library.clean(a.getString(1));
+                if (name.isEmpty()) throw new IOException("empty");
+                File f = new File(in, name); if (f.exists()) throw new IOException("taken");
+                if (!f.mkdirs()) throw new IOException("Could not make " + f); return path(root(c), f);
+            }); return true;
+            case "folder_name": work(token, () -> {
+                File f = folder(a.getString(0)); String name = Library.clean(a.getString(1)); if (name.isEmpty()) throw new IOException("empty");
+                File to = new File(f.getParentFile(), name); if (to.equals(f)) return a.getString(0); if (to.exists()) throw new IOException("taken");
+                if (!holds(f) || !f.renameTo(to)) throw new IOException("Could not rename " + f); return path(root(c), to);
+            }); return true;
+            // The folder goes, what was in it moves one up.
+            case "folder_drop": work(token, () -> {
+                File f = folder(a.getString(0)), up = f.getParentFile(); if (!holds(f)) throw new IOException("Not a folder");
+                File[] in = f.listFiles(); if (in != null) for (File x : in) { File to = new File(up, x.getName()); for (int i = 2; to.exists(); i++) to = new File(up, x.getName() + "-" + i); if (!x.renameTo(to)) throw new IOException("Could not move " + x); }
+                if (!f.delete()) throw new IOException("Could not delete " + f); return path(root(c), up);
+            }); return true;
+            case "move": work(token, () -> {
+                File f = folder(a.getString(0)), in = a.getString(1).isEmpty() ? root(c) : folder(a.getString(1));
+                if (in.equals(f.getParentFile())) return a.getString(0);
+                File to = new File(in, f.getName()); for (int i = 2; to.exists(); i++) to = new File(in, f.getName() + "-" + i);
+                if (!in.isDirectory() || !f.renameTo(to)) throw new IOException("Could not move " + f); return path(root(c), to);
+            }); return true;
+            case "uploads": work(token, () -> Library.list(c)); return true;
+            case "upload_folder": work(token, () -> { String name = Library.clean(a.getString(0)); if (name.isEmpty()) throw new IOException("empty"); if (new File(Library.uploads(c), name).exists()) throw new IOException("taken"); return Library.folder(c, name).getName(); }); return true;
+            case "upload_folder_drop": work(token, () -> { File f = Library.folder(c, a.getString(0)); if (f.equals(Library.uploads(c))) throw new IOException("Not a folder"); File[] in = f.listFiles(); if (in != null) for (File x : in) { int dot = x.getName().lastIndexOf('.'); x.renameTo(Library.free(Library.uploads(c), dot > 0 ? x.getName().substring(0, dot) : x.getName(), dot > 0 ? x.getName().substring(dot) : "")); } if (!f.delete()) throw new IOException("Could not delete " + f); return ""; }); return true;
+            case "upload_move": work(token, () -> { File f = Library.mine(c, a.getString(0)), in = Library.folder(c, a.getString(1)); int dot = f.getName().lastIndexOf('.'); if (!f.getParentFile().equals(in.getCanonicalFile()) && !f.renameTo(Library.free(in, f.getName().substring(0, dot), f.getName().substring(dot)))) throw new IOException("Could not move " + f); return ""; }); return true;
+            case "upload_drop": work(token, () -> { File f = Library.mine(c, a.getString(0)); if (!f.delete()) throw new IOException("Could not delete " + f); return ""; }); return true;
+            case "use": { File home = Photos.folder; work(token, () -> Library.use(home, Library.mine(c, a.getString(0)))); return true; }
+            case "sound": { File home = Photos.folder; double at = Player.time(); work(token, () -> { File f = Library.sound(c, a.getString(0)); JSONObject o = Library.use(home, f).put("at", at); if (!a.optString(1).isEmpty()) o.put("name", a.getString(1)); Sounds.prepare(new File(home, o.getString("src")), null); return o; }); return true; }
+            case "brand": work(token, () -> Library.kit(c)); return true;
+            case "brand_colors": work(token, () -> { Library.colors(c, a.getJSONArray(0)); return ""; }); return true;
+            case "brand_drop": work(token, () -> { File f = Library.mine(c, a.getString(0).startsWith("own/") ? Library.font(a.getString(0)).getPath() : a.getString(0)); if (!f.delete()) throw new IOException("Could not delete " + f); return ""; }); return true;
+            // A design carries its fonts, so that it looks the same on another phone.
+            case "font_in": { File home = Photos.folder; work(token, () -> { File f = Library.font(a.getString(0)), to = new File(home, "fonts/" + f.getName()); if (!to.exists()) { to.getParentFile().mkdirs(); copy(f, to); } return ""; }); return true; }
+            case "font": if (picking != 0) engine.reply(picking, false, 409, ""); picking = token; start(new Intent(Intent.ACTION_OPEN_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE).setType("*/*").putExtra(Intent.EXTRA_MIME_TYPES, new String[]{"font/*", "application/x-font-ttf", "application/x-font-otf", "application/vnd.ms-opentype", "application/font-sfnt", "application/octet-stream"}), FONT); return true;
+            case "voice": voice(token); return true;
+            case "voiced": {
+                Player.stop(); File f = Sounds.recordEnd(); double at = Tape.began;
+                work(token, () -> { if (f == null) throw new IOException("short"); JSONObject o = Library.tell(f, "assets/" + f.getName()); if (o == null) { f.delete(); throw new IOException("short"); } return o.put("name", "Voice").put("at", at); });
+                return true;
+            }
+            case "packs": work(token, () -> Stickers.list(c)); return true;
+            case "pack_drop": work(token, () -> { Stickers.drop(c, a.getString(0)); return ""; }); return true;
+            case "sticker_drop": work(token, () -> { Stickers.remove(c, a.getString(0), a.getString(1)); return ""; }); return true;
+            case "sticker": {
+                JSONObject d = doc; File home = Photos.folder; if (d == null) { engine.reply(token, false, 404, ""); return true; }
+                film(token, () -> { Reel reel = new Reel(d, home); int p = a.getInt(3); return Stickers.add(c, reel, a.getString(0), a.getString(1), a.getString(2), Math.max(0, p), p < 0 ? reel.pages.size() - 1 : p, a.getBoolean(4), a.getBoolean(5), a.getBoolean(6), Store::progress); });
+                return true;
+            }
+            case "pack_send": {
+                if (picking != 0) engine.reply(picking, false, 409, "");
+                try { Intent go = Stickers.send(c, a.optString(0)); picking = token; start(go, PACK); } catch (IOException e) { engine.reply(token, false, 409, String.valueOf(e.getMessage())); }
+                return true;
+            }
             case "grant": grant(token); return true;
+            case "manage": manage(token); return true;
+            // Kept out of backups, so a new phone asks again.
+            case "offered": work(token, () -> new File(c.getNoBackupFilesDir(), "offered").createNewFile()); return true;
+            case "about": work(token, () -> new JSONObject().put("offered", new File(c.getNoBackupFilesDir(), "offered").exists()).put("version", c.getPackageManager().getPackageInfo(c.getPackageName(), 0).versionName)); return true;
             case "access": work(token, () -> access(c)); return true;
             case "templates": work(token, () -> new String(Art.bytes("templates.json"), StandardCharsets.UTF_8)); return true;
             case "create": work(token, () -> {
@@ -67,8 +126,8 @@ final class Store {
                 JSONObject d;
                 if (from.isEmpty()) d = new JSONObject().put("name", a.getString(0)).put("width", a.getDouble(1)).put("height", a.getDouble(2)).put("pages", new JSONArray().put(new JSONObject().put("id", 1).put("color", 0xffffffffL).put("layers", new JSONArray())));
                 else { JSONObject t = Art.json("templates/" + from + ".json"); d = new JSONObject().put("name", t.getString("name")).put("width", t.get("width")).put("height", t.get("height")).put("pages", t.getJSONArray("pages")); }
-                String s = free(root(c), d.getString("name"));
-                File at = new File(root(c), s);
+                File in = a.optString(4).isEmpty() ? root(c) : folder(a.getString(4)); in.mkdirs();
+                File at = new File(in, free(in, d.getString("name"))); String s = path(root(c), at);
                 if (!new File(at, "assets").mkdirs()) throw new IOException("Could not make " + at);
                 write(at, d);
                 preview(at, d);
@@ -77,34 +136,44 @@ final class Store {
             case "open": work(token, () -> new JSONObject().put("slug", a.getString(0)).put("doc", read(folder(a.getString(0))))); return true;
             case "rename": work(token, () -> {
                 File at = folder(a.getString(0)); JSONObject d = read(at); d.put("name", a.getString(1)); write(at, d);
-                String s = free(root(c), a.getString(1));
-                return slugOf(a.getString(1)).equals(a.getString(0)) || !at.renameTo(new File(root(c), s)) ? a.getString(0) : s;
+                File in = at.getParentFile(), to = new File(in, free(in, a.getString(1)));
+                return slugOf(a.getString(1)).equals(at.getName()) || !at.renameTo(to) ? a.getString(0) : path(root(c), to);
             }); return true;
             case "copy": work(token, () -> {
                 File at = folder(a.getString(0)); JSONObject d = read(at); d.put("name", d.optString("name") + " copy");
-                File to = new File(root(c), free(root(c), d.getString("name")));
+                File in = at.getParentFile(), to = new File(in, free(in, d.getString("name")));
                 copy(at, to); write(to, d);
-                return to.getName();
+                return path(root(c), to);
             }); return true;
             case "remove": work(token, () -> {
-                File bin = new File(root(c), ".trash"); bin.mkdirs();
-                File at = folder(a.getString(0)), to = new File(bin, a.getString(0));
-                if (to.exists()) delete(to);
-                if (!at.renameTo(to)) throw new IOException("Could not move " + at);
-                to.setLastModified(System.currentTimeMillis());
-                return "";
+                File bin = bin(root(c)), at = folder(a.getString(0));
+                // Two designs of the same name both keep their place in the trash.
+                File to = new File(bin, free(bin, at.getName()));
+                mark(at, path(root(c), at.getParentFile()));
+                if (!at.renameTo(to)) { new File(at, MARK).delete(); throw new IOException("Could not move " + at); }
+                return to.getName();
             }); return true;
             case "restore": work(token, () -> {
-                if (!new File(root(c), ".trash/" + plain(a.getString(0))).renameTo(new File(root(c), a.getString(0)))) throw new IOException("Not in the trash");
-                return "";
+                File from = trashed(a.getString(0)), home = home(from), to = new File(home, free(home, from.getName()));
+                if (!from.renameTo(to)) throw new IOException("Could not move " + from);
+                new File(to, MARK).delete();
+                return path(root(c), to);
+            }); return true;
+            case "trash": work(token, () -> { purge(root(c)); return trash(root(c)); }); return true;
+            case "erase": work(token, () -> {
+                JSONArray names = a.getJSONArray(0);
+                boolean all = true;
+                for (int i = 0; i < names.length(); i++) { File f = new File(bin(root(c)), plain(names.getString(i))); if (f.equals(bin(root(c)))) continue; delete(f); all &= !f.exists(); }
+                if (!all) throw new IOException("Some of it is still there");
+                return names.length();
             }); return true;
             case "photos": work(token, () -> {
                 JSONArray out = new JSONArray();
-                File[] files = new File(folder(a.getString(0)), "assets").listFiles((d, n) -> !n.startsWith("mask-"));
-                if (files != null) { Arrays.sort(files, (x, y) -> Long.compare(y.lastModified(), x.lastModified())); for (File f : files) { int[] s = Photos.size(f); if (s[0] > 0) out.put(new JSONObject().put("src", "assets/" + f.getName()).put("w", s[0]).put("h", s[1])); } }
+                File[] files = new File(folder(a.getString(0)), "assets").listFiles((d, n) -> !n.startsWith("mask-") && !Library.kind(n).isEmpty() && !Library.kind(n).equals("sound"));
+                if (files != null) { Arrays.sort(files, (x, y) -> Long.compare(y.lastModified(), x.lastModified())); for (File f : files) { JSONObject o = Library.tell(f, "assets/" + f.getName()); if (o != null) out.put(o); } }
                 return out;
             }); return true;
-            case "pick": pick(token, a.optInt(0, 1)); return true;
+            case "pick": case "bring": case "logo": case "songs": into = a.optString(1); wanted = a.optString(2, "media"); pick(token, a.optInt(0, 1)); return true;
             case "camera": camera(token); return true;
             case "auto": {
                 Doc.Layer l = Stage.live == null ? null : Stage.live.one();
@@ -140,7 +209,7 @@ final class Store {
         Stage s = Stage.live;
         switch (method) {
             case "load":
-                flush();
+                flush(); Player.close();
                 slug = a.optString(0); doc = a.optJSONObject(1); Photos.folder = folder(slug);
                 if (doc != null) show(a.optInt(2), true);
                 return;
@@ -157,13 +226,20 @@ final class Store {
                         next.put("pages", list);
                     } else { JSONObject n = a.getJSONObject(1); for (Iterator<String> k = n.keys(); k.hasNext(); ) { String key = k.next(); next.put(key, n.get(key)); } }
                     doc = next;
+                    Player.changed();
                 } catch (JSONException e) { android.util.Log.e("Canvas", "Bad page", e); return; }
                 show(a.optInt(0), false);
                 later();
                 return;
             }
-            case "show": show(a.optInt(0), true); return;
-            case "close": flush(); doc = null; slug = ""; Photos.forget(); return;
+            case "show": show(a.optInt(0), true); if (Player.live()) { Reel r = Player.reel(); if (r != null && r.page(Player.time()) != page && page < r.pages.size()) Player.seek(r.starts[page]); } return;
+            case "play": Player.toggle(false); return;
+            case "taste": Player.taste(a.optDouble(0, 0)); return;
+            case "pause": Player.stop(); return;
+            case "start": Player.seek(0); return;
+            case "listen": Player.listen(activity, a.optString(0)); return;
+            case "stop": Film.stop = true; return;
+            case "close": Player.close(); Sounds.drop(); flush(); doc = null; slug = ""; Photos.forget(); return;
         }
         if (s == null) return;
         switch (method) {
@@ -180,12 +256,19 @@ final class Store {
                     case "size": s.magic.size(a.optInt(1)); break;
                     case "all": s.magic.everything(); break;
                     case "lift": s.magic.lift(true); break;
+                    case "wipe": s.magic.wipe(); break;
                     case "keep": s.magic.lift(false); break;
                 }
         }
     }
 
     private int page;
+    int page() { return page; }
+    /** The film went on to another page by itself. */
+    void turn(int i) { if (Stage.live != null) Stage.live.turned(); show(i, false); }
+    /** The app went out of sight. */
+    void rest() { if (!Sounds.recording()) Player.stop(); Player.hush(); flush(); }
+
     private void show(int i, boolean fresh) {
         page = i;
         Stage s = Stage.live;
@@ -222,7 +305,24 @@ final class Store {
 
     // ---- files
 
-    private static String plain(String s) { return s.replace("/", "").replace("..", ""); }
+    /** A path inside the designs, without any way out of there. */
+    private static String plain(String s) {
+        StringBuilder b = new StringBuilder();
+        for (String p : s.split("/")) { if (p.isEmpty() || p.startsWith(".")) continue; if (b.length() > 0) b.append('/'); b.append(p); }
+        return b.toString();
+    }
+    static String path(File root, File f) { return f.equals(root) ? "" : f.getPath().substring(root.getPath().length() + 1); }
+    /** A folder for designs, and not a design itself. */
+    private static boolean holds(File f) { return f.isDirectory() && !new File(f, "design.json").exists() && !new File(f, "design.json.old").exists(); }
+    /** Every design below a folder, newest first, each with the folder it is in. */
+    private static JSONArray all(File root, String in, JSONArray folders) throws JSONException {
+        File at = in.isEmpty() ? root : new File(root, in); List<JSONObject> out = new ArrayList<>(); JSONArray here = list(at);
+        for (int i = 0; i < here.length(); i++) { JSONObject o = here.getJSONObject(i); if (!in.isEmpty()) o.put("slug", in + "/" + o.getString("slug")); out.add(o.put("folder", in)); }
+        File[] more = at.listFiles(f -> !f.getName().startsWith(".") && holds(f));
+        if (more != null) { Arrays.sort(more, (a, b) -> a.getName().compareToIgnoreCase(b.getName())); for (File f : more) { String p = path(root, f); folders.put(p); JSONArray got = all(root, p, folders); for (int i = 0; i < got.length(); i++) out.add(got.getJSONObject(i)); } }
+        out.sort((a, b) -> Long.compare(b.optLong("changed"), a.optLong("changed")));
+        return new JSONArray(out);
+    }
     private File folder(String s) { return new File(root(activity), plain(s)); }
 
     static String slugOf(String name) {
@@ -282,6 +382,41 @@ final class Store {
         return new JSONArray(all);
     }
 
+    // ---- the trash
+
+    static final int DAYS = 30;
+    /** Says when a design was thrown away. The folder's own date can't be trusted, it changes with its files. */
+    private static final String MARK = ".trashed";
+    private static File bin(File root) { File bin = new File(root, ".trash"); bin.mkdirs(); return bin; }
+    private File trashed(String s) throws IOException { File f = new File(bin(root(activity)), plain(s)); if (plain(s).isEmpty() || !f.isDirectory()) throw new IOException("Not in the trash"); return f; }
+    private static void mark(File at, String from) throws IOException { try (FileOutputStream out = new FileOutputStream(new File(at, MARK))) { out.write((System.currentTimeMillis() + "\n" + from).getBytes(StandardCharsets.UTF_8)); } }
+    private static long since(File at) {
+        try { return Long.parseLong(new String(all(new File(at, MARK)), StandardCharsets.UTF_8).trim().split("\n")[0]); }
+        catch (IOException | NumberFormatException e) { return at.lastModified(); }
+    }
+    /** The folder a design was thrown away from, if that still exists. */
+    private File home(File at) {
+        File root = root(activity);
+        try { String[] s = new String(all(new File(at, MARK)), StandardCharsets.UTF_8).split("\n", 2); if (s.length > 1) { File f = new File(root, plain(s[1])); if (f.isDirectory()) return f; } }
+        catch (IOException e) { /* Thrown away before folders. */ }
+        return root;
+    }
+    private static void purge(File root) {
+        File[] old = bin(root).listFiles(File::isDirectory);
+        if (old != null) for (File f : old) if (System.currentTimeMillis() - since(f) > DAYS * 86400000L) delete(f);
+    }
+    /** What is in the trash, last thrown away first, each with the days it has left. */
+    private static JSONArray trash(File root) throws JSONException {
+        JSONArray found = list(bin(root));
+        List<JSONObject> all = new ArrayList<>();
+        for (int i = 0; i < found.length(); i++) {
+            JSONObject o = found.getJSONObject(i); long at = since(new File(bin(root), o.getString("slug")));
+            all.add(o.put("at", at).put("left", Math.max(1, DAYS - (System.currentTimeMillis() - at) / 86400000L)));
+        }
+        all.sort((a, b) -> Long.compare(b.optLong("at"), a.optLong("at")));
+        return new JSONArray(all);
+    }
+
     /** Designs made before access was given move over to the shared folder. */
     private void adopt() {
         File from = inside(activity), to = access(activity) ? shared() : from;
@@ -290,14 +425,19 @@ final class Store {
         if (from.equals(to)) return;
         File[] list = from.listFiles(f -> !f.getName().startsWith("."));
         if (list != null) for (File f : list) {
-            File at = new File(to, free(to, f.getName()));
+            File at = holds(f) ? new File(to, f.getName()) : new File(to, free(to, f.getName()));
             try { copy(f, at); delete(f); } catch (IOException e) { android.util.Log.w("Canvas", "Could not move " + f, e); delete(at); }
         }
-        File[] old = new File(to, ".trash").listFiles();
-        if (old != null) for (File f : old) if (System.currentTimeMillis() - f.lastModified() > 30L * 86400000) delete(f);
+        File library = new File(from, ".library");
+        if (library.isDirectory()) try { copy(library, new File(to, ".library")); delete(library); } catch (IOException e) { android.util.Log.w("Canvas", "Could not move the library", e); }
+        File[] old = new File(from, ".trash").listFiles(File::isDirectory);
+        if (old != null) for (File f : old) {
+            File at = new File(bin(to), free(bin(to), f.getName()));
+            try { if (!new File(f, MARK).exists()) mark(f, ""); copy(f, at); delete(f); } catch (IOException e) { android.util.Log.w("Canvas", "Could not move " + f, e); delete(at); }
+        }
     }
 
-    private static void copy(File from, File to) throws IOException {
+    static void copy(File from, File to) throws IOException {
         if (from.isDirectory()) {
             if (!to.isDirectory() && !to.mkdirs()) throw new IOException("Could not make " + to);
             File[] list = from.listFiles();
@@ -342,13 +482,48 @@ final class Store {
         catch (IOException | RuntimeException | OutOfMemoryError e) { android.util.Log.w("Canvas", "No preview", e); }
     }
 
-    /** format, size, quality, clear, which page or -1 for all, share */
+    // ---- films take long, so they have a thread of their own
+
+    private static final ExecutorService films = Executors.newSingleThreadExecutor(r -> new Thread(r, "film"));
+    private void film(int token, Work w) {
+        films.execute(() -> {
+            try { ok(token, w.run()); }
+            catch (Exception | OutOfMemoryError e) { android.util.Log.w("Canvas", "Could not make the film", e); engine.reply(token, false, 500, String.valueOf(e.getMessage())); }
+        });
+    }
+    static void progress(double part) { new Handler(Looper.getMainLooper()).post(() -> { if (Stage.live != null) Stage.live.send.send("topProgress", "at", part); }); }
+
+    private void share(List<Uri> made, String mime) {
+        main.post(() -> {
+            Intent go = made.size() == 1 ? new Intent(Intent.ACTION_SEND).putExtra(Intent.EXTRA_STREAM, made.get(0)) : new Intent(Intent.ACTION_SEND_MULTIPLE).putParcelableArrayListExtra(Intent.EXTRA_STREAM, new ArrayList<>(made));
+            go.setType(mime).addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
+            go.setClipData(ClipData.newRawUri("", made.get(0)));
+            activity.startActivity(Intent.createChooser(go, null));
+        });
+    }
+
+    /** format, size, quality, clear, which page or -1 for all, share. For films the size is lines, and the quality is pictures a second. */
     @SuppressWarnings("deprecation")
     private void export(int token, JSONArray a) {
         JSONObject d = doc;
-        String name = slug;
+        String name = slug.substring(slug.lastIndexOf('/') + 1); File home = Photos.folder;
         if (d == null) { engine.reply(token, false, 404, ""); return; }
         if (Build.VERSION.SDK_INT < 29 && !access(activity)) { engine.reply(token, false, 403, "access"); return; }
+        String kind = a.optString(0);
+        if (kind.equals("mp4") || kind.equals("gif")) {
+            film(token, () -> {
+                File made = File.createTempFile("film", "." + kind, activity.getCacheDir());
+                try {
+                    Reel reel = new Reel(d, home);
+                    if (kind.equals("mp4")) Film.mp4(reel, made, a.getInt(1), a.getInt(2), Store::progress); else Film.gif(reel, made, a.getInt(1), a.getBoolean(3), Store::progress);
+                    String mime = kind.equals("mp4") ? "video/mp4" : "image/gif";
+                    Uri to = put(name + "." + kind, mime, out -> { try (InputStream in = new FileInputStream(made)) { byte[] b = new byte[65536]; for (int n; (n = in.read(b)) > 0; ) out.write(b, 0, n); } });
+                    if (a.getBoolean(5)) share(Collections.singletonList(to), mime);
+                    return 1;
+                } finally { made.delete(); }
+            });
+            return;
+        }
         work(token, () -> {
             String format = a.getString(0); float scale = (float) a.getDouble(1); int quality = a.getInt(2); boolean clear = a.getBoolean(3), share = a.getBoolean(5);
             JSONArray pages = d.getJSONArray("pages");
@@ -356,7 +531,7 @@ final class Store {
             scale = Math.min(scale, Math.min(8192 / Math.max(w, h), (float) Math.sqrt(40e6 / (w * h))));
             int first = a.getInt(4), last = first < 0 ? pages.length() - 1 : first;
             first = Math.max(0, first);
-            ArrayList<Uri> made = new ArrayList<>();
+            List<Uri> made = new ArrayList<>();
             String mime = format.equals("pdf") ? "application/pdf" : format.equals("jpg") ? "image/jpeg" : "image/" + format;
             if (format.equals("pdf")) {
                 PdfDocument pdf = new PdfDocument();
@@ -375,12 +550,7 @@ final class Store {
                 made.add(put(name + (first == last ? "" : "-" + (i + 1)) + "." + format, mime, out -> b.compress(as, quality, out)));
                 b.recycle();
             }
-            if (share) main.post(() -> {
-                Intent go = made.size() == 1 ? new Intent(Intent.ACTION_SEND).putExtra(Intent.EXTRA_STREAM, made.get(0)) : new Intent(Intent.ACTION_SEND_MULTIPLE).putParcelableArrayListExtra(Intent.EXTRA_STREAM, made);
-                go.setType(mime).addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
-                go.setClipData(ClipData.newRawUri("", made.get(0)));
-                activity.startActivity(Intent.createChooser(go, null));
-            });
+            if (share) share(made, mime);
             return made.size();
         });
     }
@@ -389,15 +559,15 @@ final class Store {
 
     private Uri put(String name, String mime, Out write) throws IOException {
         ContentResolver r = activity.getContentResolver();
-        boolean image = mime.startsWith("image/");
+        boolean image = mime.startsWith("image/"), video = mime.startsWith("video/"); String place = (image ? Environment.DIRECTORY_PICTURES : video ? Environment.DIRECTORY_MOVIES : Environment.DIRECTORY_DOWNLOADS);
         ContentValues v = new ContentValues();
         v.put(MediaStore.MediaColumns.DISPLAY_NAME, name); v.put(MediaStore.MediaColumns.MIME_TYPE, mime);
         Uri to;
         if (Build.VERSION.SDK_INT >= 29) {
-            v.put(MediaStore.MediaColumns.RELATIVE_PATH, (image ? Environment.DIRECTORY_PICTURES : Environment.DIRECTORY_DOWNLOADS) + "/Canvas"); v.put(MediaStore.MediaColumns.IS_PENDING, 1);
-            to = r.insert(image ? MediaStore.Images.Media.EXTERNAL_CONTENT_URI : MediaStore.Downloads.EXTERNAL_CONTENT_URI, v);
+            v.put(MediaStore.MediaColumns.RELATIVE_PATH, place + "/Canvas"); v.put(MediaStore.MediaColumns.IS_PENDING, 1);
+            to = r.insert(image ? MediaStore.Images.Media.EXTERNAL_CONTENT_URI : video ? MediaStore.Video.Media.EXTERNAL_CONTENT_URI : MediaStore.Downloads.EXTERNAL_CONTENT_URI, v);
         } else {
-            File at = new File(Environment.getExternalStoragePublicDirectory(image ? Environment.DIRECTORY_PICTURES : Environment.DIRECTORY_DOWNLOADS), "Canvas"); at.mkdirs();
+            File at = new File(Environment.getExternalStoragePublicDirectory(place), "Canvas"); at.mkdirs();
             v.put("_data", new File(at, name).getPath());
             to = r.insert(image ? MediaStore.Images.Media.EXTERNAL_CONTENT_URI : MediaStore.Files.getContentUri("external"), v);
         }
@@ -412,20 +582,50 @@ final class Store {
 
     private void grant(int token) {
         if (access(activity)) { ok(token, "true"); return; }
+        if (Build.VERSION.SDK_INT >= 30) { manage(token); return; }
         if (asking != 0) engine.reply(asking, false, 409, "");
         asking = token;
-        if (Build.VERSION.SDK_INT < 30) { activity.requestPermissions(new String[]{Manifest.permission.WRITE_EXTERNAL_STORAGE, Manifest.permission.READ_EXTERNAL_STORAGE}, WRITE); return; }
+        activity.requestPermissions(new String[]{Manifest.permission.WRITE_EXTERNAL_STORAGE, Manifest.permission.READ_EXTERNAL_STORAGE}, WRITE);
+    }
+    /** Android's own page, where access can be turned on and off. */
+    private void manage(int token) {
+        if (asking != 0) engine.reply(asking, false, 409, "");
+        asking = token;
+        if (Build.VERSION.SDK_INT < 30) { activity.startActivityForResult(new Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:" + activity.getPackageName())), ACCESS); return; }
         try { activity.startActivityForResult(new Intent(Settings.ACTION_MANAGE_APP_ALL_FILES_ACCESS_PERMISSION, Uri.parse("package:" + activity.getPackageName())), ACCESS); }
         catch (ActivityNotFoundException e) { activity.startActivityForResult(new Intent(Settings.ACTION_MANAGE_ALL_FILES_ACCESS_PERMISSION), ACCESS); }
     }
-    void granted(int code) { if ((code == ACCESS || code == WRITE) && asking != 0) { int t = asking; asking = 0; ok(t, access(activity)); } }
+    /** Records once the phone allows it. The film runs along without its own sound. */
+    private void voice(int token) {
+        if (activity.checkSelfPermission(Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED) { speak(token); return; }
+        if (speaking != 0) engine.reply(speaking, false, 409, "");
+        speaking = token; activity.requestPermissions(new String[]{Manifest.permission.RECORD_AUDIO}, MIC);
+    }
+    private int speaking;
+    private void speak(int token) {
+        try {
+            Player.stop(); Tape.began = Player.reel() != null && Player.time() < Player.reel().seconds() - .1 ? Player.time() : 0; if (Tape.began == 0) Player.seek(0);
+            Sounds.record(new File(Photos.folder, Magic.name("voice", ".m4a"))); Player.play(true); ok(token, "on");
+        } catch (IOException e) { engine.reply(token, false, 503, "busy"); }
+    }
+    void granted(int code) {
+        if (code == MIC && speaking != 0) { int t = speaking; speaking = 0; if (activity.checkSelfPermission(Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED) speak(t); else engine.reply(t, false, 403, "mic"); return; }
+        answer(code);
+    }
+    private void answer(int code) { if ((code == ACCESS || code == WRITE) && asking != 0) { int t = asking; asking = 0; ok(t, access(activity)); } }
 
+    /** The folder of the uploads that new things go to, or logo, and what may be chosen: media, photo or sound. */
+    private String into = "", wanted = "media";
     private void pick(int token, int most) {
         if (picking != 0) engine.reply(picking, false, 409, "");
         picking = token;
+        boolean sound = wanted.equals("sound"), photo = wanted.equals("photo");
         Intent go;
-        if (Build.VERSION.SDK_INT >= 33) { go = new Intent(MediaStore.ACTION_PICK_IMAGES).setType("image/*"); if (most > 1) go.putExtra(MediaStore.EXTRA_PICK_IMAGES_MAX, most); }
-        else go = new Intent(Intent.ACTION_OPEN_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE).setType("image/*").putExtra(Intent.EXTRA_ALLOW_MULTIPLE, most > 1);
+        if (Build.VERSION.SDK_INT >= 33 && !sound) { go = new Intent(MediaStore.ACTION_PICK_IMAGES); if (photo) go.setType("image/*"); if (most > 1) go.putExtra(MediaStore.EXTRA_PICK_IMAGES_MAX, most); }
+        else {
+            go = new Intent(Intent.ACTION_OPEN_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE).setType(sound ? "audio/*" : photo ? "image/*" : "*/*").putExtra(Intent.EXTRA_ALLOW_MULTIPLE, most > 1);
+            if (!sound && !photo) go.putExtra(Intent.EXTRA_MIME_TYPES, new String[]{"image/*", "video/*"});
+        }
         start(go, PICK);
     }
     private void camera(int token) {
@@ -442,32 +642,24 @@ final class Store {
 
     void result(int code, int result, Intent data) {
         granted(code);
-        if (code != PICK && code != CAMERA || picking == 0) return;
+        if (code != PICK && code != CAMERA && code != FONT && code != PACK || picking == 0) return;
         int token = picking; picking = 0;
+        if (code == PACK) { String why = data == null ? null : data.getStringExtra("validation_error"); if (why != null) { android.util.Log.w("Canvas", "WhatsApp said no: " + why); engine.reply(token, false, 422, "refused"); } else ok(token, result == Activity.RESULT_OK ? "yes" : "no"); return; }
         List<Uri> from = new ArrayList<>();
         if (result == Activity.RESULT_OK) {
             if (code == CAMERA) { if (shot != null) from.add(shot); }
             else if (data != null) { ClipData clip = data.getClipData(); if (clip != null) for (int i = 0; i < clip.getItemCount(); i++) from.add(clip.getItemAt(i).getUri()); else if (data.getData() != null) from.add(data.getData()); }
         } else if (code == CAMERA && shot != null) activity.getContentResolver().delete(shot, null, null);
-        File home = Photos.folder;
-        work(token, () -> { JSONArray out = new JSONArray(); for (Uri u : from) out.put(bring(home, u)); return out; });
-    }
-
-    JSONObject bring(File home, Uri u) throws IOException, JSONException {
-        String type = activity.getContentResolver().getType(u);
-        boolean clear = type != null && (type.equals("image/png") || type.equals("image/webp"));
-        String name = Magic.name("photo", clear ? ".png" : ".jpg");
-        File to = new File(home, name);
-        to.getParentFile().mkdirs();
-        try (InputStream in = activity.getContentResolver().openInputStream(u); OutputStream out = new FileOutputStream(to)) { if (in == null) throw new IOException("Empty"); byte[] b = new byte[65536]; for (int n; (n = in.read(b)) > 0; ) out.write(b, 0, n); }
-        int[] s = Photos.size(to);
-        if (s[0] <= 0) { to.delete(); throw new IOException("Not a picture"); }
-        // Big camera photos are kept at a size that still prints well.
-        if (Math.max(s[0], s[1]) > 4096 || type == null || !(type.equals("image/png") || type.equals("image/jpeg"))) {
-            Bitmap b = Photos.decode(to, 4096);
-            picture(b, clear ? Bitmap.CompressFormat.PNG : Bitmap.CompressFormat.JPEG, 94, to);
-            s = new int[]{b.getWidth(), b.getHeight()};
-        }
-        return new JSONObject().put("src", name).put("w", s[0]).put("h", s[1]);
+        if (code == FONT) { work(token, () -> { for (Uri u : from) Library.font(activity, u); return from.size(); }); return; }
+        File home = Photos.folder; String to = into; boolean open = !slug.isEmpty(); double when = Player.time(); into = "";
+        work(token, () -> {
+            JSONArray out = new JSONArray(); Exception last = null; File at = to.equals("logo") ? new File(Library.brand(activity), "logos") : Library.folder(activity, to);
+            for (Uri u : from) try {
+                File f = Library.bring(activity, at, u); JSONObject o = open ? Library.use(home, f) : Library.tell(f, f.getPath()); if (o != null) out.put(o.put("at", when));
+                if (open && Library.kind(f.getName()).equals("sound")) Sounds.prepare(new File(home, o.getString("src")), null);
+            } catch (IOException e) { last = e; android.util.Log.w("Canvas", "Could not add " + u, e); }
+            if (out.length() == 0 && last != null) throw last;
+            return out;
+        });
     }
 }

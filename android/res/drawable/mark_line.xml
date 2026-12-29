@@ -1,0 +1,8 @@
+<!-- The mark in one colour. Made by tools/brand.py. -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android" android:width="108dp" android:height="108dp" android:viewportWidth="108" android:viewportHeight="108">
+  <path android:fillColor="#FFFFFF" android:pathData="M35.6 47.4C26.8 39.4 18 41.8 17.2 47.4C17.2 54.6 28.4 58.6 37.2 55.4Z"/>
+  <path android:fillColor="#FFFFFF" android:pathData="M72.4 47.4C81.2 39.4 90 41.8 90.8 47.4C90.8 54.6 79.6 58.6 70.8 55.4Z"/>
+  <path android:fillColor="#FFFFFF" android:pathData="M54 28.2C68.4 28.2 75.6 37 74.8 49.8C74 60.2 72.4 69.8 70 79.4L38 79.4C35.6 69.8 34 60.2 33.2 49.8C32.4 37 39.6 28.2 54 28.2ZM50.8 28.28C38 29 32.4 37 33.2 49.8C33.52 54.6 34 58.6 34.8 61.8C42 65 50 61 50.8 52.2C51.6 45 55.6 42.6 56.4 37C56.88 33 54.8 29 50.8 28.28ZM68.32 51.4A3.36 3.84 0 1 1 61.6 51.4A3.36 3.84 0 1 1 68.32 51.4Z" android:fillType="evenOdd"/>
+  <path android:fillColor="#FFFFFF" android:pathData="M46.4 51.4A3.36 3.84 0 1 1 39.68 51.4A3.36 3.84 0 1 1 46.4 51.4Z"/>
+  <path android:fillColor="#FFFFFF" android:pathData="M-9 92C1.5 92 1.5 83 12 83C22.5 83 22.5 92 33 92C43.5 92 43.5 83 54 83C64.5 83 64.5 92 75 92C85.5 92 85.5 83 96 83C106.5 83 106.5 92 117 92L117 110L-9 110Z"/>
+</vector>

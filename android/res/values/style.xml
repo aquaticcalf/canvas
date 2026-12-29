@@ -1,9 +1,11 @@
 <resources>
-  <color name="paper">#FFFAF8F4</color>
-  <color name="coral">#FFFF5A3C</color>
+  <!-- The same values as Look.of in app/src/system.blood. -->
+  <color name="ground">#FFF5F8FA</color>
+  <color name="deep">#FF0B4DDB</color>
+  <color name="act">#FF0B4DDB</color>
   <style name="App" parent="@android:style/Theme.Material.Light.NoActionBar">
-    <item name="android:windowBackground">@color/paper</item>
-    <item name="android:colorAccent">@color/coral</item>
+    <item name="android:windowBackground">@color/ground</item>
+    <item name="android:colorAccent">@color/act</item>
     <item name="android:statusBarColor">@android:color/transparent</item>
     <item name="android:navigationBarColor">@android:color/transparent</item>
   </style>

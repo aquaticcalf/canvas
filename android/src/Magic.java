@@ -32,7 +32,7 @@ final class Magic {
     }
 
     private Bitmap photo(Doc.Layer l) throws java.io.IOException {
-        String key = Photos.folder.getName() + "|raw|" + l.src;
+        String key = Photos.folder.getPath() + "|raw|" + l.src;
         Bitmap b = Photos.peek(key);
         return b != null ? b : Photos.decode(Photos.file(l.src), Photos.SCREEN);
     }
@@ -46,7 +46,7 @@ final class Magic {
         Brain.run(() -> {
             try {
                 if (mine != turn) return;
-                Brain.look(Photos.folder.getName() + l.src, photo(l));
+                Brain.look(Photos.folder.getPath() + l.src, photo(l));
                 main.post(() -> { if (mine == turn) say("ready"); });
             } catch (Throwable e) { trouble(mine, e); }
         });
@@ -228,6 +228,30 @@ final class Magic {
             } catch (Throwable e) { trouble(mine, e); }
         });
     }
+
+    /** Takes everything chosen out of the photo and fills in what was behind it. */
+    void wipe() {
+        Doc.Layer l = layer;
+        List<Brain.Found> take = new ArrayList<>();
+        if (all) for (int i : on) take.add(found.get(i)); else if (!found.isEmpty()) take.add(found.get(size));
+        if (l == null || take.isEmpty()) return;
+        int mine = turn;
+        File home = Photos.folder;
+        say("lifting");
+        Brain.run(() -> {
+            try {
+                Bitmap photo = photo(l);
+                int w = photo.getWidth(), h = photo.getHeight();
+                boolean[] hole = new boolean[w * h];
+                for (Brain.Found f : take) { float[] alpha = Brain.alpha(photo, f); for (int i = 0; i < alpha.length; i++) if (alpha[i] > .1f) hole[i] = true; }
+                String src = heal(home, l, photo, grow(hole, w, h, Math.max(3, Math.max(w, h) / 110)));
+                main.post(() -> { if (mine == turn) stage.send.send("topBrushed", "id", (double) l.id, "src", src, "mask", l.mask); });
+            } catch (Throwable e) { trouble(mine, e); }
+        });
+    }
+
+    /** After a change the next tap has to look at the new photo. */
+    void again(Doc.Layer now) { if (layer != null && now != null && now.id == layer.id && !now.src.equals(layer.src)) start(now); }
 
     static boolean[] grow(boolean[] in, int w, int h, int r) {
         float[] f = new float[in.length];

@@ -241,3 +241,14 @@ index ed716b4..fab9638 100644
                  int line = px(dp(n,"lineHeight",0));
                  text.setLineSpacing(0,1);
                  if (line > 0) text.setLineHeight(line);
+diff --git a/standalone/host/package.blood b/standalone/host/package.blood
+index 7b34727..c7188b0 100644
+--- a/standalone/host/package.blood
++++ b/standalone/host/package.blood
+@@ -4,5 +4,5 @@ Package {
+         Dep { name: "native", source: .Path { path: "../native" } }
+         Dep { name: "app", source: .Path { path: "../../src" } }
+     ]
+-    ffi: Ffi { symbols: ["bn_open", "bn_step", "bn_rest", "bn_close", "bn_wave"] }
++    ffi: Ffi { symbols: ["bn_open", "bn_step", "bn_rest", "bn_close", "bn_wave", "bn_tone", "bn_blur_rows", "bn_blur_columns", "bn_heal_search", "bn_heal_vote"] }
+ }

@@ -16,7 +16,8 @@ final class Heal {
         int rw = x1 - x0 + 1, rh = y1 - y0 + 1;
         float s = Math.max(1, Math.max(rw, rh) / 360f);
         int lw = Math.max(16, Math.round(rw / s)), lh = Math.max(16, Math.round(rh / s));
-        float[][] base = new float[3][lw * lh];
+        int size = lw * lh;
+        float[] base = new float[3 * size];
         boolean[] hole = new boolean[lw * lh];
         float sx = rw / (float) lw, sy = rh / (float) lh;
         for (int y = 0; y < lh; y++) for (int x = 0; x < lw; x++) {
@@ -27,7 +28,7 @@ final class Heal {
                 if (mask[i]) { hole[y * lw + x] = true; continue; }
                 int c = px[i]; r += c >> 16 & 255; g += c >> 8 & 255; b += c & 255; n++;
             }
-            if (n > 0) { base[0][y * lw + x] = r / n; base[1][y * lw + x] = g / n; base[2][y * lw + x] = b / n; }
+            if (n > 0) { int i = y * lw + x; base[i] = r / n; base[size + i] = g / n; base[2 * size + i] = b / n; }
         }
         List<Level> levels = new ArrayList<>();
         levels.add(new Level(base, hole, lw, lh));
@@ -67,27 +68,32 @@ final class Heal {
                     int c = from[qy * w + qx];
                     r += (c >> 16 & 255) * k; g += (c >> 8 & 255) * k; bl += (c & 255) * k; sum += k;
                 }
-                int i = ly * l.w + lx;
+                int i = ly * l.w + lx, size = l.w * l.h;
                 px[at] = sum > 0 ? from[at] & 0xff000000 | Fx.clamp(r / sum) << 16 | Fx.clamp(g / sum) << 8 | Fx.clamp(bl / sum)
-                    : from[at] & 0xff000000 | Fx.clamp(l.c[0][i]) << 16 | Fx.clamp(l.c[1][i]) << 8 | Fx.clamp(l.c[2][i]);
+                    : from[at] & 0xff000000 | Fx.clamp(l.c[i]) << 16 | Fx.clamp(l.c[size + i]) << 8 | Fx.clamp(l.c[2 * size + i]);
             }
         });
     }
 
     private static final class Level {
-        final int w, h;
-        final float[][] c;
+        final int w, h, n;
+        /** Red, then green, then blue. */
+        float[] c, next;
+        /** Real pixels count more than guessed ones, so the edges decide. */
+        final float[] heavy;
         final boolean[] hole;
         final boolean[] good;
         final int[] match, todo;
         final float[] cost;
         private int[] sources;
 
-        Level(float[][] c, boolean[] hole, int w, int h) {
-            this.c = c; this.hole = hole; this.w = w; this.h = h;
+        Level(float[] c, boolean[] hole, int w, int h) {
+            this.c = c; this.hole = hole; this.w = w; this.h = h; n = w * h;
+            next = c.clone(); heavy = new float[n];
+            for (int i = 0; i < n; i++) heavy[i] = hole[i] ? 1f : 2.2f;
             match = new int[w * h]; cost = new float[w * h]; good = new boolean[w * h];
             Arrays.fill(match, -1);
-            int n = 0, goods = 0;
+            int nears = 0, goods = 0;
             int[] near = new int[w * h];
             for (int y = 0; y < h; y++) for (int x = 0; x < w; x++) {
                 boolean touches = false, clean = x >= R && y >= R && x < w - R && y < h - R;
@@ -95,10 +101,10 @@ final class Heal {
                     int q = (y + v) * w + x + u;
                     if (x + u >= 0 && y + v >= 0 && x + u < w && y + v < h && hole[q]) touches = true;
                 }
-                if (touches) near[n++] = y * w + x;
+                if (touches) near[nears++] = y * w + x;
                 else if (clean) { good[y * w + x] = true; goods++; }
             }
-            todo = Arrays.copyOf(near, n);
+            todo = Arrays.copyOf(near, nears);
             sources = new int[goods];
             for (int i = 0, k = 0; i < good.length; i++) if (good[i]) sources[k++] = i;
         }
@@ -111,20 +117,20 @@ final class Heal {
 
         Level half() {
             int nw = w / 2, nh = h / 2;
-            float[][] n = new float[3][nw * nh];
+            float[] small = new float[3 * nw * nh];
             boolean[] m = new boolean[nw * nh];
             for (int y = 0; y < nh; y++) for (int x = 0; x < nw; x++) {
                 int k = 0; float[] sum = new float[3];
                 for (int v = 0; v < 2; v++) for (int u = 0; u < 2; u++) {
                     int i = (2 * y + v) * w + 2 * x + u;
                     if (hole[i]) continue;
-                    for (int q = 0; q < 3; q++) sum[q] += c[q][i];
+                    for (int q = 0; q < 3; q++) sum[q] += c[q * n + i];
                     k++;
                 }
                 m[y * nw + x] = k < 3;
-                for (int q = 0; q < 3; q++) n[q][y * nw + x] = k == 0 ? 0 : sum[q] / k;
+                for (int q = 0; q < 3; q++) small[q * nw * nh + y * nw + x] = k == 0 ? 0 : sum[q] / k;
             }
-            return new Level(n, m, nw, nh);
+            return new Level(small, m, nw, nh);
         }
 
         void start(Level small) {
@@ -134,96 +140,38 @@ final class Heal {
             else {
                 for (int i : todo) {
                     int x = i % w, y = i / w, sx = Math.min(small.w - 1, x / 2), sy = Math.min(small.h - 1, y / 2), s = sy * small.w + sx, m = small.match[s];
-                    if (hole[i]) for (int q = 0; q < 3; q++) c[q][i] = small.c[q][s];
+                    if (hole[i]) for (int q = 0; q < 3; q++) c[q * n + i] = small.c[q * small.n + s];
                     int t = m < 0 ? i : Math.min(h - 1, m / small.w * 2 + y % 2) * w + Math.min(w - 1, m % small.w * 2 + x % 2);
                     match[i] = good[t] ? t : sources[random.nextInt(sources.length)];
                 }
             }
-            for (int i : todo) cost[i] = cost(i, match[i], Float.MAX_VALUE);
+            search(-1);
         }
 
         private void diffuse() {
-            float[] mean = new float[3]; int n = 0;
-            for (int i = 0; i < hole.length; i++) if (!hole[i]) { n++; for (int q = 0; q < 3; q++) mean[q] += c[q][i]; }
-            for (int i = 0; i < hole.length; i++) if (hole[i]) for (int q = 0; q < 3; q++) c[q][i] = mean[q] / Math.max(1, n);
+            float[] mean = new float[3]; int seen = 0;
+            for (int i = 0; i < hole.length; i++) if (!hole[i]) { seen++; for (int q = 0; q < 3; q++) mean[q] += c[q * n + i]; }
+            for (int i = 0; i < hole.length; i++) if (hole[i]) for (int q = 0; q < 3; q++) c[q * n + i] = mean[q] / Math.max(1, seen);
             for (int k = 0; k < 200; k++) for (int y = 0; y < h; y++) for (int x = 0; x < w; x++) {
                 int i = y * w + x;
                 if (!hole[i]) continue;
                 int a = x > 0 ? i - 1 : i, b = x < w - 1 ? i + 1 : i, d = y > 0 ? i - w : i, e = y < h - 1 ? i + w : i;
-                for (int q = 0; q < 3; q++) c[q][i] = (c[q][a] + c[q][b] + c[q][d] + c[q][e]) / 4;
+                for (int q = 0, o = 0; q < 3; q++, o += n) c[o + i] = (c[o + a] + c[o + b] + c[o + d] + c[o + e]) / 4;
             }
-        }
-
-        private float cost(int a, int b, float stop) {
-            int ax = a % w, ay = a / w;
-            float sum = 0;
-            for (int v = -R; v <= R; v++) {
-                int y = ay + v;
-                if (y < 0 || y >= h) { sum += 2000; continue; }
-                for (int u = -R; u <= R; u++) {
-                    int x = ax + u;
-                    if (x < 0 || x >= w) { sum += 300; continue; }
-                    int i = y * w + x, j = b + v * w + u;
-                    float dr = c[0][i] - c[0][j], dg = c[1][i] - c[1][j], db = c[2][i] - c[2][j];
-                    // Real pixels count more than guessed ones, so the edges decide.
-                    sum += (dr * dr + dg * dg + db * db) * (hole[i] ? 1f : 2.2f);
-                }
-                if (sum > stop) return sum;
-            }
-            return sum;
         }
 
         void search(int round) {
             if (sources.length == 0) return;
-            boolean back = round % 2 == 1;
-            Fx.rows(todo.length, (from, to) -> {
-                Random random = new Random(31L * round + from);
-                for (int k = 0; k < to - from; k++) {
-                    int i = todo[back ? to - 1 - k : from + k], x = i % w, y = i / w, step = back ? 1 : -1;
-                    float best = cost(i, match[i], Float.MAX_VALUE); int at = match[i];
-                    if (x + step >= 0 && x + step < w && match[i + step] >= 0) {
-                        int t = match[i + step] - step;
-                        if (t >= 0 && t < good.length && good[t]) { float v = cost(i, t, best); if (v < best) { best = v; at = t; } }
-                    }
-                    if (y + step >= 0 && y + step < h && match[i + step * w] >= 0) {
-                        int t = match[i + step * w] - step * w;
-                        if (t >= 0 && t < good.length && good[t]) { float v = cost(i, t, best); if (v < best) { best = v; at = t; } }
-                    }
-                    for (int r = Math.max(w, h); r >= 1; r /= 2) {
-                        int tx = at % w + random.nextInt(2 * r + 1) - r, ty = at / w + random.nextInt(2 * r + 1) - r;
-                        if (tx < 0 || ty < 0 || tx >= w || ty >= h) continue;
-                        int t = ty * w + tx;
-                        if (!good[t]) continue;
-                        float v = cost(i, t, best);
-                        if (v < best) { best = v; at = t; }
-                    }
-                    match[i] = at; cost[i] = best;
-                }
-            });
+            Fx.rows(todo.length, (from, to) -> Pixels.must(Pixels.search(c, heavy, good, todo, match, cost, w, h, round, from, to)));
         }
 
         void vote() {
             if (sources.length == 0) return;
-            float[][] next = {c[0].clone(), c[1].clone(), c[2].clone()};
-            Fx.rows(todo.length, (from, to) -> {
-                for (int k = from; k < to; k++) {
-                    int i = todo[k];
-                    if (!hole[i]) continue;
-                    int x = i % w, y = i / w;
-                    float r = 0, g = 0, b = 0, sum = 0;
-                    for (int v = -R; v <= R; v++) for (int u = -R; u <= R; u++) {
-                        int px = x + u, py = y + v;
-                        if (px < 0 || py < 0 || px >= w || py >= h) continue;
-                        int p = py * w + px, m = match[p];
-                        if (m < 0) continue;
-                        int s = m - v * w - u;
-                        float weight = (float) Math.exp(-cost[p] / 12000f) + 1e-6f;
-                        r += c[0][s] * weight; g += c[1][s] * weight; b += c[2][s] * weight; sum += weight;
-                    }
-                    if (sum > 0) { next[0][i] = r / sum; next[1][i] = g / sum; next[2][i] = b / sum; }
-                }
-            });
-            for (int q = 0; q < 3; q++) System.arraycopy(next[q], 0, c[q], 0, next[q].length);
+            float[] trust = new float[n];
+            for (int i : todo) trust[i] = (float) Math.exp(-cost[i] / 12000f) + 1e-6f;
+            System.arraycopy(c, 0, next, 0, c.length);
+            Fx.rows(todo.length, (from, to) -> Pixels.must(Pixels.vote(c, next, hole, todo, match, trust, w, h, from, to)));
+            float[] was = c; c = next; next = was;
         }
     }
 }

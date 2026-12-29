@@ -22,6 +22,7 @@ fi
 rm -rf app/.blood-native
 mkdir -p app/.blood-native
 cp -R "$kit/blood/native" "$kit/standalone/host" app/.blood-native/
+cp android/pixels.blood app/.blood-native/host/
 
 case "${1:-apk}" in
   check) cd app; exec blood check app ;;
@@ -63,7 +64,7 @@ layout=$!
 (cd app && blood build bn_host --release --emit cdylib --target android-arm64 -o "$lib/libbloodapp.so")
 wait "$layout"
 "$bin/clang" --target=aarch64-linux-android29 -I"$kit/packages/blood-native/ios" -I"$kit/standalone/layout" -O2 -fPIC -shared -Wl,-z,max-page-size=16384 \
-  "$kit/standalone/android/bridge.c" "$kit/standalone/layout/adapter.c" -Wl,--no-undefined -L"$lib" -lbloodapp -llayout -lm -llog -o "$lib/libbloodnative.so"
+  "$kit/standalone/android/bridge.c" android/pixels.c "$kit/standalone/layout/adapter.c" -Wl,--no-undefined -L"$lib" -lbloodapp -llayout -lm -llog -o "$lib/libbloodnative.so"
 "$bin/llvm-strip" --strip-unneeded "$lib"/*.so
 
 read -r version code < <(python3 -c 'import json; p = json.load(open("app/plasma.json")); print(p["version"], p["build"])')

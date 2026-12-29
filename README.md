@@ -29,7 +29,7 @@ Every design is a plain folder:
 
 ## Building
 
-You need Blood, JDK 17 or newer, and the Android SDK (platform and build tools 36, NDK) with `JAVA_HOME` and `ANDROID_HOME` set.
+You need Blood, JDK 17 or newer, and the Android SDK (platform and build tools 36, NDK) with `JAVA_HOME`, `ANDROID_HOME`, `ANDROID_NDK_HOME` set.
 
 ```
 tools/build.sh check      check the types
@@ -47,6 +47,7 @@ The APK is signed with a test key made on your computer. Use your own key before
 | --- | --- |
 | `app/src` | The app in Blood: the design, undo, every screen |
 | `android/src` | The page itself in Java: drawing, touch, files, machine learning |
+| `android/pixels.blood` | The heavy photo loops in Blood: filters, blur, erasing |
 | `app/assets` | Fonts, icons, shapes, stickers, templates, models |
 | `tools` | The build, and the scripts that draw the artwork and templates |
 

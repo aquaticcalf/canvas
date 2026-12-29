@@ -1,0 +1,326 @@
+namespace bn_host
+
+// The photo loops. Java splits the rows over the phone's cores and calls these on its own arrays, so nothing is copied.
+// Pixels are 0xAARRGGBB.
+
+@inline(always) @overflow(wrap)
+priv fn byte(v: f32) -> u32 { if v > 0.0 { if v < 255.0 { (v + 0.5).to_u32() } else { 255 } } else { 0 } }
+
+/// Light, colour, two tones, dark edges and grain, for the rows `from` up to `to`.
+/// `curve` holds 256 numbers for red, green and blue. `n` is 9 for the colour turn, then turn?, two tones?, the two tones, edge, grain.
+@export("bn_tone") @overflow(wrap)
+pub fn tone(mut px: [u32], curve: [f32], n: [f32], w: u32, h: u32, from: u32, to: u32) -> u32 {
+    if curve.len != 768 || n.len < 19 || to > h || (w * h).to_u64() > px.len { return 0 }
+    let red = curve[0..256]
+    let green = curve[256..512]
+    let blue = curve[512..768]
+    let m0 = n[0]; let m1 = n[1]; let m2 = n[2]
+    let m3 = n[3]; let m4 = n[4]; let m5 = n[5]
+    let m6 = n[6]; let m7 = n[7]; let m8 = n[8]
+    let mixed = n[9] != 0.0
+    let duo = n[10] != 0.0
+    let edge = n[17]
+    let grain = n[18]
+    let half = w.to_f32() * 0.5
+    let step = 1.0 / half
+    let seed = from * 7919 + 17
+    for y in from..to {
+        let dy = (y.to_f32() - h.to_f32() * 0.5) / (h.to_f32() * 0.5)
+        let row = (y * w).to_u64()
+        for x in 0..w.to_u64() {
+            let c = px[row + x]
+            let a = c & 0xff000000
+            if a == 0 { continue }
+            let r = red[(c >> 16 & 255).to_u64()]
+            let g = green[(c >> 8 & 255).to_u64()]
+            let b = blue[(c & 255).to_u64()]
+            if mixed {
+                let nr = m0 * r + m1 * g + m2 * b
+                let ng = m3 * r + m4 * g + m5 * b
+                b = m6 * r + m7 * g + m8 * b
+                r = nr
+                g = ng
+            }
+            if duo {
+                let t = (r * 0.299 + g * 0.587 + b * 0.114) * (1.0 / 255.0)
+                if t < 0.0 { t = 0.0 }
+                if t > 1.0 { t = 1.0 }
+                r = n[11] + n[14] * t
+                g = n[12] + n[15] * t
+                b = n[13] + n[16] * t
+            }
+            if edge != 0.0 {
+                let dx = (x.to_f32() - half) * step
+                let d = dx * dx + dy * dy
+                if d > 0.35 {
+                    let t = (d - 0.35) * (1.0 / 1.5)
+                    if t > 1.0 { t = 1.0 }
+                    let k = 1.0 - edge * 0.8 * t * t * (3.0 - 2.0 * t)
+                    r *= k
+                    g *= k
+                    b *= k
+                }
+            }
+            if grain > 0.0 {
+                seed ^= seed << 13
+                seed ^= seed >> 17
+                seed ^= seed << 5
+                let k = ((seed & 1023).to_f32() * (1.0 / 1023.0) - 0.5) * grain
+                r += k
+                g += k
+                b += k
+            }
+            px[row + x] = a | byte(r) << 16 | byte(g) << 8 | byte(b)
+        }
+    }
+    1
+}
+
+/// One box blur along the rows `from` up to `to`. A running sum makes every radius cost the same.
+@export("bn_blur_rows") @overflow(wrap)
+pub fn blur_rows(src: [u32], mut dst: [u32], w: u32, r: u32, from: u32, to: u32) -> u32 {
+    let n = w.to_u64()
+    let reach = r.to_u64()
+    if n == 0 || to.to_u64() * n > src.len || to.to_u64() * n > dst.len { return 0 }
+    let size = 2 * r + 1
+    let full = 255 * size
+    // Dividing by the same number again and again is one multiply. Solid photos take this road all the way.
+    let share = 1.0 / full.to_f32()
+    for y in from.to_u64()..to.to_u64() {
+        let line = src[y * n..(y + 1) * n]
+        let out = y * n
+        let a: u32 = 0
+        let red: u32 = 0
+        let green: u32 = 0
+        let blue: u32 = 0
+        for i in 0..2 * reach + 1 {
+            let at = if i <= reach { 0 } else if i - reach >= n { n - 1 } else { i - reach }
+            let c = line[at]
+            let ca = c >> 24
+            a += ca
+            red += (c >> 16 & 255) * ca
+            green += (c >> 8 & 255) * ca
+            blue += (c & 255) * ca
+        }
+        for i in 0..n {
+            dst[out + i] = if a == full {
+                0xff000000 | (red.to_f32() * share + 0.5).to_u32() << 16 | (green.to_f32() * share + 0.5).to_u32() << 8 | (blue.to_f32() * share + 0.5).to_u32()
+            } else if a == 0 { 0 } else { (a / size) << 24 | (red / a) << 16 | (green / a) << 8 | blue / a }
+            let add = line[if i + reach + 1 < n { i + reach + 1 } else { n - 1 }]
+            let del = line[if i > reach { i - reach } else { 0 }]
+            let aa = add >> 24
+            let da = del >> 24
+            a += aa - da
+            red += (add >> 16 & 255) * aa - (del >> 16 & 255) * da
+            green += (add >> 8 & 255) * aa - (del >> 8 & 255) * da
+            blue += (add & 255) * aa - (del & 255) * da
+        }
+    }
+    1
+}
+
+/// The same down the columns `from` up to `to`. It walks along the rows and keeps one sum for each column, so the cache stays warm.
+@export("bn_blur_columns") @overflow(wrap)
+pub fn blur_columns(src: [u32], mut dst: [u32], mut sums: [u32], w: u32, h: u32, r: u32, from: u32, to: u32) -> u32 {
+    let wide = w.to_u64()
+    let tall = h.to_u64()
+    let left = from.to_u64()
+    let n = to.to_u64() - left
+    let reach = r.to_u64()
+    if tall == 0 || wide * tall > src.len || wide * tall > dst.len || sums.len < n * 4 || to > w { return 0 }
+    let size = 2 * r + 1
+    let full = 255 * size
+    let share = 1.0 / full.to_f32()
+    for i in 0..n * 4 { sums[i] = 0 }
+    for k in 0..2 * reach + 1 {
+        let y = if k <= reach { 0 } else if k - reach >= tall { tall - 1 } else { k - reach }
+        let line = src[y * wide + left..y * wide + left + n]
+        for x in 0..n {
+            let c = line[x]
+            let ca = c >> 24
+            sums[x * 4] += ca
+            sums[x * 4 + 1] += (c >> 16 & 255) * ca
+            sums[x * 4 + 2] += (c >> 8 & 255) * ca
+            sums[x * 4 + 3] += (c & 255) * ca
+        }
+    }
+    for y in 0..tall {
+        let below = (if y + reach + 1 < tall { y + reach + 1 } else { tall - 1 }) * wide + left
+        let above = (if y > reach { y - reach } else { 0 }) * wide + left
+        let adds = src[below..below + n]
+        let dels = src[above..above + n]
+        let out = y * wide + left
+        for x in 0..n {
+            let a = sums[x * 4]
+            let sr = sums[x * 4 + 1]
+            let sg = sums[x * 4 + 2]
+            let sb = sums[x * 4 + 3]
+            dst[out + x] = if a == full {
+                0xff000000 | (sr.to_f32() * share + 0.5).to_u32() << 16 | (sg.to_f32() * share + 0.5).to_u32() << 8 | (sb.to_f32() * share + 0.5).to_u32()
+            } else if a == 0 { 0 } else { (a / size) << 24 | (sr / a) << 16 | (sg / a) << 8 | sb / a }
+            let add = adds[x]
+            let del = dels[x]
+            let aa = add >> 24
+            let da = del >> 24
+            sums[x * 4] = a + aa - da
+            sums[x * 4 + 1] = sr + (add >> 16 & 255) * aa - (del >> 16 & 255) * da
+            sums[x * 4 + 2] = sg + (add >> 8 & 255) * aa - (del >> 8 & 255) * da
+            sums[x * 4 + 3] = sb + (add & 255) * aa - (del & 255) * da
+        }
+    }
+    1
+}
+
+// ---- filling a hole
+
+const REACH: i32 = 3
+
+/// How different two patches look. `c` is red, green and blue after each other, `heavy` says how much a pixel counts.
+@inline @overflow(wrap)
+priv fn cost(red: [f32], green: [f32], blue: [f32], heavy: [f32], w: i32, h: i32, a: i32, b: i32, stop: f32) -> f32 {
+    let ax = a % w
+    let ay = a / w
+    let sum: f32 = 0.0
+    if ax >= REACH && ay >= REACH && ax + REACH < w && ay + REACH < h {
+        for v in 0..7i32 {
+            let i = (a + (v - REACH) * w - REACH).to_u64()
+            let j = (b + (v - REACH) * w - REACH).to_u64()
+            let r1 = red[i..i + 7]; let r2 = red[j..j + 7]
+            let g1 = green[i..i + 7]; let g2 = green[j..j + 7]
+            let b1 = blue[i..i + 7]; let b2 = blue[j..j + 7]
+            let k = heavy[i..i + 7]
+            for u in 0..7u64 {
+                let dr = r1[u] - r2[u]
+                let dg = g1[u] - g2[u]
+                let db = b1[u] - b2[u]
+                sum += (dr * dr + dg * dg + db * db) * k[u]
+            }
+            if sum > stop { return sum }
+        }
+        return sum
+    }
+    for v in -REACH..REACH + 1 {
+        let y = ay + v
+        if y < 0 || y >= h {
+            sum += 2000.0
+            continue
+        }
+        for u in -REACH..REACH + 1 {
+            let x = ax + u
+            if x < 0 || x >= w {
+                sum += 300.0
+                continue
+            }
+            let i = (y * w + x).to_u64()
+            let j = (b + v * w + u).to_u64()
+            let dr = red[i] - red[j]
+            let dg = green[i] - green[j]
+            let db = blue[i] - blue[j]
+            sum += (dr * dr + dg * dg + db * db) * heavy[i]
+        }
+        if sum > stop { return sum }
+    }
+    sum
+}
+
+/// Looks for better matches, first where the neighbours found theirs and then anywhere, closer and closer.
+/// Round -1 only measures the matches that are there.
+@export("bn_heal_search") @overflow(wrap)
+pub fn heal_search(c: [f32], heavy: [f32], good: [u8], todo: [i32], mut found: [i32], mut costs: [f32], w: i32, h: i32, round: i32, from: u32, to: u32) -> u32 {
+    let n = (w * h).to_u64()
+    if c.len != n * 3 || heavy.len != n || good.len != n || found.len != n || costs.len != n || to.to_u64() > todo.len { return 0 }
+    let red = c[0..n]
+    let green = c[n..n * 2]
+    let blue = c[n * 2..n * 3]
+    let back = round % 2 == 1
+    let step: i32 = if back { 1 } else { -1 }
+    let seed = (round + 2).to_u32() * 7919 ^ (from * 104729 + 1)
+    for k in 0..to - from {
+        let i = todo[(if back { to - 1 - k } else { from + k }).to_u64()]
+        let at = found[i.to_u64()]
+        let best = cost(red, green, blue, heavy, w, h, i, at, 1.0e30)
+        if round >= 0 {
+            let x = i % w
+            let y = i / w
+            if x + step >= 0 && x + step < w && found[(i + step).to_u64()] >= 0 {
+                let t = found[(i + step).to_u64()] - step
+                if t >= 0 && t < w * h && good[t.to_u64()] != 0 {
+                    let v = cost(red, green, blue, heavy, w, h, i, t, best)
+                    if v < best {
+                        best = v
+                        at = t
+                    }
+                }
+            }
+            if y + step >= 0 && y + step < h && found[(i + step * w).to_u64()] >= 0 {
+                let t = found[(i + step * w).to_u64()] - step * w
+                if t >= 0 && t < w * h && good[t.to_u64()] != 0 {
+                    let v = cost(red, green, blue, heavy, w, h, i, t, best)
+                    if v < best {
+                        best = v
+                        at = t
+                    }
+                }
+            }
+            let r = if w > h { w } else { h }
+            while r >= 1 {
+                let span = (2 * r + 1).to_u32()
+                seed ^= seed << 13
+                seed ^= seed >> 17
+                seed ^= seed << 5
+                let tx = at % w + ((seed >> 16) * span >> 16).to_i32() - r
+                let ty = at / w + ((seed & 0xffff) * span >> 16).to_i32() - r
+                r = r / 2
+                if tx < 0 || ty < 0 || tx >= w || ty >= h { continue }
+                let t = ty * w + tx
+                if good[t.to_u64()] == 0 { continue }
+                let v = cost(red, green, blue, heavy, w, h, i, t, best)
+                if v < best {
+                    best = v
+                    at = t
+                }
+            }
+        }
+        found[i.to_u64()] = at
+        costs[i.to_u64()] = best
+    }
+    1
+}
+
+/// Every patch over a pixel says what it should be. `trust` is how well each patch fits.
+@export("bn_heal_vote") @overflow(wrap)
+pub fn heal_vote(c: [f32], mut next: [f32], hole: [u8], todo: [i32], found: [i32], trust: [f32], w: i32, h: i32, from: u32, to: u32) -> u32 {
+    let n = (w * h).to_u64()
+    if c.len != n * 3 || next.len != n * 3 || hole.len != n || found.len != n || trust.len != n || to.to_u64() > todo.len { return 0 }
+    for k in from..to {
+        let i = todo[k.to_u64()]
+        if hole[i.to_u64()] == 0 { continue }
+        let x = i % w
+        let y = i / w
+        let r: f32 = 0.0
+        let g: f32 = 0.0
+        let b: f32 = 0.0
+        let sum: f32 = 0.0
+        for v in -REACH..REACH + 1 {
+            if y + v < 0 || y + v >= h { continue }
+            for u in -REACH..REACH + 1 {
+                if x + u < 0 || x + u >= w { continue }
+                let p = ((y + v) * w + x + u).to_u64()
+                if found[p] < 0 { continue }
+                let s = (found[p] - v * w - u).to_u64()
+                let t = trust[p]
+                r += c[s] * t
+                g += c[n + s] * t
+                b += c[n * 2 + s] * t
+                sum += t
+            }
+        }
+        if sum > 0.0 {
+            let one = 1.0 / sum
+            next[i.to_u64()] = r * one
+            next[n + i.to_u64()] = g * one
+            next[n * 2 + i.to_u64()] = b * one
+        }
+    }
+    1
+}

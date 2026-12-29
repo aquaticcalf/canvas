@@ -72,7 +72,7 @@ final class Fx {
     static void apply(int[] px, int w, int h, float[] v, int duoA, int duoB) {
         if (v[BLUR] > 0) blur(px, w, h, Math.max(1, Math.round(v[BLUR] * v[BLUR] * Math.max(w, h) * .06f)));
         if (v[SHARP] > 0) sharpen(px, w, h, v[SHARP] * 1.2f);
-        int[] red = new int[256], green = new int[256], blue = new int[256];
+        float[] curve = new float[768];
         float contrast = v[CONTRAST] < 0 ? 1 + v[CONTRAST] * .7f : 1 + v[CONTRAST] * 1.1f;
         for (int i = 0; i < 256; i++) {
             float t = i / 255f;
@@ -82,50 +82,22 @@ final class Fx {
             t = (float) Math.pow(Math.max(0, t), Math.pow(2, -v[BRIGHT] * 1.1));
             t = (t - .5f) * contrast + .5f;
             t = t * (1 - v[FADE] * .3f) + v[FADE] * .17f;
-            red[i] = clamp(t * (1 + v[WARM] * .16f + v[TINT] * .06f) * 255);
-            green[i] = clamp(t * (1 - v[TINT] * .13f + v[WARM] * .02f) * 255);
-            blue[i] = clamp(t * (1 - v[WARM] * .2f + v[TINT] * .06f) * 255);
+            curve[i] = clamp(t * (1 + v[WARM] * .16f + v[TINT] * .06f) * 255);
+            curve[256 + i] = clamp(t * (1 - v[TINT] * .13f + v[WARM] * .02f) * 255);
+            curve[512 + i] = clamp(t * (1 - v[WARM] * .2f + v[TINT] * .06f) * 255);
         }
         double turn = v[HUE] * Math.PI;
         float cos = (float) Math.cos(turn), sin = (float) Math.sin(turn), sat = 1 + Math.max(-1, v[SAT]);
         float[] m = hue(cos, sin, sat);
         boolean mixed = v[HUE] != 0 || v[SAT] != 0, duo = duoA != 0 || duoB != 0;
-        float edge = v[VIGNETTE], grain = v[GRAIN] * 46;
-        rows(h, (from, to) -> {
-            int seed = from * 7919 + 17;
-            for (int y = from; y < to; y++) {
-                float dy = (y - h * .5f) / (h * .5f);
-                for (int x = 0, i = y * w; x < w; x++, i++) {
-                    int c = px[i], a = c >>> 24;
-                    if (a == 0) continue;
-                    float r = red[c >> 16 & 255], g = green[c >> 8 & 255], b = blue[c & 255];
-                    if (mixed) {
-                        float nr = m[0] * r + m[1] * g + m[2] * b, ng = m[3] * r + m[4] * g + m[5] * b, nb = m[6] * r + m[7] * g + m[8] * b;
-                        r = nr; g = ng; b = nb;
-                    }
-                    if (duo) {
-                        float t = Math.max(0, Math.min(1, (r * .299f + g * .587f + b * .114f) / 255));
-                        r = Color.red(duoA) + (Color.red(duoB) - Color.red(duoA)) * t;
-                        g = Color.green(duoA) + (Color.green(duoB) - Color.green(duoA)) * t;
-                        b = Color.blue(duoA) + (Color.blue(duoB) - Color.blue(duoA)) * t;
-                    }
-                    if (edge != 0) {
-                        float dx = (x - w * .5f) / (w * .5f), d = dx * dx + dy * dy;
-                        float k = d < .35f ? 1 : 1 - edge * .8f * smooth((d - .35f) / 1.5f);
-                        r *= k; g *= k; b *= k;
-                    }
-                    if (grain > 0) {
-                        seed ^= seed << 13; seed ^= seed >>> 17; seed ^= seed << 5;
-                        float k = ((seed & 1023) / 1023f - .5f) * grain;
-                        r += k; g += k; b += k;
-                    }
-                    px[i] = a << 24 | clamp(r) << 16 | clamp(g) << 8 | clamp(b);
-                }
-            }
-        });
+        float[] n = Arrays.copyOf(m, 19);
+        n[9] = mixed ? 1 : 0; n[10] = duo ? 1 : 0;
+        n[11] = Color.red(duoA); n[12] = Color.green(duoA); n[13] = Color.blue(duoA);
+        n[14] = Color.red(duoB) - n[11]; n[15] = Color.green(duoB) - n[12]; n[16] = Color.blue(duoB) - n[13];
+        n[17] = v[VIGNETTE]; n[18] = v[GRAIN] * 46;
+        rows(h, (from, to) -> Pixels.must(Pixels.tone(px, curve, n, w, h, from, to)));
     }
 
-    private static float smooth(float t) { t = Math.max(0, Math.min(1, t)); return t * t * (3 - 2 * t); }
     static int clamp(float v) { return v <= 0 ? 0 : v >= 255 ? 255 : (int) (v + .5f); }
 
     private static float[] hue(float c, float s, float sat) {
@@ -141,27 +113,8 @@ final class Fx {
     static void blur(int[] px, int w, int h, int r) {
         int[] tmp = new int[px.length];
         for (int pass = 0; pass < 3; pass++) {
-            rows(h, (a, b) -> { for (int y = a; y < b; y++) line(px, tmp, y * w, 1, w, r); });
-            rows(w, (a, b) -> { for (int x = a; x < b; x++) line(tmp, px, x, w, h, r); });
-        }
-    }
-
-    private static void line(int[] in, int[] out, int at, int step, int n, int r) {
-        int size = 2 * r + 1, last = at + (n - 1) * step;
-        int a = 0, red = 0, g = 0, b = 0;
-        for (int i = -r; i <= r; i++) {
-            int c = in[at + Math.max(0, Math.min(n - 1, i)) * step], ca = c >>> 24;
-            a += ca; red += (c >> 16 & 255) * ca; g += (c >> 8 & 255) * ca; b += (c & 255) * ca;
-        }
-        for (int i = 0; i < n; i++) {
-            int o = at + i * step;
-            out[o] = a == 0 ? 0 : (a / size) << 24 | Math.min(255, red / a) << 16 | Math.min(255, g / a) << 8 | Math.min(255, b / a);
-            int add = in[Math.min(last, o + (r + 1) * step)], del = in[Math.max(at, o - r * step)];
-            int aa = add >>> 24, da = del >>> 24;
-            a += aa - da;
-            red += (add >> 16 & 255) * aa - (del >> 16 & 255) * da;
-            g += (add >> 8 & 255) * aa - (del >> 8 & 255) * da;
-            b += (add & 255) * aa - (del & 255) * da;
+            rows(h, (a, b) -> Pixels.must(Pixels.blurRows(px, tmp, w, r, a, b)));
+            rows(w, (a, b) -> Pixels.must(Pixels.blurColumns(tmp, px, new int[4 * (b - a)], w, h, r, a, b)));
         }
     }
 

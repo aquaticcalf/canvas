@@ -22,7 +22,7 @@ if [ ! -f "$out/lib/libbloodnative.so" ] || [ -n "$new" ]; then
   (cd "$out/layout" && blood build layout --release --rt-prefix bnl --emit cdylib --target linux-x64 -o "$out/lib/liblayout.so" >/dev/null)
   (cd app && blood build bn_host --release --emit cdylib --target linux-x64 -o "$out/lib/libbloodapp.so" >/dev/null)
   cc -shared -fPIC -O2 -I"$JAVA_HOME/include" -I"$JAVA_HOME/include/linux" -I"$kit/packages/blood-native/ios" -I"$kit/standalone/layout" \
-    "$kit/standalone/android/bridge.c" "$kit/standalone/layout/adapter.c" -L"$out/lib" -lbloodapp -llayout -lm -Wl,-rpath,'$ORIGIN' -o "$out/lib/libbloodnative.so"
+    "$kit/standalone/android/bridge.c" android/pixels.c "$kit/standalone/layout/adapter.c" -L"$out/lib" -lbloodapp -llayout -lm -Wl,-rpath,'$ORIGIN' -o "$out/lib/libbloodnative.so"
 fi
 cp="$(printf '%s:' "$out"/deps/*.jar)$root/.build/zxing.jar"
 "$JAVA_HOME/bin/javac" --release 17 -nowarn -Xlint:-options -cp "$ANDROID_HOME/platforms/android-36/android.jar:$cp" -d "$out/classes" "$kit"/standalone/android/src/dev/bloodnative/tour/*.java android/src/*.java tests/screens/*.java 2>&1 | { grep -v '^Note' || true; }

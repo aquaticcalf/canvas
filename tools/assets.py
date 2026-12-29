@@ -20,7 +20,8 @@ for name, weights in FONTS.items():
         font.save(out / f'fonts/{name}-{w}.ttf')
     notice.append(f'== {name}\n' + (package / 'LICENSE').read_text())
 (out / 'FONT-LICENSES.txt').write_text('\n\n'.join(notice))
-ICONS = '''arrow-left arrow-right undo-2 redo-2 layers share-2 share plus search house layout-template type image shapes pencil palette scaling copy trash lock lock-open eye eye-off crop sliders-horizontal wand-sparkles sparkles
+ICONS = '''play pause film video mic circle-stop audio-lines volume-2 volume-x gauge timer sticker swatch-book folder-plus folder-input upload clapperboard scissors-line-dashed activity list-music message-circle image-play split
+arrow-left arrow-right undo-2 redo-2 layers share-2 share plus search house layout-template type image shapes pencil palette scaling copy trash lock lock-open eye eye-off crop sliders-horizontal wand-sparkles sparkles
 eraser scissors blend droplet contrast sun thermometer chevron-up chevron-down chevron-right chevron-left x check ellipsis ellipsis-vertical folder folder-open download file-text
 text-align-start text-align-center text-align-end align-start-vertical align-center-vertical align-end-vertical align-start-horizontal align-center-horizontal align-end-horizontal align-horizontal-space-around align-vertical-space-around
 italic underline case-upper a-large-small move group ungroup square circle spline face-slightly-smiling frame grid-2x2 camera pipette brush highlighter pen-tool minus replace bring-to-front send-to-back arrow-up arrow-down
@@ -40,7 +41,7 @@ icons, missing = {}, []
 for name in ICONS:
     if name in nodes: icons[name] = [path(t, a) for t, a, *_ in nodes[name]]
     else: missing.append(name)
-icons |= {'flip-x': ['M12 3L12 5', 'M12 9L12 11', 'M12 14L12 16', 'M12 19L12 21', 'M8 6L8 18L2 18Z', 'M16 6L16 18L22 18Z'], 'flip-y': ['M3 12L5 12', 'M9 12L11 12', 'M14 12L16 12', 'M19 12L21 12', 'M6 8L18 8L18 2Z', 'M6 16L18 16L18 22Z'], 'bold': ['M7 4L13 4A4 4 0 0 1 13 12L7 12Z', 'M7 12L14 12A4 4 0 0 1 14 20L7 20Z'], 'half': [art.circle(12, 12, 9), 'M12 3L12 21', 'M12 8L19 8', 'M12 12L20 12', 'M12 16L19 16']}
+icons |= {'music': ['M9 18L9 5L21 3L21 16', art.circle(6, 18, 3), art.circle(18, 16, 3)], 'flip-x': ['M12 3L12 5', 'M12 9L12 11', 'M12 14L12 16', 'M12 19L12 21', 'M8 6L8 18L2 18Z', 'M16 6L16 18L22 18Z'], 'flip-y': ['M3 12L5 12', 'M9 12L11 12', 'M14 12L16 12', 'M19 12L21 12', 'M6 8L18 8L18 2Z', 'M6 16L18 16L18 22Z'], 'bold': ['M7 4L13 4A4 4 0 0 1 13 12L7 12Z', 'M7 12L14 12A4 4 0 0 1 14 20L7 20Z'], 'half': [art.circle(12, 12, 9), 'M12 3L12 21', 'M12 8L19 8', 'M12 12L20 12', 'M12 16L19 16']}
 (out / 'icons.json').write_text(json.dumps(icons, separators=(',', ':')))
 shutil.copy(next(npm.glob('lucide-static-*')) / 'package/LICENSE', out / 'ICON-LICENSE.txt')
 for src, dst in (('enc.q.onnx', 'sam-encoder.onnx'), ('dec.q.onnx', 'sam-decoder.onnx'), ('u2netp.onnx', 'cutout.onnx')): shutil.copy(models / src, out / 'models' / dst)

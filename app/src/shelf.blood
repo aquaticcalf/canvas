@@ -1,0 +1,402 @@
+namespace app
+
+// What happens in the library, on the timeline and with stickers. The rest of the editor is in state.blood.
+
+/// The folder of a path like "shop/summer".
+fn up(path: str) -> str {
+    let parts = path.split("/")
+    let out = ""
+    for i in 0..parts.len() - 1 { out = if out == "" { parts[i].clone() } else { "$out/${parts[i]}" } }
+    out
+}
+fn leaf(path: str) -> str {
+    let parts = path.split("/")
+    parts[parts.len() - 1].clone()
+}
+
+/// The folder new uploads go to, when one is open.
+fn shelf_of(shelf: str) -> str { if shelf.starts_with("f:") { shelf[2..shelf.len()].clone() } else { "" } }
+
+fn State.hush(mut s: State, mut cmds: native.Cmds<Msg>) {
+    if s.hearing != "" { cmds.call("stage", "listen", "[\"\"]") }
+    s.hearing = ""
+}
+
+fn State.sound(s: State) -> Option<u64> {
+    if s.chose != "sound" { return .None }
+    for i in 0..s.doc.sounds.len() { if s.doc.sounds[i].id == s.chose_id { return .Some(i) } }
+    .None
+}
+
+fn State.the_pack(s: State) -> Pack {
+    for p in s.packs { if p.id == s.pack { return p.clone() } }
+    Pack {}
+}
+
+@derive(std.Json)
+struct Now { on: bool = false, page: f64 = 0.0, at: f64 = 0.0, from: f64 = 0.0, to: f64 = 0.0, id: f64 = 0.0, what: str = "" }
+
+priv fn now_of(body: str) -> Now { std.json.decode<Now>(body) catch { _ => Now {} } }
+
+fn part_of(body: str) -> f64 { now_of(body).at }
+
+priv fn State.next_sound(s: State) -> i64 {
+    let top: i64 = 0
+    for x in s.doc.sounds { if x.id > top { top = x.id } }
+    top + 1
+}
+
+/// Puts a sound where the playhead is. A tune of the app goes on until the film ends.
+priv fn lay(mut s: State, p: Heard, kind: str, again: bool, mut cmds: native.Cmds<Msg>) {
+    if p.long <= 0.0 { return }
+    s.step_all()
+    let end = s.doc.long()
+    let at = std.num.clamp(if kind == "voice" || s.from_film { p.at } else { 0.0 }, 0.0, std.num.max(end - 0.5, 0.0))
+    let first = s.next_sound()
+    let volume = if kind == "music" { 0.7 } else { 1.0 }
+    if kind == "voice" {
+        s.doc.sounds.push(Sound { id: first, kind: kind.clone(), src: p.src.clone(), name: p.name.clone(), at, to: p.long, long: p.long, volume })
+        // Nobody should be cut off, so the last page waits for the end of the voice.
+        if at + p.long > end {
+            let last = s.doc.pages.len() - 1
+            s.doc.pages[last].seconds = s.doc.pages[last].long() + at + p.long - end
+        }
+    } else {
+        let n: i64 = 0
+        while n == 0 || again && at + 0.2 < end && n < 40 {
+            let to = if kind == "music" { std.num.min(p.long, end - at) } else { p.long }
+            s.doc.sounds.push(Sound { id: first + n, kind: kind.clone(), src: p.src.clone(), name: p.name.clone(), at, to, long: p.long, volume })
+            at += to
+            n += 1
+        }
+        if kind == "music" {
+            let last = s.doc.sounds.len() - 1
+            s.doc.sounds[last].fade_out = std.num.min(1.0, s.doc.sounds[last].to / 2.0)
+        }
+    }
+    s.chose = "sound"
+    s.chose_id = first
+    s.panel = .Film
+    s.tab = ""
+    s.push_all(mut cmds)
+    cmds.haptic(.Success)
+}
+
+@derive(std.Json)
+struct Heard { src: str = "", name: str = "", long: f64 = 0.0, at: f64 = 0.0 }
+
+fn answered(mut s: State, ask: Ask, body: str, mut cmds: native.Cmds<Msg>) {
+    match ask.method {
+        "folder" | "folder_name" | "folder_drop" => {
+            if ask.about != "" {
+                // The folder was made on the way, for the design that is being moved.
+                s.ask("move", "[${native.quoted(ask.about)},${native.quoted(body)}]", body)
+            } else { s.folder = body.clone() }
+            s.ask("list", "[]", "")
+        }
+        "move" => {
+            s.say(if ask.about == "" { "Moved to your designs" } else { "Moved to ${leaf(ask.about)}" })
+            s.ask("list", "[]", "")
+        }
+        "uploads" => {
+            let got = std.json.decode<Shelved>(body) catch { _ => Shelved {} }
+            s.uploads = got.items.clone()
+            s.shelves = got.folders.clone()
+            if s.shelf.starts_with("f:") && !s.shelves.contains(shelf_of(s.shelf)) { s.shelf = "all" }
+        }
+        "upload_folder" => {
+            if ask.about != "" { s.ask("upload_move", "[${native.quoted(ask.about)},${native.quoted(body)}]", body) } else { s.shelf = "f:$body" }
+            s.ask("uploads", "[]", "")
+        }
+        "upload_folder_drop" | "upload_drop" => {
+            s.say(if ask.method == "upload_drop" { "Deleted from your uploads" } else { "Folder deleted. Its uploads are still here" })
+            s.ask("uploads", "[]", "")
+        }
+        "upload_move" => {
+            s.say(if ask.about == "" { "Moved out of the folder" } else { "Moved to ${ask.about}" })
+            s.ask("uploads", "[]", "")
+        }
+        "use" => {
+            let p = std.json.decode<Photo>(body) catch { _ => return }
+            use_photo(mut s, p, mut cmds)
+        }
+        "brand" => { s.brand = std.json.decode<Brand>(body) catch { _ => Brand {} } }
+        "brand_drop" | "font" => s.ask("brand", "[]", "")
+        "logo" => s.ask("brand", "[]", "")
+        "bring" => s.ask("uploads", "[]", "")
+        "sound" | "songs" => {
+            let p = if ask.method == "songs" {
+                let all = std.json.decode<Vec<Heard>>(body) catch { _ => return }
+                if all.is_empty() { return }
+                all[0].clone()
+            } else { std.json.decode<Heard>(body) catch { _ => return } }
+            lay(mut s, p, if ask.about == "effect" { "effect" } else { "music" }, ask.about == "tune", mut cmds)
+        }
+        "voice" => { s.voicing = true }
+        "voiced" => {
+            let p = std.json.decode<Heard>(body) catch { _ => return }
+            lay(mut s, p, "voice", false, mut cmds)
+        }
+        "packs" => {
+            s.packs = std.json.decode<Vec<Pack>>(body) catch { _ => [] }
+            if s.pack != "" && s.the_pack().id == "" { s.pack = "" }
+        }
+        "sticker" => {
+            let p = std.json.decode<Pack>(body) catch { _ => return }
+            s.pack = p.id.clone()
+            s.ask("packs", "[]", "")
+            cmds.haptic(.Success)
+            let n = p.stickers.len()
+            s.say(if n >= 3 { "Ready for WhatsApp" } else if n == 2 { "Added. 1 more and WhatsApp takes it" } else { "Added. 2 more and WhatsApp takes it" })
+        }
+        "sticker_drop" | "pack_drop" => s.ask("packs", "[]", "")
+        "pack_send" => { if body == "yes" { s.say("Added to WhatsApp") } }
+        _ => ()
+    }
+}
+
+fn refused(mut s: State, ask: Ask, body: str) {
+    match ask.method {
+        "bring" | "logo" | "songs" => {
+            if body.starts_with("Nothing on this phone") { s.say("No app on this phone can open files") }
+            else if body != "" { s.say(if ask.method == "songs" { "Couldn't add that sound. Try a different one" } else { "Couldn't add that file. Try a different one" }) }
+        }
+        "font" => { if body != "" { s.say("That isn't a font this phone can use. Choose a TTF or OTF file") } }
+        "folder" | "folder_name" | "upload_folder" => s.say(if body == "taken" { "There's already something with that name" } else if body == "empty" { "Give the folder a name first" } else { "Couldn't save the folder" })
+        "folder_drop" | "upload_folder_drop" => s.say("Couldn't delete the folder. Everything in it is still there")
+        "move" | "upload_move" => s.say("Couldn't move it. It's still where it was")
+        "upload_drop" | "brand_drop" => s.say("Couldn't delete it")
+        "use" | "sound" => s.say("Couldn't add it to this design")
+        "voice" => s.say(if body == "mic" { "Voice-overs need the microphone. You can allow it in Android's settings" } else { "Another app is using the microphone" })
+        "voiced" => s.say("That was too short to keep")
+        "sticker" => s.say(match body {
+            "stopped" => "Stopped. No sticker was added"
+            "full" => "A pack holds 30 stickers. Start a new one"
+            "kind" => "This pack is for still stickers. Start a new one for moving ones"
+            "heavy" => "Too detailed for a sticker. Try a shorter or simpler page"
+            _ => "Couldn't make the sticker. Your design hasn't changed"
+        })
+        "pack_send" => s.say(match body {
+            "none" => "WhatsApp isn't on this phone. Your pack is saved here"
+            "few" => "WhatsApp needs at least 3 stickers in a pack"
+            "refused" => "WhatsApp didn't accept the pack"
+            _ => "Couldn't open WhatsApp"
+        })
+        _ => ()
+    }
+}
+
+fn more_of(mut s: State, move msg: Msg, mut cmds: native.Cmds<Msg>) {
+    match move msg {
+        .Folder(f) => {
+            s.folder = move f
+            s.search = ""
+        }
+        .FolderMenu(yes) => { s.folder_menu = yes }
+        .Naming(what) => {
+            s.typed = if what == "folder name" { leaf(s.folder) } else { "" }
+            s.folder_menu = false
+            s.naming = move what
+        }
+        .Typed(t) => { s.typed = move t }
+        .Named => {
+            let name = s.typed.trim().clone()
+            if name == "" { return }
+            match s.naming {
+                "folder" => s.ask("folder", "[${native.quoted(if s.moving != "" { "" } else { s.folder })},${native.quoted(name)}]", s.moving.clone())
+                "folder name" => s.ask("folder_name", "[${native.quoted(s.folder)},${native.quoted(name)}]", "")
+                _ => s.ask("upload_folder", "[${native.quoted(name)}]", s.upload.clone())
+            }
+            s.naming = ""
+            s.moving = ""
+            s.upload = ""
+            cmds.blur()
+        }
+        .FolderDrop => {
+            s.folder_menu = false
+            s.ask("folder_drop", "[${native.quoted(s.folder)}]", "")
+        }
+        .Moving(slug) => {
+            s.menu = ""
+            s.moving = move slug
+        }
+        .MoveTo(f) => {
+            s.ask("move", "[${native.quoted(s.moving)},${native.quoted(f)}]", f)
+            s.moving = ""
+        }
+        .Bring(what) => {
+            if s.busy("bring") || s.busy("logo") || s.busy("songs") { return }
+            match what {
+                "logo" => s.ask("logo", "[10,\"logo\",\"photo\"]", "")
+                "song" => s.ask("songs", "[1,\"\",\"sound\"]", "")
+                _ => s.ask("bring", "[20,${native.quoted(shelf_of(s.shelf))},${native.quoted(what)}]", "")
+            }
+        }
+        .Shelf(t) => { s.shelf = move t }
+        .Upload(src) => { s.upload = move src }
+        .UploadTo(f) => {
+            s.ask("upload_move", "[${native.quoted(s.upload)},${native.quoted(f)}]", f)
+            s.upload = ""
+        }
+        .UploadDrop => {
+            s.ask("upload_drop", "[${native.quoted(s.upload)}]", "")
+            s.upload = ""
+        }
+        .ShelfDrop => s.ask("upload_folder_drop", "[${native.quoted(shelf_of(s.shelf))}]", "")
+        .Mixing(i) => {
+            s.mixing = i
+            if i >= 0 && i.to_u64() < s.brand.colors.len() { s.mix = s.brand.colors[i.to_u64()] }
+        }
+        .Mix(hex) => { s.mix = (std.num.parse_i64_radix(if hex.starts_with("#") { hex[1..hex.len()].clone() } else { hex.clone() }, 16) catch { _ => return }) | 0xFF000000 }
+        .MixKeep => {
+            if s.mixing < 0 { return }
+            let i = s.mixing.to_u64()
+            if i < s.brand.colors.len() { s.brand.colors[i] = s.mix } else if !s.brand.colors.contains(s.mix) { s.brand.colors.push(s.mix) }
+            s.mixing = -1
+            s.ask("brand_colors", "[${std.json.encode(s.brand.colors)}]", "")
+        }
+        .MixDrop => {
+            if s.mixing < 0 || s.mixing.to_u64() >= s.brand.colors.len() { return }
+            let _ = s.brand.colors.remove(s.mixing.to_u64()) catch { _ => return }
+            s.mixing = -1
+            s.ask("brand_colors", "[${std.json.encode(s.brand.colors)}]", "")
+        }
+        .FontAdd => { if !s.busy("font") { s.ask("font", "[]", "") } }
+        .BrandDrop(what) => s.ask("brand_drop", "[${native.quoted(what)}]", "")
+
+        .Play => {
+            s.hush(mut cmds)
+            cmds.call("stage", "play", "[]")
+        }
+        .Playing(body) => {
+            let n = now_of(body)
+            s.playing = n.on
+            let page = n.page.to_u64()
+            if page != s.page && page < s.doc.pages.len() {
+                s.page = page
+                s.picked = []
+                if s.panel.needs_layer() { s.panel = .None }
+            }
+        }
+        .Progress(p) => { s.progress = p }
+        .StopFilm => cmds.call("stage", "stop", "[]")
+        .Trimmed(body) => {
+            let n = now_of(body)
+            s.step()
+            s.each { mut l => { if l.clip != "" {
+                l.clip_from = n.from
+                l.clip_to = n.to
+            } } }
+            s.push(mut cmds)
+        }
+        .Chose(body) => {
+            let n = now_of(body)
+            s.chose = n.what.clone()
+            s.chose_id = n.id.to_i64()
+            s.tab = ""
+        }
+        .SoundMoved(body) => {
+            let n = now_of(body)
+            s.chose_id = n.id.to_i64()
+            let .Some(i) = s.sound() else { return }
+            s.step_all()
+            s.doc.sounds[i].at = n.at
+            s.doc.sounds[i].from = n.from
+            s.doc.sounds[i].to = n.to
+            s.push_all(mut cmds)
+        }
+        .PageLong(body) => {
+            let n = now_of(body)
+            let i = n.id.to_u64()
+            if i >= s.doc.pages.len() { return }
+            s.step_all()
+            s.doc.pages[i].seconds = n.at
+            s.push_all(mut cmds)
+        }
+        .PageAuto => {
+            let i = s.chose_id.to_u64()
+            if i >= s.doc.pages.len() { return }
+            s.step_all()
+            s.doc.pages[i].seconds = 0.0
+            s.push_all(mut cmds)
+        }
+        .SoundNum(v) => {
+            let .Some(i) = s.sound() else { return }
+            s.step_all()
+            s.doc.sounds[i].volume = v
+            s.push_all(mut cmds)
+        }
+        .SoundFade => {
+            let .Some(i) = s.sound() else { return }
+            s.step_all()
+            let on = s.doc.sounds[i].fade_in > 0.0
+            let most = (s.doc.sounds[i].to - s.doc.sounds[i].from) / 2.0
+            s.doc.sounds[i].fade_in = if on { 0.0 } else { std.num.min(1.5, most) }
+            s.doc.sounds[i].fade_out = if on { 0.0 } else { std.num.min(1.5, most) }
+            s.push_all(mut cmds)
+            cmds.haptic(.Select)
+        }
+        .SoundTwin => {
+            let .Some(i) = s.sound() else { return }
+            s.step_all()
+            let from = s.doc.sounds[i].clone()
+            let id = s.next_sound()
+            s.doc.sounds.push(Sound { id, at: from.at + from.to - from.from, ..from })
+            s.chose_id = id
+            s.push_all(mut cmds)
+            cmds.haptic(.Light)
+        }
+        .SoundDrop => {
+            let .Some(i) = s.sound() else { return }
+            s.step_all()
+            let _ = s.doc.sounds.remove(i) catch { _ => return }
+            s.chose = ""
+            s.push_all(mut cmds)
+            cmds.haptic(.Light)
+        }
+        .Tune(src, name, kind) => {
+            s.hush(mut cmds)
+            if !s.busy("sound") { s.ask("sound", "[${native.quoted(src)},${native.quoted(name)}]", kind) }
+        }
+        .Hear(src) => {
+            s.hearing = if s.hearing == src { "" } else { src.clone() }
+            cmds.call("stage", "listen", "[${native.quoted(s.hearing)}]")
+        }
+        .Heard => { s.hearing = "" }
+        .Voice => {
+            if s.voicing {
+                s.voicing = false
+                s.ask("voiced", "[]", "")
+            } else if !s.busy("voice") {
+                s.chose = ""
+                s.ask("voice", "[]", "")
+            }
+        }
+        .Lines(n) => { s.lines = n }
+        .Rate(n) => { s.rate = n }
+        .PackPick(id) => {
+            s.pack = move id
+            s.pack_open = false
+        }
+        .PackOpen => { s.pack_open = !s.pack_open }
+        .PackName(t) => { s.pack_name = move t }
+        .PackEmoji(e) => { s.emoji = move e }
+        .Bare => { s.bare = !s.bare }
+        .Edge => { s.edge = !s.edge }
+        .Aloud => { s.aloud = !s.aloud }
+        .StickerMake => {
+            if s.busy("sticker") || s.busy("export") { return }
+            s.progress = 0.0
+            let name = if s.pack_name.trim() == "" { "My stickers" } else { s.pack_name.trim().clone() }
+            let one = if s.all_pages { "-1" } else { "${s.page}" }
+            s.ask("sticker", "[${native.quoted(s.pack)},${native.quoted(name)},${native.quoted(s.emoji)},$one,${s.bare},${s.bare && s.edge},${s.aloud && s.doc.heard()}]", "")
+        }
+        .StickerDrop(file) => s.ask("sticker_drop", "[${native.quoted(s.pack)},${native.quoted(file)}]", "")
+        .PackDrop => {
+            s.ask("pack_drop", "[${native.quoted(s.pack)}]", "")
+            s.pack = ""
+        }
+        .PackSend => { if !s.busy("pack_send") { s.ask("pack_send", "[${native.quoted(s.pack)}]", "") } }
+        _ => ()
+    }
+}

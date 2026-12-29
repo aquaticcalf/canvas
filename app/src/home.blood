@@ -135,7 +135,7 @@ priv fn tabs_of(s: State, mut v: native.View<Msg>, look: Look) {
         v.space("b", native.Style { flex: 2.0 })
         tool(mut v, "looks", "layout-template", "Templates", s.place is .Templates, look, .Go(.Templates))
         v.space("c", native.Style { flex: 2.0 })
-        tool(mut v, "all", "folder", "Designs", s.place is .Designs || s.place is .Trash, look, .Go(.Designs))
+        tool(mut v, "all", "folder", "Designs", s.place is .Designs || s.place is .Trash || s.place is .Uploads || s.place is .Brand, look, .Go(.Designs))
         v.space("d", native.Style { flex: 2.0 })
         v.col("new", native.Style { width: 56.0, height: TARGET, radius: R_CARD, background: look.act, align: .Center, justify: .Center, press_scale: 0.93 }) { mut v => {
             v.on_press(.Sizing(true))
@@ -150,17 +150,33 @@ priv fn matches(name: str, search: str) -> bool { search == "" || name.lower().c
 
 fn designs(s: State, mut v: native.View<Msg>, look: Look) {
     v.col("designs", native.Style { flex: 1.0, background: look.ground }) { mut v => {
-        head(mut v, look) { mut v => {
+        if s.folder == "" { head(mut v, look) { mut v => {
             fill(mut v, "title", "Your designs", .Title, look.ink)
+            round(mut v, "folder", "folder-plus", "New folder", look.ink, .Naming("folder"))
             round(mut v, "trash", "trash", "Trash", look.ink, .Go(.Trash))
-        } }
+        } } } else { under(mut v, leaf(s.folder), "Back", look) { mut v => {
+            round(mut v, "folder", "folder-plus", "New folder in here", look.ink, .Naming("folder"))
+            round(mut v, "more", "ellipsis-vertical", "Rename or delete this folder", look.ink, .FolderMenu(true))
+        } } }
         seek(mut v, s.search, "Search by name", look)
         v.space("gap", native.Style { height: M })
+        let inside: Vec<str> = []
+        for f in s.folders { if s.search == "" && up(f) == s.folder { inside.push(f.clone()) } }
+        if s.search == "" && (s.folder == "" || !inside.is_empty()) {
+            v.strip("folders", native.Style { padding_x: L, gap: S, height: TARGET + M }, BARE) { mut v => {
+                if s.folder == "" {
+                    place_of(mut v, "uploads", "upload", "Uploads", look, .Go(.Uploads))
+                    place_of(mut v, "brand", "swatch-book", "Brand kit", look, .Go(.Brand))
+                }
+                for f in inside { place_of(mut v, "f-$f", "folder", leaf(f), look, .Folder(f.clone())) }
+            } }
+        }
         let found: Vec<u64> = []
-        for i in 0..s.items.len() { if matches(s.items[i].name, s.search) { found.push(i) } }
+        for i in 0..s.items.len() { if matches(s.items[i].name, s.search) && (s.search != "" || s.items[i].folder == s.folder) { found.push(i) } }
         if found.is_empty() && s.ready {
             v.scroll("none", native.Style { flex: 1.0, padding_top: XL }) { mut v => {
-                if s.search == "" { nothing(mut v, "calf", "No designs yet", "Tap + to make your first one.", look) }
+                if s.folder != "" && s.search == "" { nothing(mut v, "", "Nothing in this folder yet", "Tap + to make a design here, or move one in from its … menu.", look) }
+                else if s.search == "" { nothing(mut v, "calf", "No designs yet", "Tap + to make your first one.", look) }
                 else { nothing(mut v, "under", "No designs match “${s.search.trim()}”", "Search looks at names only.", look) }
             } }
         } else {
@@ -169,6 +185,105 @@ fn designs(s: State, mut v: native.View<Msg>, look: Look) {
                 for k in row * n..std.num.min(row * n + n, found.len()) { card(mut v, s.items[found[k]], wide, wide, look) }
             } } }
         }
+        tabs_of(s, mut v, look)
+    } }
+}
+
+/// A place to go to, next to others like it.
+priv fn place_of(mut v: native.View<Msg>, key: str, name: str, label: str, look: Look, msg: Msg) {
+    v.row(key, native.Style { height: TARGET, padding_x: M, gap: S, radius: R_CONTROL, background: look.surface, border_width: 1.0, border_color: look.line, align: .Center, press_scale: 0.96 }) { mut v => {
+        v.on_press(msg.clone())
+        v.label(label)
+        icon(mut v, "icon", name, 20.0, look.act)
+        v.lines("name", label, 1, native.Style { max_width: 160.0, ..words(mut v, .Label, look.ink) })
+    } }
+}
+
+/// The bar of a screen that was opened from another one.
+priv fn under(mut v: native.View<Msg>, title: str, back: str, look: Look, body: |mut native.View<Msg>| -> ()) {
+    v.row("head", native.Style { height: BAR + v.env.top, padding_top: v.env.top, padding_left: XS, padding_right: XS, align: .Center }) { mut v => {
+        round(mut v, "back", "arrow-left", back, look.ink, .Back)
+        fill(mut v, "title", title, .Title, look.ink)
+        body(mut v)
+    } }
+}
+
+/// Everything that was ever added, for all designs.
+fn uploads(s: State, mut v: native.View<Msg>, look: Look) {
+    v.col("uploads", native.Style { flex: 1.0, background: look.ground }) { mut v => {
+        under(mut v, "Uploads", "Back to your designs", look) { mut v => {
+            round(mut v, "folder", "folder-plus", "New folder", look.ink, .Naming("shelf"))
+            round(mut v, "song", "music", "Add a sound", look.ink, .Bring("sound"))
+        } }
+        v.row("from", native.Style { padding_x: L, padding_bottom: S }) { mut v => button(mut v, "add", "image-plus", "Add photos, videos or GIFs", .Main, look, .Bring("media")) }
+        let all: Vec<Photo> = []
+        for p in s.uploads { if s.shelf == "all" || s.shelf == "sounds" && p.clip == "sound" || p.folder != "" && s.shelf == "f:${p.folder}" { all.push(p.clone()) } }
+        v.strip("shelves", native.Style { padding_x: L, gap: S, height: CHIP + M }, BARE) { mut v => {
+            chip(mut v, "all", "All", s.shelf == "all", look, .Shelf("all"))
+            chip(mut v, "sounds", "Sounds", s.shelf == "sounds", look, .Shelf("sounds"))
+            for f in s.shelves { chip(mut v, "f-$f", f, s.shelf == "f:$f", look, .Shelf("f:$f")) }
+        } }
+        if s.shelf.starts_with("f:") { v.row("shelf", native.Style { padding_x: L, height: CHIP + S }) { mut v => chip(mut v, "drop", "Delete this folder", false, look, .ShelfDrop) } }
+        if all.is_empty() {
+            v.scroll("none", native.Style { flex: 1.0, padding_top: XL }) { mut v => nothing(mut v, if s.shelf == "all" { "calf" } else { "" }, "Nothing here yet", "What you add is copied to ~/.aquaticcalf/canvas/.library and can go into any design.", look) }
+        } else {
+            let (n, wide) = columns(v.env)
+            let across = n + 1
+            let side = (wide * n.to_f32() + M * (n - 1).to_f32() - S * n.to_f32()) / across.to_f32()
+            v.list("list", (all.len() + across - 1) / across, side + S, native.Style { flex: 1.0, padding_x: L, padding_bottom: v.env.bottom + TABS + L }) { mut v, row => v.row("row", native.Style { gap: S }) { mut v => {
+                for k in row * across..std.num.min(row * across + across, all.len()) {
+                    let p = all[k].clone()
+                    v.col(p.src, native.Style { press_scale: 0.96 }) { mut v => {
+                        v.on_press(.Upload(p.src.clone()))
+                        v.label(p.name)
+                        thumb(mut v, p, side, look)
+                    } }
+                }
+            } } }
+        }
+        tabs_of(s, mut v, look)
+    } }
+}
+
+/// The colors, fonts and logos that belong to someone. Every design offers them first.
+fn brand(s: State, mut v: native.View<Msg>, look: Look) {
+    v.col("brand", native.Style { flex: 1.0, background: look.ground }) { mut v => {
+        under(mut v, "Brand kit", "Back to your designs", look) { _ => () }
+        v.scroll("list", native.Style { flex: 1.0, padding_bottom: v.env.bottom + TABS + XL }) { mut v => {
+            v.test_id("brand")
+            legend(mut v, "colors", "Colors", look)
+            v.row("swatches", native.Style { padding_x: M, wrap: true }) { mut v => {
+                for i in 0..s.brand.colors.len() { swatch(mut v, "c$i", "Change #${hex(s.brand.colors[i])}", tone(s.brand.colors[i]), false, look, .Mixing(i.to_i64())) }
+                round(mut v, "add", "plus", "Add a color", look.act, .Mixing(s.brand.colors.len().to_i64()))
+            } }
+            v.space("gap-a", native.Style { height: L })
+            legend(mut v, "fonts", "Fonts", look)
+            for f in s.brand.fonts {
+                v.row(f.key, native.Style { height: ROW, padding_left: L, padding_right: XS, align: .Center }) { mut v => {
+                    show(mut v, "art", "font", f.key, f.name, look.ink, 0.0, native.Style { flex: 1.0, height: 44.0 })
+                    round(mut v, "drop", "x", "Remove ${f.name}", look.soft, .BrandDrop(f.key.clone()))
+                } }
+            }
+            entry(mut v, "font", "plus", "Add a font file", look, .FontAdd)
+            v.space("gap-b", native.Style { height: L })
+            legend(mut v, "logos", "Logos", look)
+            v.row("pictures", native.Style { padding_x: L, padding_top: S, gap: S, wrap: true }) { mut v => {
+                for p in s.brand.logos { v.col(p.src, native.Style { width: 96.0, height: 96.0, radius: R_CARD, background: PAPER, align: .Center, justify: .Center }) { mut v => {
+                    show(mut v, "art", "whole", p.src, "", native.CLEAR, 0.0, native.Style { width: 80.0, height: 80.0 })
+                    v.col("drop", native.Style { position: .Absolute, right: XS, top: XS, width: XL, height: XL, radius: M, background: NIGHT.fade(0.72), align: .Center, justify: .Center, press_area: S }) { mut v => {
+                        v.on_press(.BrandDrop(p.src.clone()))
+                        v.label("Remove ${p.name}")
+                        icon(mut v, "icon", "x", 14.0, MILK)
+                    } }
+                } } }
+                v.col("add", native.Style { width: 96.0, height: 96.0, radius: R_CARD, background: look.well, align: .Center, justify: .Center, press_scale: 0.95 }) { mut v => {
+                    v.on_press(.Bring("logo"))
+                    v.label("Add a logo")
+                    icon(mut v, "icon", "plus", 24.0, look.ink)
+                } }
+            } }
+            v.col("note", native.Style { padding: L }) { mut v => tell(mut v, "text", "Your brand comes first when you pick a color or a font. Removing something here doesn't change designs that use it.", .Note, look.soft) }
+        } }
         tabs_of(s, mut v, look)
     } }
 }

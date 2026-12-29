@@ -126,6 +126,8 @@ public class Screens {
         until("home", () -> has("New Square post")); settle(500);
         slide(size + " home", wrong); tap("Create a design"); slide(size + " sizes", wrong); tap("Close");
         tap("Templates"); slide(size + " templates", wrong); tap("Designs"); slide(size + " designs", wrong);
+        tap("Uploads"); slide(size + " uploads", wrong); tap("New folder"); slide(size + " name", wrong); tap("Close"); tap("Back to your designs");
+        tap("Brand kit"); slide(size + " brand", wrong); tap("Add a color"); slide(size + " mix", wrong); tap("Save"); Assert.assertTrue(has("Change #0B4DDB")); tap("Back to your designs");
         none(wrong);
     }
     /** Every panel, for each kind of layer. */
@@ -139,8 +141,8 @@ public class Screens {
         for (String n : names) { tap(n); settle(300); slide(size + " " + n, wrong); tap("Done"); settle(200); }
         none(wrong);
     }
-    static final String[] PAGE = {"Elements", "Text", "Photos", "Draw", "Background", "Pages", "Resize", "Layers"}, TEXT = {"Font", "Color", "Style", "Effects", "Shadow", "Opacity", "Position"},
-        PHOTO = {"Filters", "Adjust", "Crop", "Edges", "Erase", "Shadow", "Opacity", "Position", "More"}, SHAPE = {"Color", "Border", "Shadow", "Opacity", "Position", "Save or share"};
+    static final String[] PAGE = {"Elements", "Text", "Uploads", "Draw", "Timeline", "Music", "Background", "Pages", "Resize", "Layers"}, TEXT = {"Font", "Color", "Style", "Effects", "Shadow", "Opacity", "Position"},
+        PHOTO = {"Filters", "Adjust", "Crop", "Edges", "Magic eraser", "Brush", "Animate", "Shadow", "Opacity", "Position", "More"}, SHAPE = {"Color", "Border", "Shadow", "Opacity", "Position", "Save or share"};
     @Test public void bigOutside() { outsidePages("big"); }
     @Test public void bigPage() { panels("big", "empty", PAGE); }
     @Test public void bigText() { panels("big", "text", TEXT); }
@@ -354,7 +356,7 @@ public class Screens {
 
     /** Adds a photo the way the phone's picker would. */
     void add(File photo) {
-        tap("Photos"); tap(has("Add from your phone") ? "Add from your phone" : "Choose a photo");
+        tap("Uploads"); tap(has("Add from your phone") ? "Add from your phone" : "Choose from your phone");
         android.net.Uri uri = android.net.Uri.parse("content://photos/" + photo.getName());
         try { Shadows.shadowOf(app.getContentResolver()).registerInputStreamSupplier(uri, () -> { try { return new FileInputStream(photo); } catch (IOException e) { throw new UncheckedIOException(e); } }); } catch (RuntimeException e) { throw e; }
         org.robolectric.shadows.ShadowActivity.IntentForResult asked = Shadows.shadowOf(app).getNextStartedActivityForResult();
@@ -395,8 +397,71 @@ public class Screens {
         tap("Adjust"); shot("adjust"); tap("Auto"); settle(900); shot("auto");
     }
 
+    /** The view whose name starts like this. A slider tells its value after its name. */
+    View like(View v, String start) {
+        if (v.getContentDescription() != null && v.getContentDescription().toString().startsWith(start) && v.getWidth() > 0) return v;
+        if (v instanceof ViewGroup) for (int i = 0; i < ((ViewGroup) v).getChildCount(); i++) { View got = like(((ViewGroup) v).getChildAt(i), start); if (got != null) return got; }
+        return null;
+    }
+    void slideTo(String name, float part) { Rect r = box(like(root, name)); drag(r.left + 24, r.bottom - 40, r.left + r.width() * part, r.bottom - 40); }
+
+    /** A white edge around a cutout hugs it at every width, and one around a whole photo frames it. */
+    @Test public void outline() {
+        begin(); tap("Background"); tap("#3F51D1"); tap("Done"); add(photo("chelsea.png"));
+        tap("Edges"); slideTo("Outline", .3f); Assert.assertTrue(layer(1).outlineW > 8); settle(500); shot("outline-photo"); tap("Undo"); tap("Done");
+        tap("Cut out"); until("the cutout", () -> !layer(1).mask.isEmpty()); settle(500);
+        tap("Edges");
+        for (float part : new float[]{.1f, .35f, 1f}) { slideTo("Sticker outline", part); settle(900); shot("outline-" + Math.round(part * 100)); }
+        tap("Undo"); tap("Done"); tap("Crop"); Doc.Layer l = layer(1); dragPage(l.x + l.w / 2, l.y + l.h / 2, l.x + l.w * .2f, l.y + l.h * .2f); tap("Done cropping"); settle(900); shot("outline-crop");
+    }
+
+    /** Taps a cup away. */
+    @Test public void wipe() {
+        begin(); add(photo("coffee.png")); String src = layer(1).src;
+        tap("Magic eraser"); until("the photo to be read", () -> Stage.live.magic.state.equals("ready")); shot("wipe-ready");
+        Doc.Layer l = layer(1); tapPage(l.x - l.w / 2 + l.w * .5f, l.y - l.h / 2 + l.h * .45f);
+        until("a piece", () -> Stage.live.magic.state.equals("found")); settle(300); tap("Whole"); settle(300); shot("wipe-found");
+        tap("Erase"); until("the healing", () -> !layer(1).src.equals(src)); settle(900); shot("wipe-done"); Assert.assertEquals(1, layers());
+        until("the next thing to erase", () -> Stage.live.magic.state.equals("ready"));
+    }
+
+    @Test public void folders() throws Exception {
+        begin(); tap("Back to your designs"); until("home", () -> has("Settings")); settle(400); if (has("Not now")) tap("Not now");
+        tap("Designs"); tap("More for Square post"); shot("menu-move"); tap("Move to a folder"); shot("move"); tap("New folder");
+        ((EditText) typing(root)).setText("Moo things"); settle(200); shot("folder-name"); tap("Create folder"); settle(900); shot("folder-root");
+        Assert.assertTrue(new File(home, "Moo things/square-post/design.json").exists());
+        tap("Moo things"); settle(500); shot("folder-in"); Assert.assertTrue(has("Square post, design"));
+        tap("Rename or delete this folder"); shot("folder-menu"); tap("Delete folder"); settle(900);
+        Assert.assertTrue(new File(home, "square-post/design.json").exists());
+    }
+    static View typing(View v) { if (v instanceof EditText && v.getWidth() > 0) return v; if (v instanceof ViewGroup) for (int i = ((ViewGroup) v).getChildCount() - 1; i >= 0; i--) { View got = typing(((ViewGroup) v).getChildAt(i)); if (got != null) return got; } return null; }
+
+    /** Music on the timeline, animations, and the panel for stickers. */
+    @Test public void film() throws Exception {
+        begin(); tap("Text"); tap("Add a big title"); settle(300); if (has("Done")) tap("Done");
+        tap("Animate"); shot("animate"); tap("Pop"); settle(1500); tap("Timing"); shot("timing"); tap("Done"); tap("Done with this layer");
+        tap("Music"); shot("music"); tap("Done"); if (has("Done")) tap("Done");
+        // There is nothing here that can read a sound, so the design gets one while nobody looks. tests/device tries the real thing.
+        tap("Back to your designs"); until("home", () -> has("Settings")); if (has("Not now")) tap("Not now"); settle(900);
+        File f = new File(home, "square-post/design.json");
+        org.json.JSONObject d = new org.json.JSONObject(read(f));
+        d.put("sounds", new org.json.JSONArray("[{\"id\":1,\"kind\":\"music\",\"src\":\"assets/a.ogg\",\"name\":\"Sunny side\",\"at\":0,\"from\":0,\"to\":5,\"long\":17,\"volume\":0.7,\"fade_in\":0,\"fade_out\":1},{\"id\":2,\"kind\":\"voice\",\"src\":\"assets/b.m4a\",\"name\":\"Voice-over\",\"at\":0.6,\"from\":0,\"to\":2,\"long\":2,\"volume\":1,\"fade_in\":0,\"fade_out\":0}]"));
+        Files.write(f.toPath(), d.toString().getBytes("UTF-8"));
+        tap("Square post, design"); until("the editor", () -> has("Elements")); settle(500); shot("playable");
+        tap("Timeline"); settle(500); shot("timeline");
+        Rect r = box(find(root, "Timeline")); tap(r.left + r.width() * .6f, r.top + (24 + 52 + 8 + 18) * app.getResources().getDisplayMetrics().density); shot("timeline-sound"); r = box(find(root, "Timeline"));
+        tap(r.left + r.width() * .6f, r.top + (24 + 26) * app.getResources().getDisplayMetrics().density); shot("timeline-page"); tap("Done");
+        tap("Save or share"); shot("export-film"); tap("GIF"); shot("export-gif"); tap("Make WhatsApp stickers"); settle(400); shot("stickers");
+        // A pack from another day is in the drop-down.
+        File pack = new File(home, ".library/stickers/moo"); pack.mkdirs();
+        Files.write(new File(pack, "a.webp").toPath(), Files.readAllBytes(photo("chelsea.png").toPath()));
+        Files.write(new File(pack, "pack.json").toPath(), "{\"id\":\"moo\",\"name\":\"Moo moods\",\"publisher\":\"Calf Canvas\",\"version\":3,\"moving\":false,\"stickers\":[{\"file\":\"a.webp\",\"emoji\":\"X\",\"text\":\"Cat\"}]}".getBytes("UTF-8"));
+        tap("Done"); tap("Save or share"); tap("Make WhatsApp stickers"); settle(500);
+        tap("Pack: New pack"); settle(300); shot("sticker-packs"); tap("Moo moods, 1 of 30, still"); settle(400); shot("sticker-old"); Assert.assertTrue(has("Pack: Moo moods"));
+    }
+
     @Test public void heal() {
-        begin(); add(photo("coffee.png")); tap("Erase"); shot("brush");
+        begin(); add(photo("coffee.png")); tap("Brush"); shot("brush");
         Doc.Layer l = layer(1); String src = l.src;
         dragPage(l.x + l.w * .15f, l.y + l.h * .28f, l.x + l.w * .24f, l.y + l.h * .12f); 
         until("the healing", () -> !layer(1).src.equals(src)); settle(500); shot("healed");

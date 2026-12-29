@@ -1,0 +1,9 @@
+{"name":"Film","width":640,"height":640,"pages":[
+{"id":1,"color":4278930907,"seconds":2,"layers":[
+ {"id":1,"kind":"image","clip":"video","src":"assets/talk.mp4","clip_from":0.5,"clip_to":2.5,"volume":0.3,"x":320,"y":320,"w":560,"h":315,"radius":0.3},
+ {"id":2,"kind":"text","text":"Moo","font":"gabarito","bold":true,"size":120,"fill":4294967295,"x":320,"y":110,"w":600,"enter":"pop"}]},
+{"id":2,"color":4294967295,"layers":[
+ {"id":1,"kind":"image","clip":"gif","src":"assets/ball.gif","clip_from":0,"clip_to":1,"x":320,"y":320,"w":600,"h":600},
+ {"id":2,"kind":"emoji","text":"🐮","x":320,"y":520,"w":160,"h":160,"sway":"wiggle"}]},
+{"id":3,"color":4294951199,"seconds":1,"layers":[{"id":1,"kind":"shape","shape":"star","fill":4278930907,"x":320,"y":320,"w":400,"h":400}]}],
+"sounds":[{"id":1,"kind":"music","src":"assets/tone.mp3","name":"Tone","at":0,"from":0,"to":3,"long":3,"volume":0.5,"fade_in":0.5,"fade_out":0.5}]}

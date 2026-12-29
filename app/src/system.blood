@@ -323,6 +323,7 @@ priv fn slid(key: str, body: str) -> Msg {
     let n = said(body).value
     match key {
         "thick" => .Thick(n)
+        "sound" => .SoundNum(n)
         "page_dim" => .PageNum("dim", n)
         "page_angle" => .PageNum("angle", n)
         _ => .Num(key.clone(), n)

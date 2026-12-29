@@ -324,3 +324,95 @@ pub fn heal_vote(c: [f32], mut next: [f32], hole: [u8], todo: [i32], found: [i32
     }
     1
 }
+
+/// A video frame to pixels: smaller, turned upright, and in the screen's colours.
+/// `n` is the width and height in the file, the steps between rows and dots for light and for colour,
+/// the width and height wanted, the turn, which colours, full range?, the byte of a dot that counts, and where the picture starts.
+@export("bn_frame") @overflow(wrap)
+pub fn frame(ys: [u8], us: [u8], vs: [u8], mut px: [u32], n: [i32], from: u32, to: u32) -> u32 {
+    if n.len < 14 { return 0 }
+    let w = n[0]; let h = n[1]; let dw = n[6]; let dh = n[7]
+    if w < 1 || h < 1 || dw < 1 || dh < 1 || to.to_i32() > dh || (dw * dh).to_u64() > px.len { return 0 }
+    let row = n[2]; let dot = n[3]; let crow = n[4]; let cdot = n[5]
+    let turn = n[8]; let kind = n[9]; let full = n[10] != 0; let byte0 = n[11]; let left = n[12]; let top = n[13]
+    let last = (top + h - 1) * row + (left + w - 1) * dot + byte0
+    let clast = ((top + h - 1) / 2) * crow + ((left + w - 1) / 2) * cdot + byte0
+    if last.to_i64() >= ys.len.to_i64() || clast.to_i64() >= us.len.to_i64() || clast.to_i64() >= vs.len.to_i64() { return 0 }
+    // How much each colour part adds, times 65536.
+    let k: i32 = if full { 65536 } else { 76309 }
+    // 1 is HD (BT.709), 6 is HDR phones (BT.2020), the rest is the old television kind (BT.601).
+    let rv: i32 = if kind == 6 { 96639 } else if kind == 1 { 103206 } else { 91881 }
+    let gu: i32 = if kind == 6 { 10784 } else if kind == 1 { 12276 } else { 22554 }
+    let gv: i32 = if kind == 6 { 37444 } else if kind == 1 { 30679 } else { 46802 }
+    let bu: i32 = if kind == 6 { 123299 } else if kind == 1 { 121609 } else { 116130 }
+    if !full { rv = rv / 224 * 255; gu = gu / 224 * 255; gv = gv / 224 * 255; bu = bu / 224 * 255 }
+    let base: i32 = if full { 0 } else { 16 }
+    let aside = turn == 90 || turn == 270
+    let stepx = ((if aside { h } else { w }).to_i64() << 16) / dw.to_i64()
+    let stepy = ((if aside { w } else { h }).to_i64() << 16) / dh.to_i64()
+    let soft = stepx > 90000 || stepy > 90000
+    for oy in from.to_i32()..to.to_i32() {
+        let at = (oy * dw).to_u64()
+        let along = ((oy.to_i64() * stepy + stepy / 2) >> 16).to_i32()
+        let along2 = ((oy.to_i64() * stepy) >> 16).to_i32()
+        for ox in 0..dw {
+            let across = ((ox.to_i64() * stepx + stepx / 2) >> 16).to_i32()
+            let sx = if turn == 90 { along } else if turn == 180 { w - 1 - across } else if turn == 270 { w - 1 - along } else { across }
+            let sy = if turn == 90 { h - 1 - across } else if turn == 180 { h - 1 - along } else if turn == 270 { across } else { along }
+            let line = (top + sy) * row + byte0
+            let y = ys[(line + (left + sx) * dot).to_u64()].to_i32()
+            if soft {
+                // Four dots stand for the ones that are left out, so fine lines don't flicker.
+                let across2 = ((ox.to_i64() * stepx) >> 16).to_i32()
+                let sx2 = if turn == 90 { along2 } else if turn == 180 { w - 1 - across2 } else if turn == 270 { w - 1 - along2 } else { across2 }
+                let sy2 = if turn == 90 { h - 1 - across2 } else if turn == 180 { h - 1 - along2 } else if turn == 270 { across2 } else { along2 }
+                let line2 = (top + sy2) * row + byte0
+                y = (y + ys[(line + (left + sx2) * dot).to_u64()].to_i32() + ys[(line2 + (left + sx) * dot).to_u64()].to_i32() + ys[(line2 + (left + sx2) * dot).to_u64()].to_i32() + 2) >> 2
+            }
+            let c = (((top + sy) >> 1) * crow + ((left + sx) >> 1) * cdot + byte0).to_u64()
+            let u = us[c].to_i32() - 128
+            let q = vs[c].to_i32() - 128
+            let l = (y - base) * k + 32768
+            let r = (l + rv * q) >> 16
+            let g = (l - gu * u - gv * q) >> 16
+            let b = (l + bu * u) >> 16
+            if r < 0 { r = 0 }
+            if r > 255 { r = 255 }
+            if g < 0 { g = 0 }
+            if g > 255 { g = 255 }
+            if b < 0 { b = 0 }
+            if b > 255 { b = 255 }
+            px[at + ox.to_u64()] = 0xff000000 | (r << 16 | g << 8 | b).to_u32()
+        }
+    }
+    1
+}
+
+/// Pixels to a video frame, for the encoder. `n` is the width, the height, and the steps between rows and dots for light and for colour.
+/// `from` and `to` are rows and have to be even.
+@export("bn_planes") @overflow(wrap)
+pub fn planes(px: [u32], mut ys: [u8], mut us: [u8], mut vs: [u8], n: [i32], from: u32, to: u32) -> u32 {
+    if n.len < 6 { return 0 }
+    let w = n[0]; let h = n[1]; let row = n[2]; let dot = n[3]; let crow = n[4]; let cdot = n[5]
+    if w < 2 || h < 2 || to.to_i32() > h || (w * h).to_u64() > px.len { return 0 }
+    if ((h - 1) * row + (w - 1) * dot).to_u64() >= ys.len || ((h / 2 - 1) * crow + (w / 2 - 1) * cdot).to_u64() >= us.len || ((h / 2 - 1) * crow + (w / 2 - 1) * cdot).to_u64() >= vs.len { return 0 }
+    for y in from.to_i32()..to.to_i32() {
+        for x in 0..w {
+            let c = px[(y * w + x).to_u64()]
+            let r = (c >> 16 & 255).to_i32(); let g = (c >> 8 & 255).to_i32(); let b = (c & 255).to_i32()
+            ys[(y * row + x * dot).to_u64()] = ((1081344 + 11966 * r + 40254 * g + 4064 * b) >> 16).to_u8()
+        }
+        if y % 2 == 1 { continue }
+        for x in 0..w / 2 {
+            let i = (y * w + x * 2).to_u64()
+            let a = px[i]; let c = px[i + 1]; let d = px[i + w.to_u64()]; let e = px[i + w.to_u64() + 1]
+            let r = ((a >> 16 & 255) + (c >> 16 & 255) + (d >> 16 & 255) + (e >> 16 & 255)).to_i32()
+            let g = ((a >> 8 & 255) + (c >> 8 & 255) + (d >> 8 & 255) + (e >> 8 & 255)).to_i32()
+            let b = ((a & 255) + (c & 255) + (d & 255) + (e & 255)).to_i32()
+            let at = (y / 2 * crow + x * cdot).to_u64()
+            us[at] = ((33685504 - 6596 * r - 22189 * g + 28784 * b) >> 18).to_u8()
+            vs[at] = ((33685504 + 28784 * r - 26145 * g - 2639 * b) >> 18).to_u8()
+        }
+    }
+    1
+}

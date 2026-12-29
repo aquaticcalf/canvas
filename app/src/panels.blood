@@ -8,11 +8,15 @@ fn panel_height(s: State, env: native.Env) -> f32 {
     let tiles = tile_height(env)
     let l = s.layer()
     let body: f32 = match s.panel {
-        .Elements | .Layers | .Font | .More | .Text | .Photos | .Size => half
-        .Color | .Page => PICKS + if s.tab == "own" { HUE + if fades(s, l) { TARGET + M } else { 0.0 } } else if s.tab == "fade" { TARGET + S + S + SLIDER } else if s.tab == "photo" { SLIDER + S } else { words * 2.0 + TARGET * 3.0 + S }
+        .Elements | .Layers | .Font | .More | .Text | .Photos | .Size | .Music | .Stickers => half
+        .Film => TAPE + S + TOOL + if s.chose == "sound" { SLIDER } else { 0.0 }
+        .Clip => CUT + S + PICKS + if l.clip == "video" { SLIDER } else { 0.0 }
+        .Motion => PICKS + if s.tab == "when" { SLIDER * 2.0 } else { tiles }
+        .Wipe => XL + S + PICKS + TARGET
+        .Color | .Page => PICKS + if s.tab == "own" { HUE + if fades(s, l) { TARGET + M } else { 0.0 } } else if s.tab == "fade" { TARGET + S + S + SLIDER } else if s.tab == "photo" { SLIDER + S } else { words * 2.0 + TARGET * 3.0 + S + if s.brand.colors.is_empty() { 0.0 } else { words + TARGET + S } }
         .Effect => tiles + S + SLIDER + if l.effect != "" { SLIDER + TARGET } else { 0.0 }
         .Style => TARGET * 2.0 + S * 2.0 + SLIDER * 2.0
-        .Export => 32.0 * grown(env) + CHIP * 2.0 + M * 2.0 + ROW * (if s.doc.pages.len() > 1 { 2.0 } else { 1.0 }) + S + TARGET
+        .Export => 32.0 * grown(env) + CHIP * 2.0 + M * 2.0 + ROW * (if s.format == "mp4" { 1.0 } else if s.format == "gif" || s.doc.pages.len() == 1 { 2.0 } else { 3.0 }) + S + TARGET
         .Shadow => ROW + if l.shadow { SLIDER * 2.0 + TARGET } else { 0.0 }
         .Outline => SLIDER * 2.0 + TARGET
         .Border | .Shape => SLIDER + (if l.kind != "draw" { PICKS } else { 0.0 }) + if l.kind == "shape" { TARGET + if l.rounds() { SLIDER } else { 0.0 } } else { 0.0 }
@@ -42,7 +46,13 @@ priv fn name_of(p: Panel) -> str {
     match p {
         .Elements => "Elements"
         .Text => "Text"
-        .Photos => "Photos"
+        .Photos => "Uploads"
+        .Wipe => "Magic eraser"
+        .Film => "Timeline"
+        .Music => "Music and sounds"
+        .Clip => "Trim"
+        .Motion => "Animate"
+        .Stickers => "WhatsApp stickers"
         .Draw => "Draw"
         .Page => "Background"
         .Size => "Resize"
@@ -64,7 +74,7 @@ priv fn name_of(p: Panel) -> str {
         .Write => "Edit text"
         .Crop => "Crop"
         .Magic => "Lift a piece out"
-        .Brush => "Erase"
+        .Brush => "Brush"
         .Export => "Save or share"
         .Rename => "Name"
         .None => ""
@@ -79,9 +89,10 @@ fn panel(s: State, mut v: native.View<Msg>, look: Look, tall: f32) {
                 chip(mut v, "auto", "Auto", false, look, .Auto)
                 chip(mut v, "reset", "Reset all", false, look, .Plain)
             }
-            .Magic => { if s.lift.state == "found" { chip(mut v, "clear", "Start over", false, look, .LiftDo("clear", 0)) } }
+            .Magic | .Wipe => { if s.lift.state == "found" { chip(mut v, "clear", "Start over", false, look, .LiftDo("clear", 0)) } }
             .Photos => round(mut v, "camera", "camera", "Take a photo", look.ink, .Camera)
             .Layers => round(mut v, "many", "square-dashed-mouse-pointer", "Choose more layers", if s.many { look.act } else { look.ink }, .Many)
+            .Film => round(mut v, "play", if s.playing { "pause" } else { "play" }, if s.playing { "Pause" } else { "Play" }, look.act, .Play)
             _ => ()
         }
         round(mut v, "done", "check", "Done", look.act, if s.panel is .Crop { .Cropped } else { .Back })
@@ -90,14 +101,16 @@ fn panel(s: State, mut v: native.View<Msg>, look: Look, tall: f32) {
         let key = "body-${name_of(s.panel)}"
         match s.panel {
             // These bring their own scroll.
-            .Elements | .Layers | .Font | .Text | .Photos | .Size | .More => v.col(key, native.Style { flex: 1.0 }) { mut v => match s.panel {
+            .Elements | .Layers | .Font | .Text | .Photos | .Size | .More | .Music | .Stickers => v.col(key, native.Style { flex: 1.0 }) { mut v => match s.panel {
                 .Elements => elements(s, mut v, look)
                 .Text => texts(mut v, look)
                 .Photos => photos(s, mut v, look)
                 .Size => sizes(s, mut v, look)
+                .Music => music(s, mut v, look)
+                .Stickers => stickers(s, mut v, look)
                 .Layers => layers(s, mut v, look)
                 .More => more(s, l, mut v, look)
-                _ => fonts(l, mut v, look)
+                _ => fonts(s, l, mut v, look)
             } }
             _ => v.scroll_with(key, native.Style { flex: 1.0, padding_bottom: std.num.max(v.env.bottom, v.env.keyboard) + L }, BARE) { mut v => match s.panel {
                 .Draw => drawing(s, mut v, look)
@@ -114,7 +127,10 @@ fn panel(s: State, mut v: native.View<Msg>, look: Look, tall: f32) {
                 .Effect => effects(l, mut v, look)
                 .Write => write(l, mut v, look)
                 .Crop => crop(mut v, look)
-                .Magic => magic(s, mut v, look)
+                .Magic | .Wipe => magic(s, mut v, look)
+                .Film => film(s, mut v, look)
+                .Clip => cut(l, mut v, look)
+                .Motion => motion(s, l, mut v, look)
                 .Brush => brush(s, mut v, look)
                 .Export => export(s, mut v, look)
                 .Rename => rename(s, mut v, look)
@@ -124,14 +140,14 @@ fn panel(s: State, mut v: native.View<Msg>, look: Look, tall: f32) {
     } }
 }
 
-priv fn tabs(s: State, mut v: native.View<Msg>, list: [(str, str)], look: Look) {
+fn tabs(s: State, mut v: native.View<Msg>, list: [(str, str)], look: Look) {
     v.strip("tabs", native.Style { padding_x: L, gap: S, height: PICKS }, BARE) { mut v => {
         for (key, label) in list { chip(mut v, key, label, s.tab == key, look, .Tab(key.clone())) }
     } }
 }
 
 /// A tap target with a picture in it.
-priv fn cell(mut v: native.View<Msg>, key: str, side: f32, label: str, look: Look, msg: Msg, body: |mut native.View<Msg>| -> ()) {
+fn cell(mut v: native.View<Msg>, key: str, side: f32, label: str, look: Look, msg: Msg, body: |mut native.View<Msg>| -> ()) {
     v.col(key, native.Style { width: side, height: side, radius: R_CONTROL, align: .Center, justify: .Center, press_scale: 0.92, press_background: look.well }) { mut v => {
         v.on_press(msg.clone())
         v.label(label)
@@ -140,7 +156,7 @@ priv fn cell(mut v: native.View<Msg>, key: str, side: f32, label: str, look: Loo
 }
 
 /// Rows of equal cells, at least `least` wide. Only the rows on screen are drawn.
-priv fn grid_of(mut v: native.View<Msg>, key: str, count: u64, least: f32, body: |mut native.View<Msg>, u64, f32| -> ()) {
+fn grid_of(mut v: native.View<Msg>, key: str, count: u64, least: f32, body: |mut native.View<Msg>, u64, f32| -> ()) {
     let room = std.num.min(v.env.width, COLUMN) - 2.0 * M
     let across = std.num.max((room / least).to_i64(), 3).to_u64()
     let side = room / across.to_f32()
@@ -230,15 +246,43 @@ priv fn line_of(mut v: native.View<Msg>, key: str, text: str, role: Role, look: 
 }
 
 priv fn photos(s: State, mut v: native.View<Msg>, look: Look) {
-    v.row("from", native.Style { padding_x: L, padding_bottom: M }) { mut v => button(mut v, "gallery", "image-plus", if s.replacing || s.kind() == "image" { "Choose a photo" } else { "Add from your phone" }, .Main, look, .Photos) }
-    if s.photos.is_empty() {
-        v.scroll("none", native.Style { flex: 1.0 }) { mut v => nothing(mut v, "", "No photos yet", "Photos you add are copied into this design. Deleting the original won't change it.", look) }
+    v.row("from", native.Style { padding_x: L, padding_bottom: S }) { mut v => button(mut v, "gallery", "image-plus", if s.replacing || s.kind() == "image" { "Choose from your phone" } else { "Add from your phone" }, .Main, look, .Photos) }
+    let all: Vec<Photo> = []
+    if s.shelf == "here" { for p in s.photos { if p.clip != "sound" { all.push(p.clone()) } } }
+    else if s.shelf == "logos" { for p in s.brand.logos { all.push(p.clone()) } }
+    else { for p in s.uploads { if p.clip != "sound" && (s.shelf == "all" || p.folder == shelf_of(s.shelf)) { all.push(p.clone()) } } }
+    v.strip("shelves", native.Style { padding_x: L, gap: S, height: PICKS }, BARE) { mut v => {
+        chip(mut v, "all", "All", s.shelf == "all", look, .Shelf("all"))
+        chip(mut v, "here", "In this design", s.shelf == "here", look, .Shelf("here"))
+        if !s.brand.logos.is_empty() { chip(mut v, "logos", "Logos", s.shelf == "logos", look, .Shelf("logos")) }
+        for f in s.shelves { chip(mut v, "f-$f", f, s.shelf == "f:$f", look, .Shelf("f:$f")) }
+    } }
+    if all.is_empty() {
+        v.scroll("none", native.Style { flex: 1.0 }) { mut v => {
+            if s.shelf == "here" { nothing(mut v, "", "Nothing in this design yet", "Photos, videos and GIFs you add are copied into it. Deleting the original won't change it.", look) }
+            else { nothing(mut v, "", "No uploads yet", "Photos, videos and GIFs you add stay here, ready for every design.", look) }
+        } }
         return
     }
-    grid_of(mut v, "photos", s.photos.len(), 112.0) { mut v, i, size => {
-        let p = s.photos[i].clone()
-        cell(mut v, p.src, size, "Photo ${i + 1}", look, .Use(p.src.clone(), p.w, p.h)) { mut v => show(mut v, "art", "photo", p.src, "", native.CLEAR, R_SMALL, native.Style { width: size - S, height: size - S }) }
+    grid_of(mut v, "photos", all.len(), 112.0) { mut v, i, size => {
+        let p = all[i].clone()
+        cell(mut v, p.src, size, if p.name == "" { "Upload ${i + 1}" } else { p.name.clone() }, look, .Use(p.clone())) { mut v => thumb(mut v, p, size - S, look) }
     } }
+}
+
+/// A small photo, video or GIF. What moves says so.
+fn thumb(mut v: native.View<Msg>, p: Photo, size: f32, look: Look) {
+    v.col("thumb", native.Style { width: size, height: size, radius: R_SMALL, background: look.well, align: .Center, justify: .Center }) { mut v => {
+        if p.clip == "sound" { icon(mut v, "icon", "music", 28.0, look.act) }
+        else { show(mut v, "art", if p.src.starts_with("/") { "file" } else { "photo" }, p.src, "", native.CLEAR, R_SMALL, native.Style { width: size, height: size }) }
+        if p.clip != "" { v.col("tag", native.Style { position: .Absolute, left: XS, bottom: XS, padding_x: XS, radius: XS, background: NIGHT.fade(0.72) }) { mut v => say(mut v, "text", if p.clip == "gif" { "GIF" } else { clock(p.long) }, .Note, MILK) } }
+    } }
+}
+
+fn clock(t: f64) -> str {
+    let n = std.num.max((t + 0.5).to_i64(), 1)
+    let s = n % 60
+    "${n / 60}:${if s < 10 { "0" } else { "" }}$s"
 }
 
 /// The colors already used on this page, so that a design stays in tune.
@@ -304,6 +348,13 @@ priv fn colors(s: State, l: Layer, mut v: native.View<Msg>, look: Look) {
                 }
                 for c in mine { swatch(mut v, "m${hex(c)}", "#${hex(c)}", tone(c), c == now, look, plain_msg(s.target, c)) }
             } }
+            if !s.brand.colors.is_empty() {
+                v.space("gap-brand", native.Style { height: S })
+                legend(mut v, "yours", "Your brand", look)
+                v.strip("brand", native.Style { padding_x: M, height: TARGET }, BARE) { mut v => {
+                    for c in s.brand.colors { swatch(mut v, "b${hex(c)}", "#${hex(c)}", tone(c), c == now, look, plain_msg(s.target, c)) }
+                } }
+            }
             // Seven hues, from light to deep, two rows that move together.
             v.space("gap", native.Style { height: S })
             legend(mut v, "more", "All colors", look)
@@ -455,7 +506,7 @@ priv fn photo_tile(mut v: native.View<Msg>, key: str, label: str, on: bool, look
     tile(mut v, key, label, on, native.CLEAR, look, msg) { mut v => show(mut v, "art", what, of, "", native.CLEAR, R_CONTROL, native.Style { flex: 1.0 }) }
 }
 
-priv fn room(mut v: native.View<Msg>, body: |mut native.View<Msg>| -> ()) { v.col("room", native.Style { padding_x: L }, body) }
+fn room(mut v: native.View<Msg>, body: |mut native.View<Msg>| -> ()) { v.col("room", native.Style { padding_x: L }, body) }
 
 const DASHES: [(str, f64); 4] = [("Solid", 0.0), ("Dots", 0.5), ("Dashes", 1.5), ("Long", 3.0)]
 const RATIOS: [(str, f64); 8] = [("Free", 0.0), ("Original", -1.0), ("1:1", 1.0), ("4:5", 0.8), ("3:4", 0.75), ("9:16", 0.5625), ("16:9", 1.7778), ("3:2", 1.5)]
@@ -535,9 +586,10 @@ priv fn opacity(l: Layer, mut v: native.View<Msg>, look: Look) {
     } }
 }
 
-priv fn fonts(l: Layer, mut v: native.View<Msg>, look: Look) {
-    v.list("fonts", FONTS.len(), ROW, native.Style { flex: 1.0, padding_x: S, padding_bottom: v.env.bottom + L }) { mut v, i => {
-        let (key, label) = FONTS[i]
+priv fn fonts(s: State, l: Layer, mut v: native.View<Msg>, look: Look) {
+    let mine = s.brand.fonts.len()
+    v.list("fonts", mine + FONTS.len(), ROW, native.Style { flex: 1.0, padding_x: S, padding_bottom: v.env.bottom + L }) { mut v, i => {
+        let (key, label) = if i < mine { (s.brand.fonts[i].key.clone(), s.brand.fonts[i].name.clone()) } else { (FONTS[i - mine].0.clone(), FONTS[i - mine].1.clone()) }
         let on = l.font == key
         v.row(key, native.Style { height: ROW, padding_x: S, radius: R_CONTROL, gap: S, align: .Center, background: if on { look.tint } else { native.CLEAR }, press_background: look.well }) { mut v => {
             v.on_press(.Word("font", key.clone()))
@@ -606,13 +658,14 @@ priv fn crop(mut v: native.View<Msg>, look: Look) {
 priv fn magic(s: State, mut v: native.View<Msg>, look: Look) {
     let m = s.lift.clone()
     let found = m.state == "found"
+    let wipes = s.panel is .Wipe
     let says = match m.state {
         "looking" => "Getting to know your photo"
         "thinking" => "Finding the edges"
-        "lifting" => "Lifting it out"
-        "failed" => "Lift didn't work on this photo"
+        "lifting" => if wipes { "Filling in what was behind it" } else { "Lifting it out" }
+        "failed" => if wipes { "That didn't work on this photo. Try the brush" } else { "Lift didn't work on this photo" }
         "found" => if m.less { "Tap the parts to leave out" } else if m.count > 1 { "${m.count} pieces found. Tap to add or drop one" } else { "Tap more to add to it" }
-        _ => "Tap anything in the photo, or draw a box around it"
+        _ => if wipes { "Tap what should go, or draw a box around it" } else { "Tap anything in the photo, or draw a box around it" }
     }
     v.row("says", native.Style { padding_x: L, gap: S, height: XL, align: .Center }) { mut v => {
         if m.state == "looking" || m.state == "thinking" || m.state == "lifting" { v.spinner("spin", look.act) }
@@ -629,6 +682,11 @@ priv fn magic(s: State, mut v: native.View<Msg>, look: Look) {
     } }
     v.row("go", native.Style { padding_x: L, gap: S }) { mut v => {
         let wait: Msg = .Toast("Tap something in the photo first")
+        if wipes {
+            button(mut v, "brush", "brush", "Brush", .Quiet, look, .Show(.Brush))
+            button(mut v, "wipe", "eraser", "Erase", if found { .Main } else { .Off }, look, if found { .LiftDo("wipe", 0) } else { wait.clone() })
+            return
+        }
         button(mut v, "keep", "scissors", "Keep only this", if found { .Quiet } else { .Off }, look, if found { .LiftDo("keep", 0) } else { wait.clone() })
         button(mut v, "lift", "layers", "Lift out", if found { .Main } else { .Off }, look, if found { .LiftDo("lift", 0) } else { wait.clone() })
     } }
@@ -642,21 +700,28 @@ priv fn brush(s: State, mut v: native.View<Msg>, look: Look) {
 }
 
 priv fn export(s: State, mut v: native.View<Msg>, look: Look) {
-    v.row("formats", native.Style { padding_x: L, gap: S, padding_bottom: M }) { mut v => {
-        for (key, label) in [("png", "PNG"), ("jpg", "JPG"), ("webp", "WebP"), ("pdf", "PDF")] { chip(mut v, key, label, s.format == key, look, .Format(key.clone())) }
+    let film = s.format == "mp4" || s.format == "gif"
+    v.strip("formats", native.Style { padding_x: L, gap: S, height: CHIP + M }, BARE) { mut v => {
+        let all = if s.doc.moves() || !s.doc.sounds.is_empty() { [("mp4", "Video"), ("gif", "GIF"), ("png", "PNG"), ("jpg", "JPG"), ("webp", "WebP"), ("pdf", "PDF")] } else { [("png", "PNG"), ("jpg", "JPG"), ("webp", "WebP"), ("pdf", "PDF"), ("mp4", "Video"), ("gif", "GIF")] }
+        for (key, label) in all { chip(mut v, key, label, s.format == key, look, .Format(key.clone())) }
     } }
-    v.row("scales", native.Style { padding_x: L, gap: S, padding_bottom: M, align: .Center }) { mut v => {
+    v.row("scales", native.Style { padding_x: L, gap: S, height: CHIP + M, align: .Start }) { mut v => {
+        if s.format == "mp4" {
+            for n in [720i64, 1080i64] { chip(mut v, "l$n", "${n}p", s.lines == n, look, .Lines(n)) }
+            for n in [30i64, 60i64] { chip(mut v, "r$n", "$n fps", s.rate == n, look, .Rate(n)) }
+        } else if s.format != "pdf" && !film { for (label, k) in SCALES { chip(mut v, label, label, s.scale == k, look, .Scale(k)) } }
         // Sizes are for pictures. A PDF is always made at the design's own size.
-        if s.format != "pdf" { for (label, k) in SCALES { chip(mut v, label, label, s.scale == k, look, .Scale(k)) } }
         let k = if s.format == "pdf" { 1.0 } else { s.real_scale() }
-        v.lines("size", "${(s.doc.width * k + 0.5).to_i64()} × ${(s.doc.height * k + 0.5).to_i64()}", 1, native.Style { flex: 1.0, text_align: .Right, ..words(mut v, .Note, look.soft) })
+        let size = if film { clock(s.doc.long()) } else { "${(s.doc.width * k + 0.5).to_i64()} × ${(s.doc.height * k + 0.5).to_i64()}" }
+        v.col("size", native.Style { flex: 1.0, height: CHIP, justify: .Center }) { mut v => v.lines("text", size, 1, native.Style { text_align: .Right, ..words(mut v, .Note, look.soft) }) }
     } }
     v.col("switches", native.Style { padding_x: L }) { mut v => {
-        flip(mut v, "clear", "See-through background", if s.format == "jpg" || s.format == "pdf" { "PNG and WebP only" } else { "" }, s.clear && (s.format == "png" || s.format == "webp"), look, .Clear)
-        if s.doc.pages.len() > 1 { flip(mut v, "all", "All ${s.doc.pages.len()} pages", if s.format == "pdf" { "A PDF always has every page" } else if s.all_pages { "" } else { "Only page ${s.page + 1}" }, s.all_pages || s.format == "pdf", look, .AllPages) }
+        if s.format != "mp4" { flip(mut v, "clear", "See-through background", if s.format == "jpg" || s.format == "pdf" { "PNG, WebP and GIF only" } else { "" }, s.clear && s.format != "jpg" && s.format != "pdf", look, .Clear) }
+        if !film && s.doc.pages.len() > 1 { flip(mut v, "all", "All ${s.doc.pages.len()} pages", if s.format == "pdf" { "A PDF always has every page" } else if s.all_pages { "" } else { "Only page ${s.page + 1}" }, s.all_pages || s.format == "pdf", look, .AllPages) }
     } }
-    let folder = if s.format == "pdf" { "Downloads/Canvas" } else { "Pictures/Canvas" }
-    v.col("where", native.Style { padding_x: L }) { mut v => tell(mut v, "text", "Saves to $folder. Sharing leaves a copy there too.", .Note, look.soft) }
+    entry(mut v, "stickers", "sticker", "Make WhatsApp stickers", look, .Show(.Stickers))
+    let folder = if s.format == "pdf" { "Downloads/Canvas" } else if s.format == "mp4" { "Movies/Canvas" } else { "Pictures/Canvas" }
+    v.col("where", native.Style { padding_x: L }) { mut v => tell(mut v, "text", if s.format == "gif" && !s.doc.sounds.is_empty() { "Saves to $folder. GIFs have no sound." } else { "Saves to $folder. Sharing leaves a copy there too." }, .Note, look.soft) }
     v.row("go", native.Style { padding_x: L, gap: S, padding_top: S }) { mut v => {
         button(mut v, "share", "share-2", "Share", .Quiet, look, .Export(true))
         button(mut v, "save", "download", "Save", .Main, look, .Export(false))

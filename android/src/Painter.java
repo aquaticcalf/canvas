@@ -16,6 +16,11 @@ final class Painter {
     int side = Photos.SCREEN;
     boolean wait;
     Runnable later;
+    /** Seconds into the page, or below zero while the page stands still for editing. */
+    float time = -1;
+    /** Gives the frames of videos while time runs. */
+    Reel.Clips film;
+    private float ghost = 1;
     final Map<Long, Bitmap> last = new HashMap<>();
 
     void page(Canvas c, Doc d, boolean clear) {
@@ -56,18 +61,59 @@ final class Painter {
     void layer(Canvas c, Doc.Layer l) {
         c.save();
         c.translate(l.x, l.y);
+        if (time >= 0 && l.alive()) {
+            if (!Motion.at(l, time, height(l), motion)) { c.restore(); return; }
+            c.translate(motion[1], motion[2]); c.scale(motion[3], motion[3]); c.rotate(motion[4]); ghost = motion[0];
+        }
         c.rotate(l.rot);
         content(c, l);
+        ghost = 1;
         c.restore();
+    }
+    private final float[] motion = new float[5];
+
+    /** How layers arrive and how they move while they stay. */
+    static final class Motion {
+        /** Fills in how solid, moved across, moved down, how big and how turned. False when the layer isn't there yet or is gone. */
+        static boolean at(Doc.Layer l, float t, float h, float[] m) {
+            m[0] = 1; m[1] = 0; m[2] = 0; m[3] = 1; m[4] = 0;
+            if (t < l.starts || l.ends > 0 && t >= l.ends) return false;
+            float s = t - l.starts, far = Math.max(l.w, h) * .5f + 20;
+            if (!l.enter.isEmpty() && s < .7f) {
+                float p = s / .7f, q = 1 - (float) Math.pow(1 - p, 3), back = 1 + 2.7f * (float) Math.pow(p - 1, 3) + 1.7f * (float) Math.pow(p - 1, 2);
+                float seen = Math.min(1, p * 2);
+                switch (l.enter) {
+                    case "fade": m[0] = q; break;
+                    case "rise": m[0] = seen; m[2] = (1 - q) * far; break;
+                    case "drop": m[0] = seen; m[2] = (back - 1) * far; break;
+                    case "pan": m[0] = seen; m[1] = (q - 1) * far; break;
+                    case "slide": m[0] = seen; m[1] = (1 - q) * far; break;
+                    case "pop": m[0] = seen; m[3] = Math.max(.01f, back); break;
+                    case "zoom": m[0] = seen; m[3] = 1.6f - .6f * q; break;
+                    case "spin": m[0] = seen; m[3] = Math.max(.01f, q); m[4] = (q - 1) * 180; break;
+                }
+            }
+            // Every movement fits into two seconds a whole number of times, so films and stickers go round without a jump.
+            float w = (float) (s * Math.PI);
+            switch (l.sway) {
+                case "pulse": m[3] *= 1 + .06f * (float) Math.sin(2 * w); break;
+                case "wiggle": m[4] += 6 * (float) Math.sin(4 * w); break;
+                case "float": m[2] += far * .12f * (float) Math.sin(w); break;
+                case "bounce": m[2] -= far * .28f * (float) Math.abs(Math.sin(2 * w)); break;
+                case "turn": m[4] += s * 180; break;
+                case "blink": if (Math.sin(2 * w) < -.3) m[0] *= .12f; break;
+            }
+            return true;
+        }
     }
 
     /** Draws around the middle of the layer, so the canvas can move it without drawing it again. */
     void content(Canvas c, Doc.Layer l) {
         PorterDuff.Mode mode = blend(l.blend);
-        boolean own = l.opacity < 1 || mode != null;
+        boolean own = l.opacity * ghost < 1 || mode != null;
         if (own) {
             float room = Math.max(l.w, height(l)) * .5f + l.size;
-            group.setAlpha(Math.round(l.opacity * 255));
+            group.setAlpha(Math.round(Math.max(0, l.opacity * ghost) * 255));
             if (mode == PorterDuff.Mode.MULTIPLY && Build.VERSION.SDK_INT >= 29) { group.setXfermode(null); group.setBlendMode(BlendMode.MULTIPLY); }
             else group.setXfermode(mode == null ? null : new PorterDuffXfermode(mode));
             c.saveLayer(-l.w / 2 - room, -height(l) / 2 - room, l.w / 2 + room, height(l) / 2 + room, group);
@@ -108,8 +154,14 @@ final class Painter {
     }
 
     Bitmap picture(Doc.Layer l) {
+        if (time >= 0 && l.moves()) {
+            Bitmap now = film == null ? shown.get(l.id) : film.at(l, time);
+            if (now != null) return now;
+        }
         if (wait) {
-            try { return Photos.make(Photos.folder, l, side); }
+            Bitmap kept = last.get(l.id);
+            if (kept != null && l.id > 0) return kept;
+            try { Bitmap b = Photos.make(home == null ? Photos.folder : home, l, side); if (l.id > 0) last.put(l.id, b); return b; }
             catch (java.io.IOException e) { return null; }
         }
         Bitmap b = Photos.look(l, side, later);
@@ -121,6 +173,10 @@ final class Painter {
         last.put(l.id, b);
         return b;
     }
+
+    /** The newest frame of each clip while the page plays on the screen. */
+    final Map<Long, Bitmap> shown = new HashMap<>();
+    java.io.File home;
 
     private void image(Canvas c, Doc.Layer l) {
         float hw = l.w / 2, hh = l.h / 2;
@@ -136,10 +192,19 @@ final class Painter {
         boolean cut = !l.mask.isEmpty() || b.hasAlpha() && b.getWidth() > 1 && l.src.endsWith(".png");
         if (l.shadow) shade(c, l, b, cut, hw, hh);
         if (cut && l.outlineW > 0) {
-            Bitmap halo = Photos.halo(l, b, l.look, l.outlineW * .06f, 0, later, wait);
-            if (halo != null) halo(c, l, halo, b, l.outlineColor, 0, 0);
+            Bitmap halo = Photos.halo(l, b, l.look, l.outlineW * EDGE, 0, later, wait);
+            // The last one stays until the new one is ready, so it doesn't blink while a finger moves the slider.
+            if (halo != null) edges.put(l.id, halo); else halo = edges.get(l.id);
+            if (halo != null) halo(c, l, halo, l.outlineColor, 0, 0);
         }
         outline(l, hw, hh);
+        if (!cut && l.outlineW > 0) {
+            // A photo that isn't cut out gets its frame outlined.
+            Paint.Join join = fill.getStrokeJoin();
+            fill.setStyle(Paint.Style.STROKE); fill.setStrokeJoin(Paint.Join.ROUND); fill.setStrokeWidth(2 * l.outlineW * EDGE * Math.max(l.w, l.h)); fill.setColor(l.outlineColor);
+            c.drawPath(path, fill);
+            fill.setStyle(Paint.Style.FILL); fill.setStrokeJoin(join);
+        }
         BitmapShader shader = new BitmapShader(b, Shader.TileMode.CLAMP, Shader.TileMode.CLAMP);
         matrix.setScale(kx, ky);
         matrix.postTranslate(-hw - l.cropX * iw * kx, -hh - l.cropY * ih * ky);
@@ -151,11 +216,14 @@ final class Painter {
         if (!cut && l.strokeW > 0) stroke(c, l);
     }
 
-    private void halo(Canvas c, Doc.Layer l, Bitmap halo, Bitmap of, int color, float dx, float dy) {
-        float iw = l.w / l.cropW, ih = l.h / l.cropH, room = Math.max(iw, ih) * Photos.ROOM;
-        float rx = Math.max(of.getWidth(), of.getHeight()) * Photos.ROOM * iw / of.getWidth(), ry = Math.max(of.getWidth(), of.getHeight()) * Photos.ROOM * ih / of.getHeight();
-        float left = -l.w / 2 - l.cropX * iw, top = -l.h / 2 - l.cropY * ih;
-        box.set(left - rx + dx, top - ry + dy, left + iw + rx + dx, top + ih + ry + dy);
+    /** The slider goes to 60, and that is an eighth of the longer side. */
+    static final float EDGE = .125f / 60;
+    private final Map<Long, Bitmap> edges = new HashMap<>();
+
+    private void halo(Canvas c, Doc.Layer l, Bitmap halo, int color, float dx, float dy) {
+        // The halo knows its own proportions, and its room is a quarter of the longer side.
+        float r = Photos.ROOM, tall = halo.getHeight(), wide = halo.getWidth(), k = wide >= tall ? wide / (1 + 2 * r) : tall / (1 + 2 * r), rx = r * k * l.w / (wide - 2 * r * k), ry = r * k * l.h / (tall - 2 * r * k);
+        box.set(-l.w / 2 - rx + dx, -l.h / 2 - ry + dy, l.w / 2 + rx + dx, l.h / 2 + ry + dy);
         fill.setColorFilter(new PorterDuffColorFilter(color | 0xff000000, PorterDuff.Mode.SRC_IN));
         fill.setAlpha(255);
         if (color >>> 24 != 255) fill.setAlpha(color >>> 24);
@@ -171,7 +239,7 @@ final class Painter {
         int color = l.shadowColor & 0xffffff | Math.round(l.shadowAlpha * 255) << 24;
         if (cut) {
             Bitmap halo = Photos.halo(l, b, l.look, 0, l.shadowBlur * .06f, later, wait);
-            if (halo != null) halo(c, l, halo, b, color, dx, dy);
+            if (halo != null) halo(c, l, halo, color, dx, dy);
             return;
         }
         outline(l, hw, hh);

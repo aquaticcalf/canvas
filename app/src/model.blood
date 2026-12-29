@@ -82,6 +82,19 @@ pub struct Layer {
     @std.Json(omit_empty) pen: str = ""
     box_w: f64 = 100.0
     box_h: f64 = 100.0
+    /// "video" or "gif" when the picture moves. The rest is in seconds of the file.
+    @std.Json(omit_empty) clip: str = ""
+    clip_from: f64 = 0.0
+    clip_to: f64 = 0.0
+    clip_long: f64 = 0.0
+    speed: f64 = 1.0
+    volume: f64 = 1.0
+    /// When the layer comes and goes, in seconds of the page. An end of zero means it stays.
+    starts: f64 = 0.0
+    ends: f64 = 0.0
+    /// How it arrives, and how it moves while it stays.
+    @std.Json(omit_empty) enter: str = ""
+    @std.Json(omit_empty) sway: str = ""
 }
 
 @derive(Eq, std.Json)
@@ -94,7 +107,25 @@ pub struct Page {
     photo_w: f64 = 1.0
     photo_h: f64 = 1.0
     photo_dim: f64 = 0.0
+    /// How long the page stays in a film. Zero lets its longest clip decide.
+    seconds: f64 = 0.0
     layers: Vec<Layer> = []
+}
+
+/// Something to hear. `at` is where it starts in the film, `from` and `to` are the part of the file that is used.
+@derive(Eq, std.Json)
+pub struct Sound {
+    id: i64 = 0
+    kind: str = "music"
+    src: str = ""
+    name: str = ""
+    at: f64 = 0.0
+    from: f64 = 0.0
+    to: f64 = 0.0
+    long: f64 = 0.0
+    volume: f64 = 1.0
+    fade_in: f64 = 0.0
+    fade_out: f64 = 0.0
 }
 
 @derive(Eq, std.Json)
@@ -103,6 +134,42 @@ pub struct Design {
     width: f64 = 1080.0
     height: f64 = 1080.0
     pages: Vec<Page> = []
+    sounds: Vec<Sound> = []
+}
+
+/// A page without clips stays this long. The same number is in Reel.java.
+pub const REST: f64 = 5.0
+
+pub fn Page.long(p: Page) -> f64 {
+    if p.seconds > 0.0 { return p.seconds }
+    let most = 0.0
+    for l in p.layers { if l.clip != "" && l.src != "" && !l.hidden { most = std.num.max(most, l.starts + (l.clip_to - l.clip_from) / l.speed) } }
+    if most > 0.1 { most } else { REST }
+}
+
+pub fn Design.long(d: Design) -> f64 {
+    let sum = 0.0
+    for p in d.pages { sum += p.long() }
+    sum
+}
+
+/// Whether this layer looks different from one moment to the next.
+pub fn Layer.alive(l: Layer) -> bool { !l.hidden && (l.clip != "" || l.enter != "" || l.sway != "" || l.starts > 0.0 || l.ends > 0.0) }
+
+pub fn Page.moves(p: Page) -> bool {
+    for l in p.layers { if l.alive() { return true } }
+    false
+}
+
+pub fn Design.moves(d: Design) -> bool {
+    for p in d.pages { if p.moves() { return true } }
+    false
+}
+
+pub fn Design.heard(d: Design) -> bool {
+    if !d.sounds.is_empty() { return true }
+    for p in d.pages { for l in p.layers { if l.clip == "video" && !l.hidden && l.volume > 0.0 { return true } } }
+    false
 }
 
 pub fn Layer.label(l: Layer) -> str {
@@ -111,7 +178,7 @@ pub fn Layer.label(l: Layer) -> str {
         let row = l.text.replace("\n", " ")
         return if row.len() > 32 { "${row[0..row.floor_char_boundary(32)]}…" } else if row == "" { "Empty text" } else { row }
     }
-    if l.kind == "image" { return if l.mask != "" { "Cutout" } else if l.src == "" { "Photo frame" } else { "Photo" } }
+    if l.kind == "image" { return if l.clip == "video" { "Video" } else if l.clip == "gif" { "GIF" } else if l.mask != "" { "Cutout" } else if l.src == "" { "Photo frame" } else { "Photo" } }
     if l.kind == "draw" { return "Drawing" }
     if l.kind == "line" { return "Line" }
     if l.kind == "emoji" { return "Emoji" }
@@ -140,6 +207,10 @@ pub fn Layer.number(l: Layer, key: str) -> f64 {
         "shadow_angle" => l.shadow_angle
         "shadow_blur" => l.shadow_blur
         "shadow_alpha" => l.shadow_alpha
+        "speed" => l.speed
+        "volume" => l.volume
+        "starts" => l.starts
+        "ends" => l.ends
         "fx.brightness" => l.fx.brightness
         "fx.contrast" => l.fx.contrast
         "fx.saturation" => l.fx.saturation
@@ -176,6 +247,10 @@ pub fn Layer.set_number(mut l: Layer, key: str, v: f64) {
         "shadow_angle" => { l.shadow_angle = v }
         "shadow_blur" => { l.shadow_blur = v }
         "shadow_alpha" => { l.shadow_alpha = v }
+        "speed" => { l.speed = v }
+        "volume" => { l.volume = v }
+        "starts" => { l.starts = v }
+        "ends" => { l.ends = v }
         "fx.brightness" => { l.fx.brightness = v }
         "fx.contrast" => { l.fx.contrast = v }
         "fx.saturation" => { l.fx.saturation = v }

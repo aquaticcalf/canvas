@@ -3,10 +3,11 @@ namespace app
 priv fn opened() -> native.Test<State, Msg> {
     let t = native.Test.open<State, Msg>(State {}, draw, on)
     t.wait(1.0)
-    t.reply("store", 200, "[]")
+    t.reply("store", 200, "{\"items\":[]}")
     t.reply("store", 200, "[]")
     t.reply("store", 200, "true")
     t.reply("store", 200, "{\"offered\":true,\"version\":\"1\"}")
+    t.reply("store", 200, "{\"colors\":[4278930907]}")
     t
 }
 
@@ -184,11 +185,11 @@ test "resizing keeps the middle in the middle and full photos full" {
 test "a photo fills an empty frame, and otherwise lands in the middle" {
     let s = State { place: .Editor, doc: Design { pages: [Page { layers: [Layer { id: 1, kind: "image", w: 100.0, h: 100.0 }] }] }, picked: [1] }
     let c = native.Cmds<Msg> {}
-    on(mut s, .Use("p.jpg", 200.0, 100.0), mut c)
+    on(mut s, .Use(Photo { src: "p.jpg", w: 200.0, h: 100.0 }), mut c)
     assert s.doc.pages[0].layers.len() == 1
     assert s.doc.pages[0].layers[0].crop == Crop { x: 0.25, w: 0.5, ..Crop {} }
     s.picked = []
-    on(mut s, .Use("q.jpg", 200.0, 100.0), mut c)
+    on(mut s, .Use(Photo { src: "q.jpg", w: 200.0, h: 100.0 }), mut c)
     assert s.doc.pages[0].layers.len() == 2
     assert s.doc.pages[0].layers[1].w == 2.0 * s.doc.pages[0].layers[1].h
 }
@@ -247,7 +248,7 @@ test "coming back reads the folder again, every time" {
         t.come_back()
         assert t.app.state.asks.len() == 2
         t.reply("store", 200, "true")
-        t.reply("store", 200, "[]")
+        t.reply("store", 200, "{}")
         assert t.app.state.asks.is_empty()
     }
 }
@@ -287,9 +288,11 @@ test "the size shown before saving is the size of the file" {
 test "a cancelled photo is silent, a broken one is not" {
     let t = editing()
     t.tap("nav/main/tools/room/strip-/photos")
-    t.tap("nav/main/panel/body-Photos/from/gallery")
+    t.reply("store", 200, "{}")
+    t.reply("store", 200, "[]")
+    t.tap("nav/main/panel/body-Uploads/from/gallery")
     t.reply("store", 500, "Not a picture")
-    assert t.app.state.toast == "Couldn't add that photo. Try a different one"
+    assert t.app.state.toast == "Couldn't add that file. Try a different one"
 }
 
 priv fn thrown_away() -> native.Test<State, Msg> {
@@ -345,4 +348,68 @@ test "file access is offered once, on the way home" {
     assert t.called("store", "manage") == "[]"
     t.back()
     assert t.app.state.place is .Home
+}
+
+test "a tune fills the film from where the playhead is, and undo takes it out" {
+    let t = editing()
+    t.tap("nav/main/tools/room/strip-/music")
+    t.reply("store", 200, "{\"items\":[],\"folders\":[]}")
+    t.tap("nav/main/panel/body-Music and sounds/list-music/s-tune:sunny/add")
+    t.reply("store", 200, "{\"src\":\"assets/sound-1.ogg\",\"name\":\"Sunny side\",\"long\":2,\"at\":0}")
+    let d = t.app.state.doc.clone()
+    assert d.sounds.len() == 3 && d.sounds[1].at == 2.0
+    // The page is five seconds long, so the last round is cut short and fades.
+    assert d.sounds[2].to == 1.0 && d.sounds[2].fade_out == 0.5
+    assert t.app.state.panel is .Film && t.app.state.chose == "sound"
+    t.tap("nav/main/top/undo")
+    assert t.app.state.doc.sounds.is_empty()
+}
+
+test "a page waits for the end of a voice-over" {
+    let t = editing()
+    t.tap("nav/main/tools/room/strip-/film")
+    t.tap("nav/main/panel/body-Timeline/add/voice")
+    t.reply("store", 200, "on")
+    assert t.app.state.voicing
+    t.tap("nav/main/panel/body-Timeline/voicing/stop/stop")
+    t.reply("store", 200, "{\"src\":\"assets/voice-1.m4a\",\"name\":\"Voice\",\"long\":4,\"at\":3}")
+    assert t.app.state.doc.sounds.len() == 1 && t.app.state.doc.long() == 7.0
+}
+
+test "a page is as long as its longest clip, unless someone decides" {
+    let p = Page { layers: [Layer { kind: "image", clip: "video", src: "a.mp4", clip_from: 1.0, clip_to: 5.0, speed: 2.0, starts: 0.5 }] }
+    assert p.long() == 2.5
+    p.seconds = 9.0
+    assert p.long() == 9.0
+    assert Page {}.long() == REST
+}
+
+test "what moves is saved as a video" {
+    let s = State { place: .Editor, doc: Design { pages: [Page { layers: [Layer { id: 1, kind: "text", enter: "pop" }] }] } }
+    let c = native.Cmds<Msg> {}
+    on(mut s, .Show(.Export), mut c)
+    assert s.format == "mp4"
+    on(mut s, .Export(false), mut c)
+    assert s.asks[0].args == "[\"mp4\",1080,30,false,-1,false]"
+}
+
+test "folders only show what is in them" {
+    let s = State { place: .Designs, folders: ["shop", "shop/summer"] }
+    let c = native.Cmds<Msg> {}
+    on(mut s, .Folder("shop/summer"), mut c)
+    on(mut s, .Back, mut c)
+    assert s.folder == "shop"
+    on(mut s, .Back, mut c)
+    assert s.folder == "" && s.place is .Designs
+}
+
+test "an old sticker pack can be picked and gets the next sticker" {
+    let s = State { place: .Editor, panel: .Stickers, doc: Design { pages: [Page {}] }, packs: [Pack { id: "p1", name: "Moo" }] }
+    let c = native.Cmds<Msg> {}
+    on(mut s, .PackOpen, mut c)
+    assert s.pack_open
+    on(mut s, .PackPick("p1"), mut c)
+    assert !s.pack_open && s.the_pack().name == "Moo"
+    on(mut s, .StickerMake, mut c)
+    assert s.asks[0].args.starts_with("[\"p1\",")
 }

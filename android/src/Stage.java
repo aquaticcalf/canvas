@@ -80,8 +80,18 @@ final class Stage extends View {
         back = null;
         if (fresh) painter.last.clear();
         if (resized || fresh) fit(!fresh && fitted);
+        if (mode.equals("magic")) magic.again(one());
         invalidate();
     }
+
+    // ---- while time runs
+
+    void playing(int page) { invalidate(); }
+    /** Everything stands where it was put again. */
+    void still() { painter.time = -1; painter.shown.clear(); stale(); invalidate(); }
+    /** New frames for the clips of a page. */
+    void frames(int page, Map<Long, Bitmap> now) { if (Store.now != null && page == Store.now.page()) { painter.shown.putAll(now); invalidate(); } }
+    void turned() { painter.last.clear(); painter.shown.clear(); }
 
     /** Shows a value while a slider moves. Nothing is saved until the finger lifts. */
     void preview(String key, Object value) {
@@ -139,7 +149,7 @@ final class Stage extends View {
 
     /** Android empties every recording while the app is out of sight, so one is only used while it still holds something. */
     private RenderNode record(Doc.Layer l) {
-        String key = l.look + "|" + l.w + "|" + l.h + "|" + l.size + "|" + l.cropX + "|" + l.cropY + "|" + l.cropW + "|" + l.cropH + (l.shadow ? l.rot : 0);
+        String key = l.look + "|" + l.w + "|" + l.h + "|" + l.size + "|" + l.cropX + "|" + l.cropY + "|" + l.cropW + "|" + l.cropH + (l.shadow ? l.rot : 0) + (painter.time >= 0 && l.moves() ? "|" + System.identityHashCode(painter.shown.get(l.id)) : "");
         if (l.node != null && key.equals(l.nodeKey) && ((RenderNode) l.node).hasDisplayList()) return (RenderNode) l.node;
         RenderNode n = l.node == null ? new RenderNode("layer") : (RenderNode) l.node;
         // Text leaves out the rows it thinks can't be seen, so the recording has to be big enough for all of them.
@@ -157,17 +167,23 @@ final class Stage extends View {
 
     private void drawLayer(Canvas c, Doc.Layer l) {
         if (Build.VERSION.SDK_INT < 29 || !c.isHardwareAccelerated()) { painter.layer(c, l); return; }
+        boolean moving = painter.time >= 0 && l.alive();
+        if (moving && !Painter.Motion.at(l, painter.time, painter.height(l), motion)) return;
         RenderNode n = record(l);
-        n.setTranslationX(l.x); n.setTranslationY(l.y); n.setRotationZ(l.rot);
+        n.setTranslationX(l.x + (moving ? motion[1] : 0)); n.setTranslationY(l.y + (moving ? motion[2] : 0)); n.setRotationZ(l.rot + (moving ? motion[4] : 0));
+        n.setAlpha(moving ? Math.max(0, Math.min(1, motion[0])) : 1); n.setScaleX(moving ? motion[3] : 1); n.setScaleY(moving ? motion[3] : 1);
         c.drawRenderNode(n);
     }
 
+    private final float[] motion = new float[5];
     private final Paint paint = new Paint(Paint.ANTI_ALIAS_FLAG | Paint.FILTER_BITMAP_FLAG);
     private final RectF rect = new RectF();
 
     @Override protected void onDraw(Canvas c) {
         c.drawColor(backdrop);
         if (doc == null) return;
+        boolean live = Player.live() && mode.equals("edit");
+        painter.time = live ? Player.inside(Player.beat()) : -1;
         c.save();
         c.translate(panX, panY);
         c.scale(zoom, zoom);
@@ -196,7 +212,8 @@ final class Stage extends View {
         if (mode.equals("crop") && crop != null) drawCrop(c);
         else if (mode.equals("magic")) magic.draw(c);
         else if (mode.equals("brush")) drawBrush(c);
-        else if (mode.equals("edit")) drawPicked(c);
+        else if (mode.equals("edit") && !Player.playing()) drawPicked(c);
+        if (Player.playing()) postInvalidateOnAnimation();
     }
 
     void enter(Canvas c, Doc.Layer l) {
@@ -389,6 +406,7 @@ final class Stage extends View {
 
     @Override public boolean onTouchEvent(MotionEvent e) {
         if (doc == null) return true;
+        if (Player.playing()) { if (e.getActionMasked() == MotionEvent.ACTION_UP && !Sounds.recording()) { Player.stop(); performClick(); } return true; }
         if (glide != null && e.getActionMasked() == MotionEvent.ACTION_DOWN) glide.cancel();
         if (speed == null) speed = VelocityTracker.obtain();
         speed.addMovement(e);

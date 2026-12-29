@@ -16,6 +16,8 @@ final class Extra {
             case "Picture": return new Picture(context);
             case "Slide": return new Slide(context, send);
             case "Hue": return new Hue(context, send);
+            case "Tape": return new Tape(context, send);
+            case "Cutter": return new Tape.Cutter(context, send);
             default: return null;
         }
     }
@@ -25,6 +27,8 @@ final class Extra {
         else if (v instanceof Picture) ((Picture) v).configure(props);
         else if (v instanceof Slide) ((Slide) v).configure(props);
         else if (v instanceof Hue) ((Hue) v).configure(props);
+        else if (v instanceof Tape) ((Tape) v).configure(props);
+        else if (v instanceof Tape.Cutter) ((Tape.Cutter) v).configure(props);
         else return false;
         return true;
     }
@@ -107,7 +111,9 @@ final class Extra {
                     own.content(c, l);
                     return;
                 }
-                case "photo": picture(c, Photos.folder.getName() + "|small|" + value, () -> Photos.decode(Photos.file(value), 420), true); return;
+                case "photo": picture(c, Photos.folder.getPath() + "|small|" + value, () -> small(Photos.file(value)), true); return;
+                case "file": picture(c, "file|" + value, () -> small(new File(value)), true); return;
+                case "whole": picture(c, "whole|" + value, () -> small(new File(value)), false); return;
                 case "design": picture(c, "design|" + value + "|" + extra, () -> Photos.decode(new File(Store.root(getContext()), value + "/thumb.webp"), 720), true); return;
                 case "template": picture(c, "template|" + value, () -> Store.preview(Art.json("templates/" + value + ".json"), 0, 440), true); return;
                 case "page": { JSONObject d = Store.doc; int i = (int) number(value); picture(c, Store.slug + "|page|" + i + "|" + extra, () -> Store.preview(d, i, 360), true); return; }
@@ -115,7 +121,7 @@ final class Extra {
                     Stage s = Stage.live; Doc.Layer l = s == null ? null : s.one();
                     if (l == null) return;
                     Doc.Layer as = l.with("filter", value).with("filter_amount", 1).with("mask", "");
-                    picture(c, Photos.folder.getName() + "|filter|" + as.look, () -> Photos.make(Photos.folder, as, 160), true);
+                    picture(c, Photos.folder.getPath() + "|filter|" + as.look, () -> Photos.make(Photos.folder, as, 160), true);
                     return;
                 }
                 case "duo": {
@@ -123,7 +129,7 @@ final class Extra {
                     if (l == null) return;
                     String[] ab = value.split(",");
                     Doc.Layer as = l.with("duo_a", number(ab[0])).with("duo_b", number(ab[1])).with("mask", "");
-                    picture(c, Photos.folder.getName() + "|duo|" + as.look, () -> Photos.make(Photos.folder, as, 160), true);
+                    picture(c, Photos.folder.getPath() + "|duo|" + as.look, () -> Photos.make(Photos.folder, as, 160), true);
                     return;
                 }
                 case "font": {
@@ -158,6 +164,8 @@ final class Extra {
                 case "brand": brand(c, w, h); return;
             }
         }
+        /** The first picture of a photo, a GIF or a video. */
+        private static Bitmap small(File f) throws java.io.IOException { String k = Library.kind(f.getName()); return k.equals("video") || k.equals("gif") ? Clip.still(f, k, 0, 420) : Photos.decode(f, 420); }
         private Doc.Layer words; private String wordsOf = "";
         private static long number(String s) { try { return Long.parseLong(s); } catch (NumberFormatException e) { return 0; } }
 
@@ -202,7 +210,7 @@ final class Extra {
             if (titled) {
                 paint.setTextSize(13 * dp * grown); paint.setTypeface(Art.face("figtree", 600, false));
                 paint.setColor(ink); paint.setTextAlign(Paint.Align.LEFT); c.drawText(name, 0, 4 * dp + 12 * dp * grown, paint);
-                paint.setColor(down ? tint : ink); paint.setTextAlign(Paint.Align.RIGHT); c.drawText(Math.round(value * times) + tail, getWidth(), 4 * dp + 12 * dp * grown, paint);
+                paint.setColor(down ? tint : ink); paint.setTextAlign(Paint.Align.RIGHT); c.drawText((tail.equals(" s") ? String.format(Locale.getDefault(), "%.1f", value * times) : String.valueOf(Math.round(value * times))) + tail, getWidth(), 4 * dp + 12 * dp * grown, paint);
             }
             paint.setStrokeCap(Paint.Cap.ROUND); paint.setStrokeWidth(4 * dp);
             paint.setColor(track); c.drawLine(room(), y, getWidth() - room(), y, paint);

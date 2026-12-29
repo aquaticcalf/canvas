@@ -1,6 +1,7 @@
 -dontobfuscate
 -dontwarn **
 -keep class dev.bloodnative.tour.MainActivity
+-keep class dev.bloodnative.tour.StickerShelf
 -keepclasseswithmembers,includedescriptorclasses class dev.bloodnative.tour.** { native <methods>; }
 -keep class dev.bloodnative.tour.Engine { *; }
 -keep class dev.bloodnative.tour.BloodLayout { *; }

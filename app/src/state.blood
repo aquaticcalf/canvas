@@ -1,30 +1,44 @@
 namespace app
 
 @derive(Copy, Eq, std.Json)
-pub enum Place { Home, Designs, Templates, Editor, Trash, Settings }
+pub enum Place { Home, Designs, Templates, Editor, Trash, Settings, Uploads, Brand }
 
 @derive(Copy, Eq, std.Json)
 pub enum Panel {
     None, Elements, Text, Photos, Draw, Page, Size, Pages, Layers, More
     Color, Adjust, Filters, Shape, Border, Shadow, Outline, Position, Opacity
     Font, Style, Effect, Write, Crop, Magic, Brush, Export, Rename
+    Wipe, Film, Music, Clip, Motion, Stickers
 }
 
 @derive(Eq, std.Json)
-pub struct Item { slug: str = "", name: str = "", width: f64 = 1080.0, height: f64 = 1080.0, pages: i64 = 1, changed: i64 = 0, left: i64 = 0 }
+pub struct Item { slug: str = "", name: str = "", width: f64 = 1080.0, height: f64 = 1080.0, pages: i64 = 1, changed: i64 = 0, left: i64 = 0, folder: str = "" }
 
 @derive(Eq, std.Json)
 pub struct Template { id: str = "", name: str = "", group: str = "", width: f64 = 1080.0, height: f64 = 1080.0 }
 
 @derive(Eq, std.Json)
-pub struct Photo { src: str = "", w: f64 = 1.0, h: f64 = 1.0 }
+pub struct Photo { src: str = "", w: f64 = 1.0, h: f64 = 1.0, name: str = "", clip: str = "", long: f64 = 0.0, folder: str = "" }
+
+@derive(Eq, std.Json)
+pub struct Own { key: str = "", name: str = "" }
+
+/// Colors, fonts and logos that every design can use.
+@derive(Eq, std.Json)
+pub struct Brand { colors: Vec<i64> = [], fonts: Vec<Own> = [], logos: Vec<Photo> = [] }
+
+@derive(Eq, std.Json)
+pub struct Sticker { file: str = "", src: str = "", emoji: str = "", sound: str = "" }
+
+@derive(Eq, std.Json)
+pub struct Pack { id: str = "", name: str = "", moving: bool = false, stickers: Vec<Sticker> = [] }
 
 @derive(Eq, std.Json)
 pub struct Ask { id: i64 = 0, method: str = "", args: str = "[]", about: str = "" }
 
 /// One step back. Usually one page, or every page when pages were added, moved or resized.
 @derive(Eq, std.Json)
-pub struct Step { at: u64 = 0, whole: bool = false, width: f64 = 0.0, height: f64 = 0.0, pages: Vec<Page> = [] }
+pub struct Step { at: u64 = 0, whole: bool = false, width: f64 = 0.0, height: f64 = 0.0, pages: Vec<Page> = [], sounds: Vec<Sound> = [] }
 
 @derive(Eq, std.Json)
 pub struct Lift { state: str = "", count: i64 = 0, sizes: i64 = 0, size: i64 = 0, less: bool = false }
@@ -86,6 +100,49 @@ pub struct State {
     scale: f64 = 1.0
     clear: bool = false
     all_pages: bool = true
+
+    /// Folders for designs, each with its whole path, and the one that is open.
+    folders: Vec<str> = []
+    folder: str = ""
+    /// The design that is about to go to another folder.
+    moving: str = ""
+    /// What the sheet with one field is for: folder, folder name or shelf.
+    naming: str = ""
+    typed: str = ""
+    folder_menu: bool = false
+
+    uploads: Vec<Photo> = []
+    shelves: Vec<str> = []
+    /// Which uploads are shown: all, here, logos, sounds, or f: and a folder.
+    shelf: str = "all"
+    upload: str = ""
+    brand: Brand = Brand {}
+    /// The brand color being changed. One past the last is a new one, and below zero is none.
+    mixing: i64 = -1
+    mix: i64 = 0xFF0B4DDB
+
+    playing: bool = false
+    /// The music was opened from the timeline, so it starts at the playhead and Back returns there.
+    from_film: bool = false
+    voicing: bool = false
+    hearing: str = ""
+    /// What is chosen on the timeline: a sound or a page.
+    chose: str = ""
+    chose_id: i64 = 0
+    progress: f64 = 0.0
+    lines: i64 = 1080
+    rate: i64 = 30
+
+    packs: Vec<Pack> = []
+    pack: str = ""
+    pack_name: str = ""
+    /// Whether the list of packs hangs open.
+    pack_open: bool = false
+    emoji: str = "🐮"
+    /// Stickers are see-through unless someone says no. Files are the other way round.
+    bare: bool = true
+    edge: bool = true
+    aloud: bool = true
 }
 
 @derive(Eq)
@@ -144,7 +201,7 @@ pub enum Msg {
     Grid(str)
     Photos
     Camera
-    Use(str, f64, f64)
+    Use(Photo)
     Replace
     AsPage
     Cutout
@@ -186,10 +243,68 @@ pub enum Msg {
     AllPages
     Export(bool)
     Fit
+
+    Folder(str)
+    Naming(str)
+    Typed(str)
+    Named
+    FolderMenu(bool)
+    FolderDrop
+    Moving(str)
+    MoveTo(str)
+    Bring(str)
+    Shelf(str)
+    Upload(str)
+    UploadTo(str)
+    UploadDrop
+    ShelfDrop
+    Mixing(i64)
+    Mix(str)
+    MixKeep
+    MixDrop
+    FontAdd
+    BrandDrop(str)
+
+    Play
+    Playing(str)
+    Progress(f64)
+    StopFilm
+    Trimmed(str)
+    Chose(str)
+    SoundMoved(str)
+    PageLong(str)
+    SoundNum(f64)
+    SoundFade
+    SoundTwin
+    SoundDrop
+    PageAuto
+    Tune(str, str, str)
+    Hear(str)
+    Heard
+    Voice
+    Lines(i64)
+    Rate(i64)
+    PackPick(str)
+    PackOpen
+    PackName(str)
+    PackEmoji(str)
+    Bare
+    Edge
+    Aloud
+    StickerMake
+    StickerDrop(str)
+    PackDrop
+    PackSend
 }
 
 @derive(std.Json)
 struct About { offered: bool = true, version: str = "" }
+
+@derive(std.Json)
+struct Listed { items: Vec<Item> = [], folders: Vec<str> = [] }
+
+@derive(std.Json)
+struct Shelved { items: Vec<Photo> = [], folders: Vec<str> = [] }
 
 @derive(std.Json)
 struct Made { slug: str, doc: Design }
@@ -234,7 +349,7 @@ pub fn State.layer(s: State) -> Layer {
     Layer {}
 }
 
-priv fn State.ask(mut s: State, method: str, args: str, about: str) {
+fn State.ask(mut s: State, method: str, args: str, about: str) {
     s.asked += 1
     s.asks.push(Ask { id: s.asked, method: method.clone(), args: args.clone(), about: about.clone() })
 }
@@ -244,32 +359,32 @@ pub fn State.busy(s: State, method: str) -> bool {
     false
 }
 
-priv fn State.say(mut s: State, text: str) {
+fn State.say(mut s: State, text: str) {
     s.toast = text.clone()
     s.toast_turn += 1
 }
 
 /// Remembers the page as it is, before something changes it.
-priv fn State.step(mut s: State) {
+fn State.step(mut s: State) {
     if s.page >= s.doc.pages.len() { return }
     s.undo.push(Step { at: s.page, width: s.doc.width, height: s.doc.height, pages: [s.doc.pages[s.page].clone()] })
     if s.undo.len() > 80 { let _ = s.undo.remove(0) catch { _ => return } }
     s.redo.clear()
 }
 
-priv fn State.step_all(mut s: State) {
-    s.undo.push(Step { at: s.page, whole: true, width: s.doc.width, height: s.doc.height, pages: s.doc.pages.clone() })
+fn State.step_all(mut s: State) {
+    s.undo.push(Step { at: s.page, whole: true, width: s.doc.width, height: s.doc.height, pages: s.doc.pages.clone(), sounds: s.doc.sounds.clone() })
     if s.undo.len() > 80 { let _ = s.undo.remove(0) catch { _ => return } }
     s.redo.clear()
 }
 
-priv fn State.push(mut s: State, mut cmds: native.Cmds<Msg>) {
+fn State.push(mut s: State, mut cmds: native.Cmds<Msg>) {
     s.rev += 1
     if s.page >= s.doc.pages.len() { return }
     cmds.call("stage", "page", "[${s.page},${std.json.encode(s.doc.pages[s.page])}]")
 }
 
-priv fn State.push_all(mut s: State, mut cmds: native.Cmds<Msg>) {
+fn State.push_all(mut s: State, mut cmds: native.Cmds<Msg>) {
     s.rev += 1
     cmds.call("stage", "all", "[${s.page},${std.json.encode(s.doc)}]")
 }
@@ -277,7 +392,7 @@ priv fn State.push_all(mut s: State, mut cmds: native.Cmds<Msg>) {
 priv fn State.swap(mut s: State, back: bool, mut cmds: native.Cmds<Msg>) {
     let step = (if back { s.undo.pop() catch { _ => return } } else { s.redo.pop() catch { _ => return } })
     let now = if step.whole {
-        Step { at: s.page, whole: true, width: s.doc.width, height: s.doc.height, pages: s.doc.pages.clone() }
+        Step { at: s.page, whole: true, width: s.doc.width, height: s.doc.height, pages: s.doc.pages.clone(), sounds: s.doc.sounds.clone() }
     } else {
         Step { at: step.at, width: s.doc.width, height: s.doc.height, pages: [s.doc.pages[step.at].clone()] }
     }
@@ -288,6 +403,7 @@ priv fn State.swap(mut s: State, back: bool, mut cmds: native.Cmds<Msg>) {
         s.doc.width = step.width
         s.doc.height = step.height
         s.doc.pages = step.pages.clone()
+        s.doc.sounds = step.sounds.clone()
         if s.page >= s.doc.pages.len() { s.page = s.doc.pages.len() - 1 }
         s.push_all(mut cmds)
     } else {
@@ -310,12 +426,12 @@ priv fn State.prune(mut s: State) {
 pub fn Panel.needs_layer(p: Panel) -> bool {
     match p {
         .Color => false
-        .Adjust | .Filters | .Shape | .Border | .Shadow | .Outline | .Position | .Opacity | .Font | .Style | .Effect | .Write | .Crop | .Magic | .Brush => true
+        .Adjust | .Filters | .Shape | .Border | .Shadow | .Outline | .Position | .Opacity | .Font | .Style | .Effect | .Write | .Crop | .Magic | .Brush | .Wipe | .Clip | .Motion => true
         _ => false
     }
 }
 
-priv fn State.put(mut s: State, move l: Layer, mut cmds: native.Cmds<Msg>) {
+fn State.put(mut s: State, move l: Layer, mut cmds: native.Cmds<Msg>) {
     s.step()
     l.id = s.doc.pages[s.page].next_id()
     s.picked = [l.id]
@@ -324,7 +440,7 @@ priv fn State.put(mut s: State, move l: Layer, mut cmds: native.Cmds<Msg>) {
     cmds.haptic(.Light)
 }
 
-priv fn State.each(mut s: State, change: |mut Layer| -> ()) {
+fn State.each(mut s: State, change: |mut Layer| -> ()) {
     for l in mut s.doc.pages[s.page].layers { if s.picked.contains(l.id) { change(mut l) } }
 }
 
@@ -335,6 +451,7 @@ pub fn on(mut s: State, move msg: Msg, mut cmds: native.Cmds<Msg>) {
             s.ask("templates", "[]", "")
             s.ask("access", "[]", "")
             s.ask("about", "[]", "")
+            s.ask("brand", "[]", "")
         }
         .Return => { if !(s.place is .Editor) {
             s.ask("access", "[]", "")
@@ -348,20 +465,26 @@ pub fn on(mut s: State, move msg: Msg, mut cmds: native.Cmds<Msg>) {
                 s.search = ""
                 s.ask("trash", "[]", "")
             }
+            if place is .Uploads {
+                s.shelf = "all"
+                s.ask("uploads", "[]", "")
+            }
+            if place is .Brand { s.ask("brand", "[]", "") }
+            if place is .Designs { s.folder = "" }
         }
         .Search(t) => { s.search = move t }
         .Group(t) => { s.group = move t }
         .Sizing(yes) => { s.sizing = yes }
         .Custom(wide, t) => { if wide { s.custom_w = digits(t) } else { s.custom_h = digits(t) } }
         .Make { name, width, height, from } => {
-            if !s.busy("create") { s.ask("create", "[${native.quoted(name)},$width,$height,${native.quoted(from)}]", "") }
+            if !s.busy("create") { s.ask("create", "[${native.quoted(name)},$width,$height,${native.quoted(from)},${native.quoted(if s.place is .Designs { s.folder } else { "" })}]", "") }
             s.sizing = false
             cmds.haptic(.Light)
         }
         .MakeCustom => {
             let w = side(s.custom_w)
             let h = side(s.custom_h)
-            s.ask("create", "[\"Untitled\",$w,$h,\"\"]", "")
+            s.ask("create", "[\"Untitled\",$w,$h,\"\",${native.quoted(if s.place is .Designs { s.folder } else { "" })}]", "")
             s.sizing = false
         }
         .Open(slug) => { if !s.busy("open") { s.ask("open", "[${native.quoted(slug)}]", "") } }
@@ -409,13 +532,19 @@ pub fn on(mut s: State, move msg: Msg, mut cmds: native.Cmds<Msg>) {
             if d.phase is .Lift && (d.y > 96.0 || d.y > 24.0 && d.speed_y > 700.0) { cmds.send(if s.panel is .Crop { .Cropped } else { .Back }) }
         }
         .Back => {
-            if s.menu != "" { s.menu = "" }
+            if s.naming != "" { s.naming = "" }
+            else if s.moving != "" { s.moving = "" }
+            else if s.mixing >= 0 { s.mixing = -1 }
+            else if s.upload != "" { s.upload = "" }
+            else if s.folder_menu { s.folder_menu = false }
+            else if s.menu != "" { s.menu = "" }
             else if !s.erasing.is_empty() { s.erasing = [] }
             else if s.bin != "" { s.bin = "" }
             else if s.offering { cmds.send(.NotNow) }
-            else if s.place is .Trash { s.place = .Designs }
+            else if s.place is .Trash || s.place is .Uploads || s.place is .Brand { s.place = .Designs }
             else if s.place is .Settings { s.place = .Home }
             else if s.sizing { s.sizing = false }
+            else if s.place is .Designs && s.folder != "" { s.folder = up(s.folder) }
             else if s.place is .Templates || s.place is .Designs {
                 s.search = ""
                 s.place = .Home
@@ -424,6 +553,7 @@ pub fn on(mut s: State, move msg: Msg, mut cmds: native.Cmds<Msg>) {
                 s.panel = .None
                 cmds.call("stage", "show", "[${s.page}]")
             }
+            else if s.panel is .Music && s.from_film { edit(mut s, .Show(.Film), mut cmds) }
             else if s.panel != .None { close_panel(mut s, mut cmds) }
             else if !s.picked.is_empty() {
                 s.picked = []
@@ -432,7 +562,8 @@ pub fn on(mut s: State, move msg: Msg, mut cmds: native.Cmds<Msg>) {
             } else { leave(mut s, mut cmds) }
         }
         .Leave => leave(mut s, mut cmds)
-        other => edit(mut s, move other, mut cmds)
+        // The library works without a design, and the editor never without one.
+        other => if s.place is .Editor { edit(mut s, move other, mut cmds) } else { more_of(mut s, move other, mut cmds) }
     }
 }
 
@@ -457,9 +588,12 @@ priv fn leave(mut s: State, mut cmds: native.Cmds<Msg>) {
     s.redo = []
     // A cutout still on its way must not land in the next design that is opened.
     let rest: Vec<Ask> = []
-    for a in move std.mem.take(mut s.asks) { if a.method != "cutout" && a.method != "auto" { rest.push(move a) } }
+    for a in move std.mem.take(mut s.asks) { if a.method != "cutout" && a.method != "auto" && a.method != "use" && a.method != "sound" && a.method != "voiced" { rest.push(move a) } }
     s.asks = move rest
     cmds.call("stage", "many", "[false]")
+    s.playing = false
+    s.voicing = false
+    s.hearing = ""
     cmds.call("stage", "close", "[]")
     s.ask("list", "[]", "")
     if !s.access && !s.offered {
@@ -469,8 +603,11 @@ priv fn leave(mut s: State, mut cmds: native.Cmds<Msg>) {
     }
 }
 
-priv fn close_panel(mut s: State, mut cmds: native.Cmds<Msg>) {
+fn close_panel(mut s: State, mut cmds: native.Cmds<Msg>) {
     if s.panel is .Write { cmds.blur() }
+    if s.voicing { edit(mut s, .Voice, mut cmds) }
+    s.hush(mut cmds)
+    s.chose = ""
     s.panel = .None
     s.replacing = false
 }
@@ -487,9 +624,10 @@ priv fn answer(mut s: State, id: i64, ok: bool, body: str, mut cmds: native.Cmds
                 s.replacing = false
                 // No words means a newer request took over.
                 if body.starts_with("Nothing on this phone") { s.say(if ask.method == "camera" { "No camera app on this phone" } else { "No photo app on this phone" }) }
-                else if body != "" { s.say("Couldn't add that photo. Try a different one") }
+                else if body != "" { s.say("Couldn't add that file. Try a different one") }
             }
             "cutout" => s.say(if body == "nothing" { "No clear subject found. Try Lift and tap what you want" } else { "Couldn't cut it out. Your photo hasn't changed" })
+            "export" if body == "stopped" => s.say("Stopped. Nothing was saved")
             "export" => s.say(if body == "access" { "Saving needs file access. You can turn it on in Settings" } else { "Couldn't make the file. Your design hasn't changed" })
             "remove" => s.say("Couldn't move it to trash. It's still in your designs")
             "copy" => s.say("Couldn't make a copy")
@@ -505,13 +643,16 @@ priv fn answer(mut s: State, id: i64, ok: bool, body: str, mut cmds: native.Cmds
             }
             "trash" => { s.trash_ready = true }
             "auto" => s.say("Couldn't adjust this photo")
-            _ => ()
+            _ => refused(mut s, ask, body)
         }
         return
     }
     match ask.method {
         "list" => {
-            s.items = std.json.decode<Vec<Item>>(body) catch { _ => [] }
+            let got = std.json.decode<Listed>(body) catch { _ => Listed {} }
+            s.items = got.items.clone()
+            s.folders = got.folders.clone()
+            if s.folder != "" && !s.folders.contains(s.folder) { s.folder = "" }
             s.ready = true
         }
         "templates" => { s.templates = std.json.decode<Vec<Template>>(body) catch { _ => [] } }
@@ -572,7 +713,8 @@ priv fn answer(mut s: State, id: i64, ok: bool, body: str, mut cmds: native.Cmds
         "pick" | "camera" => {
             let got = std.json.decode<Vec<Photo>>(body) catch { _ => [] }
             for p in got { s.photos.insert(0, p.clone()) catch { _ => () } }
-            for p in got { use_photo(mut s, p.src, p.w, p.h, mut cmds) }
+            if ask.about == "stay" { return }
+            for p in got { use_photo(mut s, p, mut cmds) }
         }
         "cutout" => {
             let id = std.num.parse_i64(ask.about) catch { _ => 0 }
@@ -594,20 +736,23 @@ priv fn answer(mut s: State, id: i64, ok: bool, body: str, mut cmds: native.Cmds
         }
         "export" => {
             cmds.haptic(.Success)
-            if ask.about != "share" { s.say(if ask.about == "pdf" { "Saved to Downloads" } else if body == "1" { "Saved to your gallery" } else { "$body pictures saved to your gallery" }) }
+            if ask.about != "share" { s.say(if ask.about == "pdf" { "Saved to Downloads" } else if ask.about == "mp4" { "Video saved to your gallery" } else if ask.about == "gif" { "GIF saved to your gallery" } else if body == "1" { "Saved to your gallery" } else { "$body pictures saved to your gallery" }) }
         }
-        _ => ()
+        _ => answered(mut s, ask, body, mut cmds)
     }
 }
 
-priv fn use_photo(mut s: State, src: str, w: f64, h: f64, mut cmds: native.Cmds<Msg>) {
+fn use_photo(mut s: State, p: Photo, mut cmds: native.Cmds<Msg>) {
+    if p.clip == "sound" { return }
+    let (w, h) = (p.w, p.h)
+    let moves = Layer { src: p.src.clone(), clip: p.clip.clone(), clip_to: p.long, clip_long: p.long, ..Layer {} }
     let fill = false
     if s.one() is .Some(i) {
         let l = s.doc.pages[s.page].layers[i].clone()
         fill = l.kind == "image" && (l.src == "" || s.replacing)
         if fill {
             s.step()
-            let to = Layer { src: src.clone(), mask: "", crop: cover(l.w, l.h, w, h), ..l }
+            let to = Layer { src: p.src.clone(), mask: "", crop: cover(l.w, l.h, w, h), clip: p.clip.clone(), clip_from: 0.0, clip_to: p.long, clip_long: p.long, ..l }
             s.doc.pages[s.page].layers[i] = move to
             s.push(mut cmds)
         }
@@ -615,7 +760,7 @@ priv fn use_photo(mut s: State, src: str, w: f64, h: f64, mut cmds: native.Cmds<
     s.replacing = false
     if !fill {
         let k = std.num.min(s.doc.width * 0.72 / w, s.doc.height * 0.72 / h)
-        s.put(Layer { kind: "image", src: src.clone(), x: s.doc.width / 2.0, y: s.doc.height / 2.0, w: w * k, h: h * k }, mut cmds)
+        s.put(Layer { kind: "image", x: s.doc.width / 2.0, y: s.doc.height / 2.0, w: w * k, h: h * k, ..moves }, mut cmds)
     }
     if s.panel is .Photos { s.panel = .None }
 }
@@ -627,7 +772,7 @@ priv fn num(body: str, key: str) -> i64 {
     v.to_i64()
 }
 
-priv fn edit(mut s: State, move msg: Msg, mut cmds: native.Cmds<Msg>) {
+fn edit(mut s: State, move msg: Msg, mut cmds: native.Cmds<Msg>) {
     if s.page >= s.doc.pages.len() { return }
     let w = s.doc.width
     let h = s.doc.height
@@ -647,8 +792,34 @@ priv fn edit(mut s: State, move msg: Msg, mut cmds: native.Cmds<Msg>) {
             if panel is .Elements { s.tab = "shapes" }
             if panel is .Filters { s.tab = "filters" }
             if panel is .Style { s.tab = "" }
+            if panel is .Motion { s.tab = "enter" }
+            if panel is .Music {
+                s.tab = "music"
+                s.from_film = s.panel is .Film
+                s.ask("uploads", "[]", "")
+            }
+            if panel is .Photos {
+                s.shelf = "all"
+                s.ask("uploads", "[]", "")
+                s.ask("photos", "[${native.quoted(s.slug)}]", "")
+            }
+            if panel is .Film {
+                s.picked = []
+                s.chose = ""
+                s.tab = ""
+            }
+            if panel is .Stickers {
+                s.ask("packs", "[]", "")
+                s.pack_open = false
+                if s.pack_name == "" { s.pack_name = s.doc.name.clone() }
+            }
+            if panel is .Export {
+                // What moves is meant to be seen moving.
+                if s.doc.moves() || !s.doc.sounds.is_empty() { if s.format != "gif" { s.format = "mp4" } } else if s.format == "mp4" || s.format == "gif" { s.format = "png" }
+            }
+            s.hush(mut cmds)
             if panel is .Draw { s.picked = [] }
-            if panel is .Magic { s.lift = Lift { state: "looking" } }
+            if panel is .Magic || panel is .Wipe { s.lift = Lift { state: "looking" } }
             s.panel = panel
         }
         .Tab(t) => { s.tab = move t }
@@ -803,6 +974,8 @@ priv fn edit(mut s: State, move msg: Msg, mut cmds: native.Cmds<Msg>) {
             s.step()
             s.each { mut l => match key {
                 "font" => { l.font = v.clone() }
+                "enter" => { l.enter = v.clone() }
+                "sway" => { l.sway = v.clone() }
                 "align" => { l.align = v.clone() }
                 "effect" => { l.effect = v.clone() }
                 "filter" => {
@@ -822,6 +995,8 @@ priv fn edit(mut s: State, move msg: Msg, mut cmds: native.Cmds<Msg>) {
             } }
             s.push(mut cmds)
             cmds.haptic(.Select)
+            if key == "font" && v.starts_with("own/") { s.ask("font_in", "[${native.quoted(v)}]", "") }
+            if (key == "enter" || key == "sway") && v != "" { cmds.call("stage", "taste", "[${s.layer().starts}]") }
         }
         .Text(t) => {
             // The step to undo was made when the keyboard opened, not for every letter.
@@ -852,16 +1027,19 @@ priv fn edit(mut s: State, move msg: Msg, mut cmds: native.Cmds<Msg>) {
             s.panel = .Write
         }
         .Grid(name) => grid(mut s, name, mut cmds)
-        .Photos => { if !s.busy("pick") { s.ask("pick", if s.replacing || s.kind() == "image" { "[1]" } else { "[10]" }, "") } }
+        .Photos => { if !s.busy("pick") { s.ask("pick", "[${if s.replacing || s.kind() == "image" { 1i64 } else { 10i64 }},${native.quoted(shelf_of(s.shelf))},\"media\"]", "") } }
         .Camera => { if !s.busy("camera") { s.ask("camera", "[]", "") } }
-        .Use(src, pw, ph) => use_photo(mut s, src, pw, ph, mut cmds)
+        .Use(p) => {
+            // What is in the design already is used as it is. The rest is copied in first.
+            if p.src.starts_with("/") { if !s.busy("use") { s.ask("use", "[${native.quoted(p.src)}]", "") } } else { use_photo(mut s, p, mut cmds) }
+        }
         .Replace => {
             s.panel = .Photos
             s.replacing = true
         }
         .AsPage => {
             let l = s.layer()
-            if l.src == "" { return }
+            if l.src == "" || l.clip != "" { return }
             s.step()
             let p = s.page
             s.doc.pages[p].photo = l.src.clone()
@@ -1068,14 +1246,21 @@ priv fn edit(mut s: State, move msg: Msg, mut cmds: native.Cmds<Msg>) {
         .Clear => { s.clear = !s.clear }
         .AllPages => { s.all_pages = !s.all_pages }
         .Export(share) => {
-            if s.busy("export") { return }
+            if s.busy("export") || s.busy("sticker") { return }
+            s.progress = 0.0
+            if s.format == "mp4" || s.format == "gif" {
+                let size: i64 = if s.format == "gif" { 480 } else { s.lines }
+                s.ask("export", "[\"${s.format}\",$size,${s.rate},${s.clear},-1,$share]", if share { "share" } else { s.format.clone() })
+                s.panel = .None
+                return
+            }
             let quality: i64 = if s.format == "png" { 100 } else { 92 }
             let one = if s.all_pages || s.format == "pdf" { "-1" } else { "${s.page}" }
             s.ask("export", "[\"${s.format}\",${s.scale},$quality,${s.clear},$one,$share]", if share { "share" } else { s.format.clone() })
             s.panel = .None
         }
         .Fit => cmds.call("stage", "fit", "[]")
-        _ => ()
+        other => more_of(mut s, move other, mut cmds)
     }
 }
 

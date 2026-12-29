@@ -58,7 +58,7 @@ final class Store {
         if (!module.equals("store")) return false;
         Context c = activity;
         switch (method) {
-            case "list": work(token, () -> { adopt(); return list(root(c)); }); return true;
+            case "list": work(token, () -> { adopt(); purge(root(c)); return list(root(c)); }); return true;
             case "grant": grant(token); return true;
             case "access": work(token, () -> access(c)); return true;
             case "templates": work(token, () -> new String(Art.bytes("templates.json"), StandardCharsets.UTF_8)); return true;
@@ -87,16 +87,26 @@ final class Store {
                 return to.getName();
             }); return true;
             case "remove": work(token, () -> {
-                File bin = new File(root(c), ".trash"); bin.mkdirs();
-                File at = folder(a.getString(0)), to = new File(bin, a.getString(0));
-                if (to.exists()) delete(to);
-                if (!at.renameTo(to)) throw new IOException("Could not move " + at);
-                to.setLastModified(System.currentTimeMillis());
-                return "";
+                File bin = bin(root(c)), at = folder(a.getString(0));
+                // Two designs of the same name both keep their place in the trash.
+                File to = new File(bin, free(bin, at.getName()));
+                mark(at);
+                if (!at.renameTo(to)) { new File(at, MARK).delete(); throw new IOException("Could not move " + at); }
+                return to.getName();
             }); return true;
             case "restore": work(token, () -> {
-                if (!new File(root(c), ".trash/" + plain(a.getString(0))).renameTo(new File(root(c), a.getString(0)))) throw new IOException("Not in the trash");
-                return "";
+                File from = trashed(a.getString(0)), to = new File(root(c), free(root(c), from.getName()));
+                if (!from.renameTo(to)) throw new IOException("Could not move " + from);
+                new File(to, MARK).delete();
+                return to.getName();
+            }); return true;
+            case "trash": work(token, () -> { purge(root(c)); return trash(root(c)); }); return true;
+            case "erase": work(token, () -> {
+                JSONArray names = a.getJSONArray(0);
+                boolean all = true;
+                for (int i = 0; i < names.length(); i++) { File f = new File(bin(root(c)), plain(names.getString(i))); if (f.equals(bin(root(c)))) continue; delete(f); all &= !f.exists(); }
+                if (!all) throw new IOException("Some of it is still there");
+                return names.length();
             }); return true;
             case "photos": work(token, () -> {
                 JSONArray out = new JSONArray();
@@ -282,6 +292,34 @@ final class Store {
         return new JSONArray(all);
     }
 
+    // ---- the trash
+
+    static final int DAYS = 30;
+    /** Says when a design was thrown away. The folder's own date can't be trusted, it changes with its files. */
+    private static final String MARK = ".trashed";
+    private static File bin(File root) { File bin = new File(root, ".trash"); bin.mkdirs(); return bin; }
+    private File trashed(String s) throws IOException { File f = new File(bin(root(activity)), plain(s)); if (plain(s).isEmpty() || !f.isDirectory()) throw new IOException("Not in the trash"); return f; }
+    private static void mark(File at) throws IOException { try (FileOutputStream out = new FileOutputStream(new File(at, MARK))) { out.write(String.valueOf(System.currentTimeMillis()).getBytes(StandardCharsets.UTF_8)); } }
+    private static long since(File at) {
+        try { return Long.parseLong(new String(all(new File(at, MARK)), StandardCharsets.UTF_8).trim()); }
+        catch (IOException | NumberFormatException e) { return at.lastModified(); }
+    }
+    private static void purge(File root) {
+        File[] old = bin(root).listFiles(File::isDirectory);
+        if (old != null) for (File f : old) if (System.currentTimeMillis() - since(f) > DAYS * 86400000L) delete(f);
+    }
+    /** What is in the trash, last thrown away first, each with the days it has left. */
+    private static JSONArray trash(File root) throws JSONException {
+        JSONArray found = list(bin(root));
+        List<JSONObject> all = new ArrayList<>();
+        for (int i = 0; i < found.length(); i++) {
+            JSONObject o = found.getJSONObject(i); long at = since(new File(bin(root), o.getString("slug")));
+            all.add(o.put("at", at).put("left", Math.max(1, DAYS - (System.currentTimeMillis() - at) / 86400000L)));
+        }
+        all.sort((a, b) -> Long.compare(b.optLong("at"), a.optLong("at")));
+        return new JSONArray(all);
+    }
+
     /** Designs made before access was given move over to the shared folder. */
     private void adopt() {
         File from = inside(activity), to = access(activity) ? shared() : from;
@@ -293,8 +331,11 @@ final class Store {
             File at = new File(to, free(to, f.getName()));
             try { copy(f, at); delete(f); } catch (IOException e) { android.util.Log.w("Canvas", "Could not move " + f, e); delete(at); }
         }
-        File[] old = new File(to, ".trash").listFiles();
-        if (old != null) for (File f : old) if (System.currentTimeMillis() - f.lastModified() > 30L * 86400000) delete(f);
+        File[] old = new File(from, ".trash").listFiles(File::isDirectory);
+        if (old != null) for (File f : old) {
+            File at = new File(bin(to), free(bin(to), f.getName()));
+            try { if (!new File(f, MARK).exists()) mark(f); copy(f, at); delete(f); } catch (IOException e) { android.util.Log.w("Canvas", "Could not move " + f, e); delete(at); }
+        }
     }
 
     private static void copy(File from, File to) throws IOException {

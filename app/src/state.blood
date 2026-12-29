@@ -1,7 +1,7 @@
 namespace app
 
 @derive(Copy, Eq, std.Json)
-pub enum Place { Home, Designs, Templates, Editor }
+pub enum Place { Home, Designs, Templates, Editor, Trash }
 
 @derive(Copy, Eq, std.Json)
 pub enum Panel {
@@ -11,7 +11,7 @@ pub enum Panel {
 }
 
 @derive(Eq, std.Json)
-pub struct Item { slug: str = "", name: str = "", width: f64 = 1080.0, height: f64 = 1080.0, pages: i64 = 1, changed: i64 = 0 }
+pub struct Item { slug: str = "", name: str = "", width: f64 = 1080.0, height: f64 = 1080.0, pages: i64 = 1, changed: i64 = 0, left: i64 = 0 }
 
 @derive(Eq, std.Json)
 pub struct Template { id: str = "", name: str = "", group: str = "", width: f64 = 1080.0, height: f64 = 1080.0 }
@@ -47,7 +47,14 @@ pub struct State {
     asked: i64 = 0
     toast: str = ""
     toast_turn: i64 = 0
+    /// The design the Undo in the message brings back.
     trashed: str = ""
+    trash: Vec<Item> = []
+    trash_ready: bool = false
+    /// The design in the trash whose menu is open.
+    bin: str = ""
+    /// What is about to be deleted forever, once that is confirmed.
+    erasing: Vec<str> = []
 
     slug: str = ""
     doc: Design = Design {}
@@ -94,10 +101,15 @@ pub enum Msg {
     Copy(str)
     Remove(str)
     Restore
+    Bin(str)
+    PutBack(str)
+    Erasing(Vec<str>)
+    Erase
     Access
     Toast(str)
     Quiet(i64)
     Back
+    Leave
     /// A finger on the head of a sheet.
     Pull(native.Drag)
 
@@ -317,9 +329,16 @@ pub fn on(mut s: State, move msg: Msg, mut cmds: native.Cmds<Msg>) {
         .Return => { if !(s.place is .Editor) {
             s.ask("access", "[]", "")
             s.ask("list", "[]", "")
+            if s.place is .Trash { s.ask("trash", "[]", "") }
         } }
         .Answer(id, ok, body) => answer(mut s, id, ok, body, mut cmds)
-        .Go(place) => { s.place = place }
+        .Go(place) => {
+            s.place = place
+            if place is .Trash {
+                s.search = ""
+                s.ask("trash", "[]", "")
+            }
+        }
         .Search(t) => { s.search = move t }
         .Group(t) => { s.group = move t }
         .Sizing(yes) => { s.sizing = yes }
@@ -343,12 +362,25 @@ pub fn on(mut s: State, move msg: Msg, mut cmds: native.Cmds<Msg>) {
         }
         .Remove(slug) => {
             s.menu = ""
-            s.trashed = slug.clone()
             s.ask("remove", "[${native.quoted(slug)}]", "")
         }
         .Restore => {
             s.toast = ""
             s.ask("restore", "[${native.quoted(s.trashed)}]", "")
+        }
+        .Bin(slug) => { s.bin = move slug }
+        .PutBack(slug) => {
+            s.bin = ""
+            s.ask("restore", "[${native.quoted(slug)}]", "")
+        }
+        .Erasing(slugs) => {
+            s.bin = ""
+            s.erasing = move slugs
+        }
+        .Erase => {
+            if s.erasing.is_empty() { return }
+            s.ask("erase", "[${std.json.encode(s.erasing)}]", "${s.erasing.len()}")
+            s.erasing = []
         }
         .Access => s.ask("grant", "[]", "")
         .Toast(t) => s.say(t)
@@ -360,6 +392,9 @@ pub fn on(mut s: State, move msg: Msg, mut cmds: native.Cmds<Msg>) {
         }
         .Back => {
             if s.menu != "" { s.menu = "" }
+            else if !s.erasing.is_empty() { s.erasing = [] }
+            else if s.bin != "" { s.bin = "" }
+            else if s.place is .Trash { s.place = .Designs }
             else if s.sizing { s.sizing = false }
             else if s.place is .Templates || s.place is .Designs {
                 s.search = ""
@@ -374,14 +409,9 @@ pub fn on(mut s: State, move msg: Msg, mut cmds: native.Cmds<Msg>) {
                 s.picked = []
                 s.many = false
                 cmds.call("stage", "many", "[false]")
-            } else {
-                s.place = .Home
-                s.undo = []
-                s.redo = []
-                cmds.call("stage", "close", "[]")
-                s.ask("list", "[]", "")
-            }
+            } else { leave(mut s, mut cmds) }
         }
+        .Leave => leave(mut s, mut cmds)
         other => edit(mut s, move other, mut cmds)
     }
 }
@@ -395,6 +425,23 @@ priv fn digits(t: str) -> str {
 fn side(t: str) -> i64 {
     let n = std.num.parse_i64(t) catch { _ => 1080 }
     std.num.clamp(n, 40, 8000)
+}
+
+/// Goes home from the editor in one step, whatever was open or chosen. Everything is saved already.
+priv fn leave(mut s: State, mut cmds: native.Cmds<Msg>) {
+    close_panel(mut s, mut cmds)
+    s.picked = []
+    s.many = false
+    s.place = .Home
+    s.undo = []
+    s.redo = []
+    // A cutout still on its way must not land in the next design that is opened.
+    let rest: Vec<Ask> = []
+    for a in move std.mem.take(mut s.asks) { if a.method != "cutout" && a.method != "auto" { rest.push(move a) } }
+    s.asks = move rest
+    cmds.call("stage", "many", "[false]")
+    cmds.call("stage", "close", "[]")
+    s.ask("list", "[]", "")
 }
 
 priv fn close_panel(mut s: State, mut cmds: native.Cmds<Msg>) {
@@ -423,7 +470,15 @@ priv fn answer(mut s: State, id: i64, ok: bool, body: str, mut cmds: native.Cmds
             "copy" => s.say("Couldn't make a copy")
             "create" => s.say("Couldn't create the design")
             "open" => s.say("Couldn't open this design. Its folder is still there")
-            "restore" => s.say("Couldn't bring the design back")
+            "restore" => {
+                s.say("Couldn't restore the design")
+                s.ask("trash", "[]", "")
+            }
+            "erase" => {
+                s.say("Couldn't delete everything. What's left is still in the trash")
+                s.ask("trash", "[]", "")
+            }
+            "trash" => { s.trash_ready = true }
             "auto" => s.say("Couldn't adjust this photo")
             _ => ()
         }
@@ -463,12 +518,23 @@ priv fn answer(mut s: State, id: i64, ok: bool, body: str, mut cmds: native.Cmds
         }
         "copy" | "rename" => s.ask("list", "[]", "")
         "remove" => {
+            s.trashed = body.clone()
             s.say("Moved to trash")
             s.ask("list", "[]", "")
         }
         "restore" => {
             s.trashed = ""
+            s.say("Restored to your designs")
             s.ask("list", "[]", "")
+            s.ask("trash", "[]", "")
+        }
+        "trash" => {
+            s.trash = std.json.decode<Vec<Item>>(body) catch { _ => [] }
+            s.trash_ready = true
+        }
+        "erase" => {
+            s.say(if ask.about == "1" { "Deleted forever" } else { "${ask.about} designs deleted forever" })
+            s.ask("trash", "[]", "")
         }
         "photos" => { s.photos = std.json.decode<Vec<Photo>>(body) catch { _ => [] } }
         "pick" | "camera" => {

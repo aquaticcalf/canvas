@@ -27,7 +27,7 @@ All of it is drawn by `tools/brand.py`. Change the calf there and the app, the i
 | Nose | `#FF9DB4` | The calf, and accents in artwork |
 | Tag | `#FFC91F` | The pencil, and Undo in a message |
 
-Screens never name a colour. They name a **role** from `Look`: `ground`, `surface`, `well`, `desk`, `ink`, `soft`, `faint`, `line`, `act`, `on_act`, `tint`, `danger`. Each role has a day and a night value. One colour acts (`act`). Red is only for taking something away.
+Screens never name a colour. They name a **role** from `Look`: `ground`, `surface`, `well`, `desk`, `ink`, `soft`, `faint`, `line`, `act`, `on_act`, `tint`, `danger`, `on_danger`. Each role has a day and a night value. One colour acts (`act`). Red is only for taking something away.
 
 Your design is the colourful thing on the screen, so the app around it stays quiet.
 

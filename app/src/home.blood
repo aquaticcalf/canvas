@@ -148,7 +148,7 @@ priv fn tabs_of(s: State, mut v: native.View<Msg>, look: Look) {
         v.space("b", native.Style { flex: 2.0 })
         tool(mut v, "looks", "layout-template", "Templates", s.place is .Templates, look, .Go(.Templates))
         v.space("c", native.Style { flex: 2.0 })
-        tool(mut v, "all", "folder", "Designs", s.place is .Designs, look, .Go(.Designs))
+        tool(mut v, "all", "folder", "Designs", s.place is .Designs || s.place is .Trash, look, .Go(.Designs))
         v.space("d", native.Style { flex: 2.0 })
         v.col("new", native.Style { width: 56.0, height: TARGET, radius: R_CARD, background: look.act, align: .Center, justify: .Center, press_scale: 0.93 }) { mut v => {
             v.on_press(.Sizing(true))
@@ -163,7 +163,10 @@ priv fn matches(name: str, search: str) -> bool { search == "" || name.lower().c
 
 fn designs(s: State, mut v: native.View<Msg>, look: Look) {
     v.col("designs", native.Style { flex: 1.0, background: look.ground }) { mut v => {
-        head(mut v, look) { mut v => fill(mut v, "title", "Your designs", .Title, look.ink) }
+        head(mut v, look) { mut v => {
+            fill(mut v, "title", "Your designs", .Title, look.ink)
+            round(mut v, "trash", "trash", "Trash", look.ink, .Go(.Trash))
+        } }
         seek(mut v, s.search, "Search by name", look)
         v.space("gap", native.Style { height: M })
         let found: Vec<u64> = []
@@ -180,6 +183,48 @@ fn designs(s: State, mut v: native.View<Msg>, look: Look) {
             } } }
         }
         tabs_of(s, mut v, look)
+    } }
+}
+
+/// What was thrown away, with the days each design has left.
+fn trash(s: State, mut v: native.View<Msg>, look: Look) {
+    v.col("trash", native.Style { flex: 1.0, background: look.ground }) { mut v => {
+        v.row("head", native.Style { height: BAR + v.env.top, padding_top: v.env.top, padding_left: XS, padding_right: S, align: .Center }) { mut v => {
+            round(mut v, "back", "arrow-left", "Back to your designs", look.ink, .Back)
+            fill(mut v, "title", "Trash", .Title, look.ink)
+            if !s.trash.is_empty() {
+                let all: Vec<str> = []
+                for i in s.trash { all.push(i.slug.clone()) }
+                chip(mut v, "empty", "Empty trash", false, look, .Erasing(all))
+            }
+        } }
+        if s.trash.is_empty() {
+            if s.trash_ready { v.scroll("none", native.Style { flex: 1.0, padding_top: XL }) { mut v => nothing(mut v, "under", "Trash is empty", "Designs you delete stay here for 30 days, so you can restore them.", look) } }
+        } else {
+            v.col("note", native.Style { padding_x: L, padding_bottom: M }) { mut v => tell(mut v, "text", "Designs are deleted forever after 30 days in the trash.", .Body, look.soft) }
+            let (n, wide) = columns(v.env)
+            v.list("list", (s.trash.len() + n - 1) / n, wide + UNDER + S, native.Style { flex: 1.0, padding_x: L, padding_top: XS, padding_bottom: v.env.bottom + TABS + L }) { mut v, row => v.row("row", native.Style { gap: M }) { mut v => {
+                for k in row * n..std.num.min(row * n + n, s.trash.len()) { thrown(mut v, s.trash[k], wide, look) }
+            } } }
+        }
+        tabs_of(s, mut v, look)
+    } }
+}
+
+pub fn days(left: i64) -> str { if left == 1 { "1 day left" } else { "$left days left" } }
+
+priv fn thrown(mut v: native.View<Msg>, i: Item, wide: f32, look: Look) {
+    v.col("t-${i.slug}", native.Style { width: wide, press_scale: 0.98 }) { mut v => {
+        v.on_press(.Bin(i.slug.clone()))
+        v.label("${i.name}, ${days(i.left)}")
+        framed(mut v, "art", "design", ".trash/${i.slug}", "${i.changed}", wide, wide, look)
+        v.row("under", native.Style { height: UNDER, align: .Center }) { mut v => {
+            v.col("words", native.Style { flex: 1.0, padding_left: XS }) { mut v => {
+                say(mut v, "name", i.name, .Label, look.ink)
+                say(mut v, "note", days(i.left), .Note, if i.left <= 3 { look.danger } else { look.soft })
+            } }
+            round(mut v, "more", "ellipsis-vertical", "Restore or delete ${i.name}", look.soft, .Bin(i.slug.clone()))
+        } }
     } }
 }
 

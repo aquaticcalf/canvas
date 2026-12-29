@@ -156,6 +156,78 @@ public class Screens {
         first(ScrollView.class).scrollTo(0, 1 << 20); settle(300);
         tap("Slow Sunday template"); until("the editor", () -> has("Elements"));
     }
+    /** Draws the page the way a phone's screen does, from recordings, rather than straight into a picture. */
+    Bitmap likeAPhone(Stage s) {
+        int w = s.getWidth(), h = s.getHeight();
+        android.graphics.RenderNode screen = new android.graphics.RenderNode("screen"); screen.setPosition(0, 0, w, h);
+        s.draw(screen.beginRecording()); screen.endRecording();
+        try (android.media.ImageReader reader = android.media.ImageReader.newInstance(w, h, android.graphics.PixelFormat.RGBA_8888, 1)) {
+            android.graphics.HardwareRenderer r = new android.graphics.HardwareRenderer();
+            r.setSurface(reader.getSurface()); r.setContentRoot(screen); r.createRenderRequest().setWaitForPresent(true).syncAndDraw();
+            android.media.Image image = reader.acquireNextImage(); android.media.Image.Plane plane = image.getPlanes()[0];
+            Bitmap wide = Bitmap.createBitmap(plane.getRowStride() / 4, h, Bitmap.Config.ARGB_8888); wide.copyPixelsFromBuffer(plane.getBuffer());
+            image.close(); r.destroy();
+            return Bitmap.createBitmap(wide, 0, 0, w, h);
+        }
+    }
+    /** Every row of text and every kind of layer looks the same on a phone's screen as in a saved picture. */
+    @Test public void phone() throws Exception {
+        begin(); Stage s = Stage.live; List<String> wrong = new ArrayList<>();
+        String[] looks = {"", "\"effect\":\"neon\",", "\"effect\":\"marker\",", "\"rot\":30,", "\"opacity\":0.5,", "\"curve\":0.4,", "\"shadow\":true,"};
+        String[] texts = {"One row", "Two\\nrows", "Now\\nthere are\\nfour whole\\nrows"};
+        for (String look : looks) for (String text : texts) {
+            s.show(new org.json.JSONObject("{\"id\":1,\"color\":4294967295,\"layers\":[{\"id\":5,\"kind\":\"text\"," + look + "\"text\":\"" + text + "\",\"x\":540,\"y\":540,\"w\":800,\"h\":300,\"size\":120,\"font\":\"gabarito\",\"color\":4278917920}]}"), 1080, 1080, true);
+            settle(100);
+            Bitmap plain = Bitmap.createBitmap(s.getWidth(), s.getHeight(), Bitmap.Config.ARGB_8888); s.draw(new Canvas(plain));
+            Bitmap phone = likeAPhone(s); long off = 0, ink = 0; int[] a = new int[plain.getWidth()], b = new int[a.length];
+            for (int y = 0; y < plain.getHeight(); y += 2) {
+                plain.getPixels(a, 0, a.length, 0, y, a.length, 1); phone.getPixels(b, 0, b.length, 0, y, b.length, 1);
+                for (int x = 0; x < a.length; x += 2) { int g = a[x] >> 8 & 255, k = b[x] >> 8 & 255; if (g < 200) ink++; if (Math.abs(g - k) > 60) off++; }
+            }
+            if (ink < 200 || off > ink / 12) { wrong.add(look + text + ": " + off + " of " + ink); if (wrong.size() == 1) try (FileOutputStream out = new FileOutputStream(System.getProperty("shots", "/tmp") + "/phone-wrong.png")) { phone.compress(Bitmap.CompressFormat.PNG, 100, out); } }
+        }
+        none(wrong);
+    }
+    /** Out of sight, Android throws away what was recorded for the screen. The page must be drawn again, not left white. */
+    @Test public void recents() {
+        begin(); add(photo("chelsea.png")); settle(400);
+        Stage s = Stage.live; List<Object> kept = new ArrayList<>();
+        android.graphics.RenderNode screen = new android.graphics.RenderNode("screen"); screen.setPosition(0, 0, s.getWidth(), s.getHeight());
+        for (int pass = 0; pass < 3; pass++) {
+            s.draw(screen.beginRecording()); screen.endRecording();
+            kept.clear(); kept.add(s.back); for (Doc.Layer l : s.doc.layers) kept.add(l.node);
+            Assert.assertEquals(2, kept.size());
+            for (Object n : kept) Assert.assertTrue("Nothing was drawn, time " + pass, ((android.graphics.RenderNode) n).hasDisplayList());
+            controller.pause().stop();
+            for (Object n : kept) ((android.graphics.RenderNode) n).discardDisplayList();
+            controller.restart().start().resume(); controller.windowFocusChanged(true); settle(300);
+            Assert.assertSame("The page was replaced", s, Stage.live); Assert.assertTrue(has("Back to your designs"));
+        }
+    }
+    /** Two designs of one name are thrown away. One comes back, one goes for good, and an old one leaves by itself. */
+    void trash(String size) throws Exception {
+        List<String> wrong = new ArrayList<>(); File bin = new File(home, ".trash");
+        for (int i = 0; i < 2; i++) {
+            until("home", () -> has("New Square post")); begin(); tap("Text"); tap("Add a big title"); settle(300); if (has("Done")) tap("Done");
+            tap("Back to your designs"); until("the card", () -> has("Square post, design")); tap("Designs");
+            tap("More for Square post"); shot(size + "-menu"); tap("Move to trash"); until("the card to go", () -> !has("Square post, design")); tap("Home");
+        }
+        Assert.assertTrue(new File(bin, "square-post/design.json").exists() && new File(bin, "square-post-2/design.json").exists());
+        File old = new File(bin, "old"); old.mkdirs();
+        Files.write(new File(old, "design.json").toPath(), "{\"name\":\"Old\",\"pages\":[]}".getBytes()); Files.write(new File(old, ".trashed").toPath(), String.valueOf(System.currentTimeMillis() - 31 * 86400000L).getBytes());
+        tap("Designs");
+        tap("Trash"); until("the trash", () -> has("Square post, 30 days left")); Assert.assertFalse("The old one stayed", old.exists());
+        slide(size + " trash", wrong);
+        tap("Square post, 30 days left"); slide(size + " bin", wrong); tap("Restore"); until("it to be back", () -> new File(home, "square-post/design.json").exists() || new File(home, "square-post-2/design.json").exists());
+        settle(400); tap("Empty trash"); slide(size + " sure", wrong); tap("Cancel");
+        Assert.assertEquals(1, bin.list().length);
+        tap("Empty trash"); tap("Delete forever"); until("the trash to be empty", () -> bin.list().length == 0); settle(500); shot(size + "-empty");
+        tap("Back to your designs"); until("the restored one", () -> has("Square post, design"));
+        none(wrong);
+    }
+    @Test public void bigTrash() throws Exception { trash("big"); }
+    @Test @Config(qualifiers = SMALL, fontScale = 1.3f) public void hugeTrash() throws Exception { trash("huge"); }
+    @Test @Config(qualifiers = "w393dp-h852dp-night-xxhdpi") public void nightTrash() throws Exception { trash("night"); }
     /** What is saved is a real file of the right kind and size. PDF is missing: Robolectric has no PdfDocument, so check that one on a phone. */
     @Test public void exports() throws Exception {
         org.robolectric.Robolectric.setupContentProvider(Gallery.class, "media");

@@ -26,6 +26,7 @@ pub struct Look {
     pub on_act: native.Color
     pub tint: native.Color
     pub danger: native.Color
+    pub on_danger: native.Color
 }
 
 // The brand's own colors. They are the same by day and by night.
@@ -54,6 +55,7 @@ pub fn Look.of(dark: bool) -> Look {
             on_act: native.rgb(0x06245F)
             tint: native.rgb(0x17335F)
             danger: native.rgb(0xFF8A9A)
+            on_danger: NIGHT
         }
     } else {
         Look {
@@ -70,6 +72,7 @@ pub fn Look.of(dark: bool) -> Look {
             on_act: MILK
             tint: native.rgb(0xE3EDFF)
             danger: native.rgb(0xC62840)
+            on_danger: MILK
         }
     }
 }
@@ -199,7 +202,7 @@ pub fn chip(mut v: native.View<Msg>, key: str, label: str, on: bool, look: Look,
 }
 
 @derive(Copy, Eq)
-pub enum Kind { Main, Quiet, Off }
+pub enum Kind { Main, Quiet, Off, Danger }
 
 /// A wide button. Two in a row share the row.
 pub fn button(mut v: native.View<Msg>, key: str, name: str, label: str, kind: Kind, look: Look, msg: Msg) {
@@ -207,6 +210,7 @@ pub fn button(mut v: native.View<Msg>, key: str, name: str, label: str, kind: Ki
         .Main => (look.act, look.on_act)
         .Quiet => (look.well, look.ink)
         .Off => (look.well, look.faint)
+        .Danger => (look.danger, look.on_danger)
     }
     v.row(key, native.Style { flex: 1.0, height: TARGET, radius: R_CONTROL, padding_x: L, gap: S, align: .Center, justify: .Center, background: back, press_scale: 0.97, press_opacity: 0.85 }) { mut v => {
         v.on_press(msg.clone())

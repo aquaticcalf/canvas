@@ -33,7 +33,7 @@ text = (src / 'system.blood').read_text()
 brand = {k: int(v, 16) for k, v in re.findall(r'const (\w+): native\.Color = native\.rgb\((0x\w+)\)', text)}
 for name, block in zip(('night', 'day'), re.findall(r'Look \{\n\s+dark\n(.*?)\n\s+\}', text, re.S)):
     c = {k: brand.get(v) if v in brand else int(re.search(r'0x\w+', v)[0], 16) for k, v in re.findall(r'(\w+): (\S+)', block)}
-    for front, backs in {'ink': ('ground', 'surface', 'well', 'tint'), 'soft': ('ground', 'surface', 'well'), 'act': ('ground', 'surface', 'tint'), 'on_act': ('act',), 'danger': ('surface',)}.items():
+    for front, backs in {'ink': ('ground', 'surface', 'well', 'tint'), 'soft': ('ground', 'surface', 'well'), 'act': ('ground', 'surface', 'tint'), 'on_act': ('act',), 'danger': ('ground', 'surface'), 'on_danger': ('danger',)}.items():
         for back in backs:
             k = contrast(c[front], c[back])
             if k < 4.5: wrong.append(f'system.blood: {front} on {back} is {k:.1f} to 1 by {name}. It needs 4.5')

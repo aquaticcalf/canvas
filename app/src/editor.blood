@@ -32,7 +32,8 @@ fn editor(s: State, mut v: native.View<Msg>, look: Look) {
     } }
     v.row("top", native.Style { position: .Absolute, left: 0.0, right: 0.0, top: 0.0, height: top, padding_top: v.env.top, padding_right: S, align: .Center, background: look.surface }) { mut v => {
         v.space("edge", native.Style { position: .Absolute, left: 0.0, right: 0.0, bottom: 0.0, height: 1.0, background: look.line })
-        round(mut v, "home", "arrow-left", "Back to your designs", look.ink, .Back)
+        let cropping = s.panel is .Crop
+        round(mut v, "home", "arrow-left", if cropping { "Done cropping" } else { "Back to your designs" }, look.ink, if cropping { .Cropped } else { .Leave })
         maybe(mut v, "undo", "undo-2", "Undo", !s.undo.is_empty(), look, .Undo)
         maybe(mut v, "redo", "redo-2", "Redo", !s.redo.is_empty(), look, .Redo)
         v.col("name", native.Style { flex: 1.0, height: TARGET, justify: .Center, align: .Center, padding_x: XS, press_opacity: 0.5 }) { mut v => {

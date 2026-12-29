@@ -28,7 +28,7 @@ final class Stage extends View {
     private float penWidth = 12, insetTop, insetBottom;
     float zoom = 1, panX, panY;
     private boolean fitted;
-    private Object back;
+    Object back;
     private int slop;
 
     Stage(Context context, Send send) {
@@ -137,14 +137,18 @@ final class Stage extends View {
 
     private void stale() { back = null; if (doc != null) for (Doc.Layer l : doc.layers) l.node = null; }
 
+    /** Android empties every recording while the app is out of sight, so one is only used while it still holds something. */
     private RenderNode record(Doc.Layer l) {
         String key = l.look + "|" + l.w + "|" + l.h + "|" + l.size + "|" + l.cropX + "|" + l.cropY + "|" + l.cropW + "|" + l.cropH + (l.shadow ? l.rot : 0);
-        if (l.node != null && key.equals(l.nodeKey)) return (RenderNode) l.node;
+        if (l.node != null && key.equals(l.nodeKey) && ((RenderNode) l.node).hasDisplayList()) return (RenderNode) l.node;
         RenderNode n = l.node == null ? new RenderNode("layer") : (RenderNode) l.node;
-        n.setPosition(0, 0, 1, 1);
+        // Text leaves out the rows it thinks can't be seen, so the recording has to be big enough for all of them.
+        int room = (int) Math.ceil(Math.max(l.w, painter.height(l)) + 2 * l.size) + 64;
+        n.setPosition(-room, -room, room, room);
         n.setClipToBounds(false);
-        n.setPivotX(0); n.setPivotY(0);
+        n.setPivotX(room); n.setPivotY(room);
         Canvas c = n.beginRecording();
+        c.translate(room, room);
         painter.content(c, l);
         n.endRecording();
         l.node = n; l.nodeKey = key;
@@ -174,7 +178,7 @@ final class Stage extends View {
         paint.clearShadowLayer();
         c.clipRect(0, 0, doc.width, doc.height);
         if (Build.VERSION.SDK_INT >= 29 && c.isHardwareAccelerated()) {
-            if (back == null) {
+            if (back == null || !((RenderNode) back).hasDisplayList()) {
                 RenderNode n = new RenderNode("back");
                 n.setPosition(0, 0, (int) Math.ceil(doc.width), (int) Math.ceil(doc.height));
                 painter.background(n.beginRecording(), doc);

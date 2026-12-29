@@ -290,3 +290,39 @@ test "a cancelled photo is silent, a broken one is not" {
     t.reply("store", 500, "Not a picture")
     assert t.app.state.toast == "Couldn't add that photo. Try a different one"
 }
+
+priv fn thrown_away() -> native.Test<State, Msg> {
+    native.Test.open<State, Msg>(State { ready: true, access: true, place: .Trash, trash_ready: true, trash: [Item { slug: "a", name: "A", left: 30 }, Item { slug: "b", name: "B", left: 1 }] }, draw, on)
+}
+
+test "a design comes back from the trash" {
+    let t = thrown_away()
+    t.tap("nav/main/trash/list/0/row/t-a")
+    t.tap("nav/main/bin/back")
+    assert t.called("store", "restore") == "[\"a\"]"
+    t.reply("store", 200, "a")
+    assert t.app.state.toast == "Restored to your designs"
+    t.back()
+    assert t.app.state.place is .Designs
+}
+
+test "nothing is deleted forever without a yes" {
+    let t = thrown_away()
+    t.tap("nav/main/trash/head/empty")
+    assert t.app.state.erasing == ["a", "b"]
+    t.tap("nav/main/sure/go/keep")
+    assert t.app.state.erasing.is_empty() && t.app.state.asks.is_empty()
+    t.tap("nav/main/trash/head/empty")
+    t.tap("nav/main/sure/go/erase")
+    assert t.called("store", "erase") == "[[\"a\",\"b\"]]"
+    t.reply("store", 200, "2")
+    assert t.app.state.toast == "2 designs deleted forever"
+}
+
+test "the arrow goes home in one tap" {
+    let t = editing()
+    pick(mut t, "[2]")
+    t.tap("nav/main/tools/room/strip-image/filters")
+    t.tap("nav/main/top/home")
+    assert t.app.state.place is .Home && t.app.state.panel is .None && t.app.state.picked.is_empty()
+}

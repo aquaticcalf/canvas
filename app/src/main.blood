@@ -10,10 +10,13 @@ pub fn draw(s: State, mut v: native.View<Msg>) {
             .Home => home(s, mut v, look)
             .Designs => designs(s, mut v, look)
             .Templates => templates(s, mut v, look)
+            .Trash => trash(s, mut v, look)
             .Editor => editor(s, mut v, look)
         }
         if s.sizing { size_sheet(s, mut v, look) }
         if s.menu != "" { menu_sheet(s, mut v, look) }
+        if s.bin != "" { bin_sheet(s, mut v, look) }
+        if !s.erasing.is_empty() { erase_sheet(s, mut v, look) }
         if s.toast != "" { toast(s, mut v) }
     } } }
     for a in s.asks {
@@ -82,6 +85,39 @@ priv fn menu_sheet(s: State, mut v: native.View<Msg>, look: Look) {
         entry(mut v, "open", "pencil", "Open", look, .Open(s.menu.clone()))
         entry(mut v, "copy", "copy", "Make a copy", look, .Copy(s.menu.clone()))
         loss(mut v, "remove", "trash", "Move to trash", look, .Remove(s.menu.clone()))
-        v.col("trash", native.Style { padding_x: L }) { mut v => tell(mut v, "text", if s.access { "Trash keeps it in ~/.aquaticcalf/canvas/.trash for up to 30 days." } else { "You have 3 seconds to undo. After that you can't get it back." }, .Note, look.soft) }
+        v.col("trash", native.Style { padding_x: L }) { mut v => tell(mut v, "text", "You can restore it from the trash for 30 days.", .Note, look.soft) }
+    } }
+}
+
+priv fn bin_sheet(s: State, mut v: native.View<Msg>, look: Look) {
+    veil(mut v, .Bin(""))
+    let item = Item {}
+    for i in s.trash { if i.slug == s.bin { item = i.clone() } }
+    sheet(mut v, "bin", BAR + 28.0 + 2.0 * ROW + S + v.env.bottom, s.pull, look, { mut v => {
+        fill(mut v, "name", item.name, .Heading, look.ink)
+        round(mut v, "close", "x", "Close", look.ink, .Bin(""))
+    } }) { mut v => {
+        v.col("left", native.Style { height: 28.0, padding_x: L }) { mut v => say(mut v, "text", days(item.left), .Note, look.soft) }
+        entry(mut v, "back", "rotate-ccw", "Restore", look, .PutBack(s.bin.clone()))
+        loss(mut v, "erase", "trash", "Delete forever", look, .Erasing([s.bin.clone()]))
+    } }
+}
+
+/// The last question before something is gone for good.
+priv fn erase_sheet(s: State, mut v: native.View<Msg>, look: Look) {
+    veil(mut v, .Erasing([]))
+    let n = s.erasing.len()
+    let name = ""
+    if n == 1 { for i in s.trash { if i.slug == s.erasing[0] { name = i.name.clone() } } }
+    let why = if n == 1 { "“$name” and the photos inside it will be gone. You can't undo this." } else { "All $n designs in the trash and the photos inside them will be gone. You can't undo this." }
+    sheet(mut v, "sure", BAR + 88.0 * grown(v.env) + TARGET + L + v.env.bottom, s.pull, look, { mut v => {
+        fill(mut v, "title", if n == 1 { "Delete forever?" } else { "Empty trash?" }, .Heading, look.ink)
+        round(mut v, "close", "x", "Close", look.ink, .Erasing([]))
+    } }) { mut v => {
+        v.col("words", native.Style { flex: 1.0, padding_x: L }) { mut v => tell(mut v, "text", why, .Body, look.soft) }
+        v.row("go", native.Style { padding_x: L, gap: S, padding_bottom: v.env.bottom + L }) { mut v => {
+            button(mut v, "keep", "", "Cancel", .Quiet, look, .Erasing([]))
+            button(mut v, "erase", "", if n == 1 { "Delete forever" } else { "Delete $n" }, .Danger, look, .Erase)
+        } }
     } }
 }

@@ -66,6 +66,21 @@ final class Fx {
         catch (ExecutionException e) { throw new IllegalStateException(e.getCause()); }
     }
 
+    /** The colour most of the edge has, if it is a strong one. Otherwise the green of a usual screen. */
+    static int screen(int[] px, int w, int h) {
+        long[][] of = new long[4096][4]; int edge = Math.max(1, Math.min(w, h) / 10);
+        for (int y = 0; y < h; y++) for (int x = 0; x < w; x++) { if (y >= edge && x >= edge && x < w - edge) continue; int p = px[y * w + x], r = p >> 16 & 255, g = p >> 8 & 255, b = p & 255; if (Math.max(r, Math.max(g, b)) - Math.min(r, Math.min(g, b)) < 90) continue; long[] o = of[r >> 4 << 8 | g >> 4 << 4 | b >> 4]; o[0]++; o[1] += r; o[2] += g; o[3] += b; }
+        long[] best = of[0]; for (long[] o : of) if (o[0] > best[0]) best = o;
+        return best[0] < 12 ? 0xff00b140 : 0xff000000 | (int) (best[1] / best[0]) << 16 | (int) (best[2] / best[0]) << 8 | (int) (best[3] / best[0]);
+    }
+
+    /** Everything close to one colour becomes see-through, for green screens. */
+    static void key(int[] px, int h, int color, float near) {
+        if (color == 0) return;
+        float[] n = {color >> 16 & 255, color >> 8 & 255, color & 255, 6 + near * 90, 16};
+        rows(h, (a, b) -> Pixels.must(Pixels.key(px, n, a * (px.length / h), b * (px.length / h))));
+    }
+
     static boolean plain(float[] v) { for (float a : v) if (a != 0) return false; return true; }
 
     /** Changes the pixels in place. The numbers run from -1 to 1 and zero leaves everything as it is. */

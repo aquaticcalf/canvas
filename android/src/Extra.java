@@ -140,6 +140,16 @@ final class Extra {
                     c.drawText(extra, 0, h / 2f - (m.ascent + m.descent) / 2, paint);
                     return;
                 }
+                case "doodle": case "border": {
+                    try {
+                        boolean ink = kind.equals("doodle"); float k = ink ? 1 : .6f; JSONObject o = new JSONObject().put("w", side * k).put("h", side * k);
+                        if (ink) o.put("kind", "draw").put("path", value).put("box_w", 200).put("box_h", 200).put("stroke_w", 7).put("stroke", (long) color & 0xffffffffL);
+                        else o.put("kind", "shape").put("shape", "square").put("fill", 0xffffb4a2L).put("fill2", 0xffffc145L).put("border", value);
+                        Doc.Layer l = new Doc.Layer(o); c.translate(w / 2f, h / 2f);
+                        if (!ink) Border.under(c, l, paint, rect); painter.content(c, l); if (!ink) Border.over(c, l, paint, rect);
+                    } catch (JSONException e) { throw new IllegalStateException(e); }
+                    return;
+                }
                 case "words": {
                     if (words == null || !wordsOf.equals(state + w)) {
                         try { JSONObject o = new JSONObject(extra); words = new Doc.Layer(o.put("size", o.optDouble("size", 24) * getResources().getDisplayMetrics().density).put("kind", "text").put("text", value).put("w", w).put("fill", (long) color & 0xffffffffL)); } catch (JSONException e) { return; }

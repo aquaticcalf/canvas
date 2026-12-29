@@ -8,7 +8,7 @@ pub enum Panel {
     None, Elements, Text, Photos, Draw, Page, Size, Pages, Layers, More
     Color, Adjust, Filters, Shape, Border, Shadow, Outline, Position, Opacity
     Font, Style, Effect, Write, Crop, Magic, Brush, Export, Rename
-    Wipe, Film, Music, Clip, Motion, Stickers
+    Wipe, Film, Music, Clip, Motion, Stickers, Key
 }
 
 @derive(Eq, std.Json)
@@ -25,7 +25,7 @@ pub struct Own { key: str = "", name: str = "" }
 
 /// Colors, fonts and logos that every design can use.
 @derive(Eq, std.Json)
-pub struct Brand { colors: Vec<i64> = [], fonts: Vec<Own> = [], logos: Vec<Photo> = [] }
+pub struct Brand { colors: Vec<i64> = [], fonts: Vec<Own> = [], logos: Vec<Photo> = [], styles: Vec<Layer> = [] }
 
 @derive(Eq, std.Json)
 pub struct Sticker { file: str = "", src: str = "", emoji: str = "", sound: str = "" }
@@ -130,6 +130,8 @@ pub struct State {
     chose: str = ""
     chose_id: i64 = 0
     progress: f64 = 0.0
+    /// The moment of the page that is looked at while making a path.
+    when: f64 = 0.0
     lines: i64 = 1080
     rate: i64 = 30
 
@@ -295,6 +297,22 @@ pub enum Msg {
     StickerDrop(str)
     PackDrop
     PackSend
+
+    Cut(str)
+    Turn(str)
+    TurnAll
+    Talk
+    Beats
+    ToBeat
+    SoundVoice(str)
+    Duck
+    Key
+    PathAt(f64)
+    Point
+    PathOf(str)
+    StyleKeep
+    StyleUse(u64)
+    StyleDrop(u64)
 }
 
 @derive(std.Json)
@@ -426,7 +444,7 @@ priv fn State.prune(mut s: State) {
 pub fn Panel.needs_layer(p: Panel) -> bool {
     match p {
         .Color => false
-        .Adjust | .Filters | .Shape | .Border | .Shadow | .Outline | .Position | .Opacity | .Font | .Style | .Effect | .Write | .Crop | .Magic | .Brush | .Wipe | .Clip | .Motion => true
+        .Adjust | .Filters | .Shape | .Border | .Shadow | .Outline | .Position | .Opacity | .Font | .Style | .Effect | .Write | .Crop | .Magic | .Brush | .Wipe | .Clip | .Motion | .Key => true
         _ => false
     }
 }
@@ -588,7 +606,7 @@ priv fn leave(mut s: State, mut cmds: native.Cmds<Msg>) {
     s.redo = []
     // A cutout still on its way must not land in the next design that is opened.
     let rest: Vec<Ask> = []
-    for a in move std.mem.take(mut s.asks) { if a.method != "cutout" && a.method != "auto" && a.method != "use" && a.method != "sound" && a.method != "voiced" { rest.push(move a) } }
+    for a in move std.mem.take(mut s.asks) { if a.method != "cutout" && a.method != "auto" && a.method != "use" && a.method != "sound" && a.method != "voiced" && a.method != "now" && a.method != "talk" && a.method != "beats" && a.method != "key" { rest.push(move a) } }
     s.asks = move rest
     cmds.call("stage", "many", "[false]")
     s.playing = false
@@ -793,6 +811,8 @@ fn edit(mut s: State, move msg: Msg, mut cmds: native.Cmds<Msg>) {
             if panel is .Filters { s.tab = "filters" }
             if panel is .Style { s.tab = "" }
             if panel is .Motion { s.tab = "enter" }
+            if panel is .Clip { s.tab = "trim" }
+            if panel is .Outline { s.tab = "edge" }
             if panel is .Music {
                 s.tab = "music"
                 s.from_film = s.panel is .Film
@@ -822,7 +842,10 @@ fn edit(mut s: State, move msg: Msg, mut cmds: native.Cmds<Msg>) {
             if panel is .Magic || panel is .Wipe { s.lift = Lift { state: "looking" } }
             s.panel = panel
         }
-        .Tab(t) => { s.tab = move t }
+        .Tab(t) => {
+            s.tab = move t
+            if s.panel is .Motion && s.tab == "moves" { cut_msg(mut s, .PathAt(0.0), mut cmds) }
+        }
         .Aim(t) => {
             s.target = move t
             s.tab = "plain"
@@ -877,7 +900,10 @@ fn edit(mut s: State, move msg: Msg, mut cmds: native.Cmds<Msg>) {
             for m in moves.items {
                 if s.doc.pages[s.page].find(m.id) is .Some(i) {
                     let l = s.doc.pages[s.page].layers[i].clone()
-                    s.doc.pages[s.page].layers[i] = Layer { x: m.x, y: m.y, w: m.w, h: m.h, rot: m.rot, size: m.size, crop: m.crop.clone(), ..l }
+                    s.doc.pages[s.page].layers[i] = Layer { x: m.x, y: m.y, w: m.w, h: m.h, rot: m.rot, size: m.size, crop: m.crop.clone(), ..l.clone() }
+                    if !l.keys.is_empty() {
+                        if s.panel is .Motion && s.tab == "moves" { s.doc.pages[s.page].layers[i].pass(s.when) } else { s.doc.pages[s.page].layers[i].follow(l.x, l.y, l.w, l.rot) }
+                    }
                 }
             }
             s.push(mut cmds)
@@ -901,7 +927,18 @@ fn edit(mut s: State, move msg: Msg, mut cmds: native.Cmds<Msg>) {
         }
         .Num(key, v) => {
             s.step()
-            s.each { mut l => l.set_number(key, v) }
+            let here = s.panel is .Motion && s.tab == "moves"
+            let t = s.when
+            s.each { mut l => {
+                let rot = l.rot
+                l.set_number(key, v)
+                if l.keys.is_empty() { return }
+                if key == "rot" { l.follow(l.x, l.y, l.w, rot) }
+                if key == "opacity" {
+                    if here { l.pass(t) }
+                    for q in mut l.keys { if !here || q.at > t - 0.06 && q.at < t + 0.06 { q.opacity = v } }
+                }
+            } }
             s.push(mut cmds)
         }
         .Paint(key, c) => {
@@ -976,6 +1013,9 @@ fn edit(mut s: State, move msg: Msg, mut cmds: native.Cmds<Msg>) {
                 "font" => { l.font = v.clone() }
                 "enter" => { l.enter = v.clone() }
                 "sway" => { l.sway = v.clone() }
+                "ramp" => { l.ramp = v.clone() }
+                "voice" => { l.voice = v.clone() }
+                "border" => { l.border = v.clone() }
                 "align" => { l.align = v.clone() }
                 "effect" => { l.effect = v.clone() }
                 "filter" => {
@@ -996,6 +1036,7 @@ fn edit(mut s: State, move msg: Msg, mut cmds: native.Cmds<Msg>) {
             s.push(mut cmds)
             cmds.haptic(.Select)
             if key == "font" && v.starts_with("own/") { s.ask("font_in", "[${native.quoted(v)}]", "") }
+            if key == "sway" && v.starts_with("beat") && !s.doc.beats() { s.say("Waits for the beat. Choose your music in the timeline and tap Find the beat") }
             if (key == "enter" || key == "sway") && v != "" { cmds.call("stage", "taste", "[${s.layer().starts}]") }
         }
         .Text(t) => {
@@ -1007,6 +1048,7 @@ fn edit(mut s: State, move msg: Msg, mut cmds: native.Cmds<Msg>) {
             let next = Layer { x: w / 2.0, y: h / 2.0, ..l }
             s.put(move next, mut cmds)
             if s.panel is .Elements { s.panel = .None }
+            if s.layer().enter != "" { cmds.call("stage", "taste", "[0]") }
         }
         .AddText(kind) => {
             let base = Layer { kind: "text", x: w / 2.0, y: h / 2.0, w: w * 0.8, ..Layer {} }
@@ -1295,6 +1337,7 @@ priv fn paste(mut s: State, list: Vec<Layer>, mut cmds: native.Cmds<Msg>) {
     for l in list {
         let id = s.doc.pages[s.page].next_id()
         let next = Layer { id, x: l.x + shift, y: l.y + shift, group: if l.group != 0 { group } else { 0 }, locked: false, ..l.clone() }
+        next.follow(l.x, l.y, l.w, l.rot)
         s.doc.pages[s.page].layers.push(move next)
         ids.push(id)
     }

@@ -427,3 +427,39 @@ pub fn planes(px: [u32], mut ys: [u8], mut us: [u8], mut vs: [u8], n: [i32], fro
     }
     1
 }
+
+/// Makes everything near one colour see-through, for green screens. `n` is the colour, how near counts, and how softly it ends.
+/// Only the colour is compared and not how bright it is, so shadows on the screen go too.
+@export("bn_key") @overflow(wrap)
+pub fn key(mut px: [u32], n: [f32], from: u32, to: u32) -> u32 {
+    if n.len < 5 || to.to_u64() > px.len { return 0 }
+    let kb = 0.0 - 0.1687 * n[0] - 0.3313 * n[1] + 0.5 * n[2]
+    let kr = 0.5 * n[0] - 0.4187 * n[1] - 0.0813 * n[2]
+    let near = n[3]
+    let soft = n[4]
+    let green = n[1] >= n[0] && n[1] >= n[2]
+    let blue = !green && n[2] >= n[0]
+    let far = near + soft + 40.0
+    for i in from.to_u64()..to.to_u64() {
+        let c = px[i]
+        let r = (c >> 16 & 255).to_f32()
+        let g = (c >> 8 & 255).to_f32()
+        let b = (c & 255).to_f32()
+        let x = 0.0 - 0.1687 * r - 0.3313 * g + 0.5 * b - kb
+        let y = 0.5 * r - 0.4187 * g - 0.0813 * b - kr
+        let d = (x * x + y * y).sqrt()
+        if d >= far { continue }
+        let a = (d - near) / soft
+        if a < 0.0 { a = 0.0 }
+        if a > 1.0 { a = 1.0 }
+        a = a * a * (3.0 - 2.0 * a)
+        // Light from the screen colours the edges. It is taken back there.
+        let most_g = if r > b { r } else { b }
+        let most_b = if r > g { r } else { g }
+        if green && g > most_g { g = most_g }
+        if blue && b > most_b { b = most_b }
+        let alpha = ((c >> 24).to_f32() * a + 0.5).to_u32()
+        px[i] = alpha << 24 | r.to_u32() << 16 | g.to_u32() << 8 | b.to_u32()
+    }
+    1
+}

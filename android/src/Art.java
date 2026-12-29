@@ -24,6 +24,13 @@ final class Art {
         icons = json("icons.json"); shapes = json("shapes.json"); stickers = json("stickers.json");
     }
 
+    /** A big file of the app as it lies in there, without a copy of it in memory. */
+    static java.nio.ByteBuffer map(String asset) throws IOException {
+        try (android.content.res.AssetFileDescriptor f = app.getAssets().openFd(asset); FileInputStream in = f.createInputStream()) {
+            return in.getChannel().map(java.nio.channels.FileChannel.MapMode.READ_ONLY, f.getStartOffset(), f.getLength());
+        } catch (IOException e) { byte[] all = bytes(asset); java.nio.ByteBuffer b = java.nio.ByteBuffer.allocateDirect(all.length); b.put(all); b.rewind(); return b; }
+    }
+
     static byte[] bytes(String asset) throws IOException {
         try (InputStream in = app.getAssets().open(asset)) { return all(in); }
     }

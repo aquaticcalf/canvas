@@ -25,14 +25,15 @@ if [ ! -f "$out/in/done" ]; then
   $f -f lavfi -i "sine=440:r=44100:d=3" -ac 2 tone.mp3
   $f -f lavfi -i "testsrc2=s=640x360:r=30:d=3" -f lavfi -i "sine=880:r=48000:d=3" -c:v libx264 -pix_fmt yuv420p -c:a aac talk.mp4
   $f -f lavfi -i "color=0x00000000:s=120x120:r=10:d=1,format=rgba,geq=r=255:g=120:b=0:a='if(lt(hypot(X-60-30*sin(N*PI/5),Y-60),25),255,0)'" -vf "split[a][b];[a]palettegen[p];[b][p]paletteuse" ball.gif
-  cp "$root/tests/device/film.json" .; touch done; cd "$root"
+  $f -f lavfi -i "color=0x00b140:s=320x180:r=30:d=2,format=rgb24,geq=r='if(lt(hypot(X-80-60*T,Y-90),40),255,0)':g='if(lt(hypot(X-80-60*T,Y-90),40),120,177)':b='if(lt(hypot(X-80-60*T,Y-90),40),80,64)',format=yuv420p" -c:v libx264 -crf 12 green.mp4
+  touch done; cd "$root"
 fi
-cp tests/device/film.json "$out/in/"
+cp tests/device/film.json tests/device/looks.json "$out/in/"
 # Some tests only, and they may need what the others made.
 [ -n "${2:-}" ] || "$adb" shell rm -rf "$far"
 "$adb" shell mkdir -p "$far/in"
 "$adb" push "$out/dex/classes.dex" .build/Canvas.apk "$out/libpixels.so" "$far/" >/dev/null 2>&1
-(cd "$out/in" && "$adb" push grey.mp4 turned.mp4 tone.mp3 talk.mp4 ball.gif film.json "$far/in/" >/dev/null 2>&1)
+(cd "$out/in" && "$adb" push grey.mp4 turned.mp4 tone.mp3 talk.mp4 ball.gif green.mp4 film.json looks.json "$far/in/" >/dev/null 2>&1)
 "$adb" shell "cd $far && CLASSPATH=$far/classes.dex app_process $far dev.bloodnative.tour.Device $far $far/Canvas.apk $far/libpixels.so ${2:-}" | tee "$to/said.txt"
-for f in out.mp4 chip.mp4 hand.mp4 out.gif pack; do "$adb" pull "$far/in/$f" "$to/" >/dev/null 2>&1 || true; done
+for f in out.mp4 chip.mp4 hand.mp4 out.gif pack looks; do "$adb" pull "$far/in/$f" "$to/" >/dev/null 2>&1 || true; done
 grep -q "all good" "$to/said.txt"

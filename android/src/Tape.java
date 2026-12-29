@@ -77,6 +77,8 @@ final class Tape extends View {
         c.restore();
         paint.setColor(ink); box.set(w / 2 - dp, 18 * dp, w / 2 + dp, h - 4 * dp); c.drawRoundRect(box, dp, dp, paint); c.drawCircle(w / 2, 20 * dp, 4 * dp, paint);
         if (Player.playing()) postInvalidateOnAnimation();
+        // Between two pages sits how one becomes the other.
+        for (int i = 1; i < r.pages.size(); i++) { float a = x(r.starts[i]), y = top + PAGE * dp / 2; if (a < -20 * dp || a > w + 20 * dp || pageLong >= 0) continue; boolean on = !r.turns[i].isEmpty(), here = chosen.equals("turn") && chosenId == i; paint.setStyle(Paint.Style.FILL); paint.setColor(here || on ? act : 0xffffffff); paint.setShadowLayer(3 * dp, 0, dp, 0x400b1720); c.drawCircle(a, y, (here ? 13 : 11) * dp, paint); paint.clearShadowLayer(); c.save(); c.translate(a - 7 * dp, y - 7 * dp); c.scale(14 * dp / 24, 14 * dp / 24); paint.setStyle(Paint.Style.STROKE); paint.setStrokeWidth(2.4f); paint.setStrokeCap(Paint.Cap.ROUND); paint.setColor(here || on ? onAct : 0xff0b1720); c.drawPath(Art.icon(on ? "blend" : "plus"), paint); c.restore(); paint.setStyle(Paint.Style.FILL); }
     }
     static double began;
     private static int lanes(List<Bar> bars) { int n = 0; for (Bar b : bars) n = Math.max(n, b.lane + 1); return n; }
@@ -107,6 +109,7 @@ final class Tape extends View {
                 float v = Math.max(dp, most / 127f * tall * .34f * volume); box.set(x, mid - v, x + 1.6f * dp, mid + v); c.drawRoundRect(box, dp, dp, paint);
             }
         }
+        JSONArray beats = b.o.optJSONArray("beats"); if (beats != null) { paint.setColor(night); for (int i = 0; i < beats.length(); i++) { double t = beats.optDouble(i); if (t < b.from || t >= b.to) continue; float x = a - dp + (float) ((t - b.from) * scale); if (x > -4 * dp && x < getWidth()) c.drawCircle(x, y + tall - 4 * dp, 1.8f * dp, paint); } }
         paint.setColor(night); paint.setTypeface(Art.face("figtree", 600, false)); paint.setTextSize(11 * dp); paint.setTextAlign(Paint.Align.LEFT);
         c.drawText(b.name, Math.max(a + 8 * dp, Math.min(8 * dp, e - 40 * dp)), y + 12.5f * dp, paint);
         c.restore();
@@ -168,6 +171,7 @@ final class Tape extends View {
 
     private void tap(float x, float y) {
         Reel r = Player.reel(); performClick();
+        if (y < (RULER + PAGE + 6) * dp && y > RULER * dp) for (int i = 1; i < r.pages.size(); i++) if (Math.abs(x - x(r.starts[i])) < 15 * dp) { boolean same = chosen.equals("turn") && chosenId == i; send.send("topChose", "what", same ? "" : "turn", "id", (double) i); return; }
         if (y < (RULER + PAGE + 6) * dp) { for (int i = 0; i < r.pages.size(); i++) if (x >= x(r.starts[i]) && x < x(r.starts[i + 1])) { boolean same = chosen.equals("page") && chosenId == i; if (Player.reel().page(Player.time()) != i) Player.seek(r.starts[i]); send.send("topChose", "what", same ? "" : "page", "id", (double) i); return; } }
         else for (Bar b : bars()) if (y >= laneY(b.lane) && y <= laneY(b.lane) + LANE * dp && x >= x(b.at) - 6 * dp && x <= x(b.at + b.to - b.from) + 6 * dp) { boolean same = chosen.equals("sound") && chosenId == b.id; send.send("topChose", "what", same ? "" : "sound", "id", (double) b.id); return; }
         send.send("topChose", "what", "", "id", 0.0);
@@ -177,13 +181,13 @@ final class Tape extends View {
     private double snapped = Double.NaN;
     /** Holds on to where pages begin and to the line in the middle. */
     private double snap(double t) {
-        Reel r = Player.reel(); double best = t, least = 8 * dp / scale; double[] all = Arrays.copyOf(r.starts, r.starts.length + 1); all[all.length - 1] = Player.time();
+        Reel r = Player.reel(); double best = t, least = 8 * dp / scale; double[] all = Arrays.copyOf(r.starts, r.starts.length + 1 + r.beats.length); all[r.starts.length] = Player.time(); System.arraycopy(r.beats, 0, all, r.starts.length + 1, r.beats.length);
         for (double s : all) if (Math.abs(s - t) < least) { least = Math.abs(s - t); best = s; }
         if (best != t && best != snapped) Stage.live.tick(); snapped = best == t ? Double.NaN : best;
         return best;
     }
     private void drag(double by) {
-        if (grab.what.equals("end")) { pageLong = Math.max(.5, Math.min(600, Math.round((grab.long_ + by) * 10) / 10.0)); return; }
+        if (grab.what.equals("end")) { double end = Player.reel().starts[grab.page] + grab.long_ + by, near = end; for (double s : Player.reel().beats) if (Math.abs(s - end) < Math.min(8 * dp / scale, Math.abs(near - end) + (near == end ? 1e9 : 0))) near = s; if (near != end && near != snapped) Stage.live.tick(); snapped = near == end ? Double.NaN : near; double v = near - Player.reel().starts[grab.page]; pageLong = Math.max(.5, Math.min(600, near == end ? Math.round(v * 10) / 10.0 : Math.round(v * 1000) / 1000.0)); return; }
         Bar b = grab.bar; if (moved == null) { moved = new Bar(); moved.id = b.id; } moved.at = grab.at; moved.from = grab.from; moved.to = grab.to;
         double end = grab.at + grab.to - grab.from;
         switch (grab.what) {

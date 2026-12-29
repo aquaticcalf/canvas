@@ -91,6 +91,17 @@ final class Store {
             case "sound": { File home = Photos.folder; double at = Player.time(); work(token, () -> { File f = Library.sound(c, a.getString(0)); JSONObject o = Library.use(home, f).put("at", at); if (!a.optString(1).isEmpty()) o.put("name", a.getString(1)); Sounds.prepare(new File(home, o.getString("src")), null); return o; }); return true; }
             case "brand": work(token, () -> Library.kit(c)); return true;
             case "brand_colors": work(token, () -> { Library.colors(c, a.getJSONArray(0)); return ""; }); return true;
+            case "brand_styles": work(token, () -> { Library.keep(c, "styles", a.getJSONArray(0)); return ""; }); return true;
+            // Where the line of the timeline is, for cutting there.
+            case "now": { Reel r = Player.reel(); if (r == null || r.pages.isEmpty()) { engine.reply(token, false, 404, ""); return true; } double t = Player.time(); int p = r.page(t); if (Player.playing()) Player.stop(); try { ok(token, new JSONObject().put("page", p).put("at", t - r.starts[p]).put("from", t)); } catch (JSONException e) { engine.reply(token, false, 500, ""); } return true; }
+            case "beats": { File home = Photos.folder; work(token, () -> { Sounds.Pcm p = Sounds.get(new File(home, a.getString(0))); if (p == null) throw new IOException("silent"); JSONArray out = new JSONArray(); for (double t : Beat.beats(p)) out.put(Math.round(t * 1000) / 1000.0); if (out.length() < 4) throw new IOException("none"); return out; }); return true; }
+            case "talk": { File home = Photos.folder; work(token, () -> { Sounds.Pcm p = Sounds.get(new File(home, a.getString(0))); if (p == null) throw new IOException("silent"); JSONArray out = new JSONArray(); for (double[] t : Beat.talk(p, a.getDouble(1), a.getDouble(2))) out.put(new JSONArray().put(Math.round(t[0] * 1000) / 1000.0).put(Math.round(t[1] * 1000) / 1000.0)); return out; }); return true; }
+            case "key": {
+                Doc.Layer l = Stage.live == null ? null : Stage.live.one(); if (l == null) { engine.reply(token, false, 404, ""); return true; }
+                File home = Photos.folder;
+                work(token, () -> { Bitmap b = l.moves() ? Clip.still(new File(home, l.src), l.clip, l.clipFrom, 200) : Photos.decode(new File(home, l.src), 200); return Fx.screen(Brain.pixels(b), b.getWidth(), b.getHeight()) & 0xffffffffL; });
+                return true;
+            }
             case "brand_drop": work(token, () -> { File f = Library.mine(c, a.getString(0).startsWith("own/") ? Library.font(a.getString(0)).getPath() : a.getString(0)); if (!f.delete()) throw new IOException("Could not delete " + f); return ""; }); return true;
             // A design carries its fonts, so that it looks the same on another phone.
             case "font_in": { File home = Photos.folder; work(token, () -> { File f = Library.font(a.getString(0)), to = new File(home, "fonts/" + f.getName()); if (!to.exists()) { to.getParentFile().mkdirs(); copy(f, to); } return ""; }); return true; }
@@ -125,10 +136,11 @@ final class Store {
                 String from = a.getString(3);
                 JSONObject d;
                 if (from.isEmpty()) d = new JSONObject().put("name", a.getString(0)).put("width", a.getDouble(1)).put("height", a.getDouble(2)).put("pages", new JSONArray().put(new JSONObject().put("id", 1).put("color", 0xffffffffL).put("layers", new JSONArray())));
-                else { JSONObject t = Art.json("templates/" + from + ".json"); d = new JSONObject().put("name", t.getString("name")).put("width", t.get("width")).put("height", t.get("height")).put("pages", t.getJSONArray("pages")); }
+                else { JSONObject t = Art.json("templates/" + from + ".json"); d = new JSONObject().put("name", t.getString("name")).put("width", t.get("width")).put("height", t.get("height")).put("pages", t.getJSONArray("pages")).put("sounds", t.optJSONArray("sounds") == null ? new JSONArray() : t.getJSONArray("sounds")); }
                 File in = a.optString(4).isEmpty() ? root(c) : folder(a.getString(4)); in.mkdirs();
                 File at = new File(in, free(in, d.getString("name"))); String s = path(root(c), at);
                 if (!new File(at, "assets").mkdirs()) throw new IOException("Could not make " + at);
+                tunes(c, at, d.optJSONArray("sounds"));
                 write(at, d);
                 preview(at, d);
                 return new JSONObject().put("slug", s).put("doc", d);
@@ -203,6 +215,17 @@ final class Store {
         }
     }
 
+    /** The music of a look is copied into the design, with its beat. */
+    private static void tunes(Context c, File at, JSONArray sounds) throws JSONException {
+        for (int i = sounds == null ? -1 : sounds.length() - 1; i >= 0; i--) {
+            JSONObject o = sounds.getJSONObject(i);
+            try {
+                JSONObject f = Library.use(at, Library.sound(c, o.getString("src"))); double all = f.getDouble("long"); o.put("src", f.getString("src")).put("long", all).put("to", Math.min(all, o.optDouble("to", all)));
+                Sounds.Pcm p = Sounds.get(new File(at, f.getString("src"))); JSONArray beats = new JSONArray(); if (p != null) for (double t : Beat.beats(p)) beats.put(Math.round(t * 1000) / 1000.0); o.put("beats", beats);
+            } catch (IOException | RuntimeException e) { android.util.Log.w("Canvas", "A look without its music", e); sounds.remove(i); }
+        }
+    }
+
     // ---- what is open now
 
     private void stage(String method, JSONArray a) {
@@ -234,6 +257,7 @@ final class Store {
             }
             case "show": show(a.optInt(0), true); if (Player.live()) { Reel r = Player.reel(); if (r != null && r.page(Player.time()) != page && page < r.pages.size()) Player.seek(r.starts[page]); } return;
             case "play": Player.toggle(false); return;
+            case "taste_turn": Player.tasteTurn(a.optInt(0)); return;
             case "taste": Player.taste(a.optDouble(0, 0)); return;
             case "pause": Player.stop(); return;
             case "start": Player.seek(0); return;
@@ -350,7 +374,7 @@ final class Store {
         try {
             JSONArray pages = d.getJSONArray("pages");
             // The short facts come first, so that listing designs never reads the long part.
-            first.put("format", 1).put("name", d.optString("name")).put("width", d.get("width")).put("height", d.get("height")).put("count", pages.length()).put("pages", pages);
+            first.put("format", 1).put("name", d.optString("name")).put("width", d.get("width")).put("height", d.get("height")).put("count", pages.length()).put("pages", pages).put("sounds", d.optJSONArray("sounds") == null ? new JSONArray() : d.getJSONArray("sounds"));
         } catch (JSONException e) { throw new IOException(e); }
         try (FileOutputStream out = new FileOutputStream(next)) { out.write(first.toString().getBytes(StandardCharsets.UTF_8)); out.getFD().sync(); }
         if (f.exists() && !f.renameTo(old)) throw new IOException("Could not keep " + f);

@@ -88,6 +88,25 @@ public final class Device extends ContextWrapper {
             for (String f : new String[]{"grey.mp4", "tone.mp3", "talk.mp4", "ball.gif"}) copy(f, "assets/" + f);
             film[0] = new JSONObject(new String(Files.readAllBytes(new File(in, "film.json").toPath()), "UTF-8"));
         });
+        // Transitions, green screens, paths, speeds, frozen moments, frames and lines that draw themselves.
+        test("looks", () -> {
+            for (String f : new String[]{"green.mp4", "grey.mp4", "tone.mp3", "talk.mp4"}) copy(f, "assets/" + f);
+            Reel r = new Reel(new JSONObject(new String(Files.readAllBytes(new File(in, "looks.json").toPath()), "UTF-8")), home); near(r.seconds(), 5.5, .001, "seconds");
+            Doc.Layer still = r.pages.get(2).layers.get(0), slow = r.pages.get(1).layers.get(0); near(Reel.inside(still, 1), 1.5, 0, "frozen"); near(Reel.inside(slow, 1), 1, .01, "half way"); near(Reel.inside(slow, 1.98f), 1.96, .05, "the end");
+            File to = new File(in, "looks"); to.mkdirs();
+            try (Reel.Frames f = new Reel.Frames(r, 320, 320, false)) {
+                double[] at = {.2, .6, 1.5, 2, 2.15, 2.3, 2.45, 3, 3.9, 4, 4.2, 4.4, 5, 5.4};
+                for (int i = 0; i < at.length; i++) {
+                    f.draw(at[i]); int[] px = f.pixels();
+                    if (i == 2) { int p = px[110 * 320 + 60]; if ((p >> 16 & 255) != (0xff0b4ddb >> 16 & 255) && Math.abs((p >> 8 & 255) - (r.pages.get(0).color >> 8 & 255)) > 8) throw new AssertionError("Still green: " + Integer.toHexString(p)); }
+                    try (OutputStream o = new FileOutputStream(new File(to, String.format("%02d.png", i)))) { f.out.compress(android.graphics.Bitmap.CompressFormat.PNG, 100, o); }
+                }
+            }
+            List<Sounds.Track> all = r.tracks(true); float[] gain = null; for (Sounds.Track t : all) if (t.duck) gain = t.gain;
+            near(gain[50], 1, .01, "before the voice"); near(gain[150], .22, .02, "during the voice"); near(gain[320], 1, .01, "after it");
+        });
+        test("beats", () -> { for (String t : new String[]{"sunny", "bounce", "strut"}) { double[] b = Beat.beats(Sounds.get(Library.sound(c, "tune:" + t))); double step = (b[b.length - 1] - b[0]) / (b.length - 1); say("     " + t + " " + 60 / step); near(60 / step, t.equals("sunny") ? 112 : t.equals("bounce") ? 124 : 96, 2, t); } });
+        test("voices", () -> { for (String v : new String[]{"high", "low", "robot", "echo", "phone", "hall"}) { Sounds.Pcm p = Sounds.get(new File(in, "tone.mp3"), v); near(p.frames, Sounds.get(new File(in, "tone.mp3")).frames, 0, v); int turns = 0; for (int i = 48000; i < 96000; i++) if (p.of.get(2 * i) < 0 && p.of.get(2 * i + 2) >= 0) turns++; say("     " + v + " " + turns); if (v.equals("high")) near(turns, 660, 25, v); if (v.equals("low")) near(turns, 317, 25, v); } });
         test("mp4", () -> { long t = System.nanoTime(); if (!Film.mp4(new Reel(film[0], home), new File(in, "out.mp4"), 360, 30, x -> {})) throw new AssertionError("no sound"); say("     " + (System.nanoTime() - t) / 1_000_000 + " ms for " + new Reel(film[0], home).seconds() + " s"); });
         test("ways", () -> {
             JSONObject d = new JSONObject(film[0].toString()); d.put("pages", new JSONArray().put(d.getJSONArray("pages").getJSONObject(2).put("seconds", .5))).put("sounds", new JSONArray());

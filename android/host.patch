@@ -390,5 +390,5 @@ index 7b34727..b131fcc 100644
          Dep { name: "app", source: .Path { path: "../../src" } }
      ]
 -    ffi: Ffi { symbols: ["bn_open", "bn_step", "bn_rest", "bn_close", "bn_wave"] }
-+    ffi: Ffi { symbols: ["bn_open", "bn_step", "bn_rest", "bn_close", "bn_wave", "bn_tone", "bn_blur_rows", "bn_blur_columns", "bn_heal_search", "bn_heal_vote", "bn_frame", "bn_planes"] }
++    ffi: Ffi { symbols: ["bn_open", "bn_step", "bn_rest", "bn_close", "bn_wave", "bn_tone", "bn_blur_rows", "bn_blur_columns", "bn_heal_search", "bn_heal_vote", "bn_frame", "bn_planes", "bn_key"] }
  }

@@ -13,6 +13,8 @@ Written in [Blood](https://blood-lang.org) with [Blood Native](https://github.co
 - **Magic eraser**: tap something and it's gone. What was behind it is filled in. There is a brush too.
 - **Videos and GIFs** as layers: trim, speed, volume. Layers can arrive, keep moving, and come and go when you say.
 - **A timeline** with music, sounds and voice-over. The app has five tunes and eight sounds of its own, all made by `tools/tunes.py`.
+- **Cutting**: split and freeze, transitions, speed curves, paths, green screen, voice effects, cutting out the pauses, and pages that change on the beat.
+- **Doodles that draw themselves**, photo frames and text styles of your own.
 - **Uploads, folders and a brand kit** with your colours, fonts and logos.
 - Crop, 12 adjustments, filters, two tone colours, blur, shadows, outlines, borders, frames.
 - Text with 30 fonts, curves, neon, outlines and more. Shapes, lines, stickers, QR codes, drawing.

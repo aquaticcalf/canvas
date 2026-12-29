@@ -425,6 +425,32 @@ public class Screens {
         until("the next thing to erase", () -> Stage.live.magic.state.equals("ready"));
     }
 
+    /** Panels for what moves: transitions, paths, frames, green screens and doodles. */
+    @Test public void moves() throws Exception { moves("moves"); }
+    @Test @Config(qualifiers = SMALL, fontScale = 1.3f) public void hugeMoves() throws Exception { moves("huge-moves"); }
+    void moves(String size) throws Exception {
+        List<String> wrong = new ArrayList<>(); float dp = app.getResources().getDisplayMetrics().density;
+        begin(); add(photo("chelsea.png"));
+        tap("Edges"); tap("Photo frames"); slide(size + " frames", wrong); tap("Polaroid"); settle(500); Assert.assertEquals("polaroid", layer(1).border); shot(size + "-polaroid"); tap("Done");
+        tap("Green screen"); slide(size + " key", wrong); tap("Hide one color"); until("the color", () -> layer(1).keyColor != 0); settle(500); slide(size + " key on", wrong); tap("Undo"); tap("Done");
+        tap("Animate"); tap("Path"); slide(size + " path", wrong); tap("Slowly closer"); settle(2500); Assert.assertEquals(2, layer(1).keys.length); shot(size + "-path"); tap("Keeps moving"); slide(size + " sways", wrong); tap("Done"); tap("Done with this layer");
+        tap("Elements"); tap("Doodles"); settle(600); slide(size + " doodles", wrong); tap("sun doodle"); settle(2200); Assert.assertEquals("draw", layer(2).enter); shot(size + "-doodle"); tap("Done with this layer");
+        if (has("Pause")) tap("Pause"); tap("Add a page"); settle(300); tap("Timeline"); settle(500); slide(size + " film", wrong);
+        Rect r = box(find(root, "Timeline")); double end = Player.reel().starts[1]; shot(size + "-film");
+        tap(r.exactCenterX(), r.top + (24 + 26) * dp);
+        slide(size + " turns", wrong); tap("Circle"); settle(2500); Assert.assertEquals("circle", Player.reel().turns[1]); shot(size + "-turn");
+        none(wrong);
+    }
+    /** Every look that moves, a picture every second. */
+    @Test public void looksMove() throws Exception {
+        begin(); shots.mkdirs();
+        for (String n : new String[]{"reel", "launch", "words", "party", "steps"}) {
+            Reel r = new Reel(Art.json("templates/" + n + ".json"), home); int many = (int) (r.seconds() * 1.25), side = 200; Bitmap all = Bitmap.createBitmap(side * many, Math.round(side * r.height / r.width), Bitmap.Config.ARGB_8888); Canvas c = new Canvas(all);
+            try (Reel.Frames f = new Reel.Frames(r, side, all.getHeight(), false)) { for (int i = 0; i < many; i++) { f.draw(i * .8 + .7); c.drawBitmap(f.out, i * side, 0, null); } }
+            try (OutputStream out = new FileOutputStream(new File(shots, "look-" + n + ".png"))) { all.compress(Bitmap.CompressFormat.PNG, 100, out); }
+        }
+    }
+
     @Test public void folders() throws Exception {
         begin(); tap("Back to your designs"); until("home", () -> has("Settings")); settle(400); if (has("Not now")) tap("Not now");
         tap("Designs"); tap("More for Square post"); shot("menu-move"); tap("Move to a folder"); shot("move"); tap("New folder");

@@ -266,7 +266,11 @@ final class Magic {
     static String heal(File home, Doc.Layer l, Bitmap photo, boolean[] hole) throws java.io.IOException {
         int w = photo.getWidth(), h = photo.getHeight();
         int[] px = Brain.pixels(photo);
-        Heal.fill(px, w, h, hole);
+        // Small things get painted over by a model that knows how the world goes on. Big ones look better with real texture from around them.
+        int x0 = w, y0 = h, x1 = 0, y1 = 0; for (int i = 0; i < hole.length; i++) if (hole[i]) { x0 = Math.min(x0, i % w); x1 = Math.max(x1, i % w); y0 = Math.min(y0, i / w); y1 = Math.max(y1, i / w); }
+        boolean small = Math.max(x1 - x0, y1 - y0) < .42f * Math.max(w, h);
+        if (small) try { Brain.fill(px, w, h, hole, Brain.model("eraser")); } catch (OutOfMemoryError | Exception e) { android.util.Log.w("Canvas", "The eraser had to do without its model", e); small = false; }
+        if (!small) Heal.fill(px, w, h, hole);
         boolean clear = photo.hasAlpha();
         String name = name("photo", clear ? ".png" : ".jpg");
         Store.picture(Bitmap.createBitmap(px, w, h, Bitmap.Config.ARGB_8888), clear ? Bitmap.CompressFormat.PNG : Bitmap.CompressFormat.JPEG, 94, new File(home, name));

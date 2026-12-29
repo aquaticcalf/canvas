@@ -21,6 +21,10 @@ pub struct Fx {
     grain: f64 = 0.0
 }
 
+/// A stop of a path through the page: when, where, how wide, how turned and how solid.
+@derive(Eq, std.Json)
+pub struct Key { at: f64 = 0.0, x: f64 = 0.0, y: f64 = 0.0, w: f64 = 100.0, rot: f64 = 0.0, opacity: f64 = 1.0 }
+
 /// x and y are the middle of the layer. Colors are 0xAARRGGBB.
 @derive(Eq, std.Json)
 pub struct Layer {
@@ -95,6 +99,15 @@ pub struct Layer {
     /// How it arrives, and how it moves while it stays.
     @std.Json(omit_empty) enter: str = ""
     @std.Json(omit_empty) sway: str = ""
+    @std.Json(omit_empty) keys: Vec<Key> = []
+    /// How the speed changes on the way, how it talks, and whether it stands still.
+    @std.Json(omit_empty) ramp: str = ""
+    @std.Json(omit_empty) voice: str = ""
+    frozen: bool = false
+    /// The color of a green screen that is taken away. Zero takes nothing.
+    key_color: i64 = 0
+    key_near: f64 = 0.4
+    @std.Json(omit_empty) border: str = ""
 }
 
 @derive(Eq, std.Json)
@@ -109,6 +122,8 @@ pub struct Page {
     photo_dim: f64 = 0.0
     /// How long the page stays in a film. Zero lets its longest clip decide.
     seconds: f64 = 0.0
+    /// How it comes in after the page before.
+    @std.Json(omit_empty) turn: str = ""
     layers: Vec<Layer> = []
 }
 
@@ -126,6 +141,11 @@ pub struct Sound {
     volume: f64 = 1.0
     fade_in: f64 = 0.0
     fade_out: f64 = 0.0
+    @std.Json(omit_empty) voice: str = ""
+    /// Whether it gets quieter while someone talks.
+    duck: bool = false
+    /// When the beat falls, in seconds of the file.
+    @std.Json(omit_empty) beats: Vec<f64> = []
 }
 
 @derive(Eq, std.Json)
@@ -143,7 +163,7 @@ pub const REST: f64 = 5.0
 pub fn Page.long(p: Page) -> f64 {
     if p.seconds > 0.0 { return p.seconds }
     let most = 0.0
-    for l in p.layers { if l.clip != "" && l.src != "" && !l.hidden { most = std.num.max(most, l.starts + (l.clip_to - l.clip_from) / l.speed) } }
+    for l in p.layers { if l.clip != "" && l.src != "" && !l.hidden && !l.frozen { most = std.num.max(most, l.starts + (l.clip_to - l.clip_from) / l.speed) } }
     if most > 0.1 { most } else { REST }
 }
 
@@ -154,7 +174,7 @@ pub fn Design.long(d: Design) -> f64 {
 }
 
 /// Whether this layer looks different from one moment to the next.
-pub fn Layer.alive(l: Layer) -> bool { !l.hidden && (l.clip != "" || l.enter != "" || l.sway != "" || l.starts > 0.0 || l.ends > 0.0) }
+pub fn Layer.alive(l: Layer) -> bool { !l.hidden && (l.clip != "" || l.enter != "" || l.sway != "" || l.starts > 0.0 || l.ends > 0.0 || !l.keys.is_empty()) }
 
 pub fn Page.moves(p: Page) -> bool {
     for l in p.layers { if l.alive() { return true } }
@@ -162,7 +182,7 @@ pub fn Page.moves(p: Page) -> bool {
 }
 
 pub fn Design.moves(d: Design) -> bool {
-    for p in d.pages { if p.moves() { return true } }
+    for p in d.pages { if p.moves() || p.turn != "" { return true } }
     false
 }
 
@@ -211,6 +231,7 @@ pub fn Layer.number(l: Layer, key: str) -> f64 {
         "volume" => l.volume
         "starts" => l.starts
         "ends" => l.ends
+        "key_near" => l.key_near
         "fx.brightness" => l.fx.brightness
         "fx.contrast" => l.fx.contrast
         "fx.saturation" => l.fx.saturation
@@ -251,6 +272,7 @@ pub fn Layer.set_number(mut l: Layer, key: str, v: f64) {
         "volume" => { l.volume = v }
         "starts" => { l.starts = v }
         "ends" => { l.ends = v }
+        "key_near" => { l.key_near = v }
         "fx.brightness" => { l.fx.brightness = v }
         "fx.contrast" => { l.fx.contrast = v }
         "fx.saturation" => { l.fx.saturation = v }
@@ -276,6 +298,7 @@ pub fn Layer.color(l: Layer, key: str) -> i64 {
         "effect_color" => l.effect_color
         "shadow_color" => l.shadow_color
         "outline_color" => l.outline_color
+        "key_color" => l.key_color
         _ => 0
     }
 }
@@ -288,6 +311,7 @@ pub fn Layer.set_color(mut l: Layer, key: str, v: i64) {
         "effect_color" => { l.effect_color = v }
         "shadow_color" => { l.shadow_color = v }
         "outline_color" => { l.outline_color = v }
+        "key_color" => { l.key_color = v }
         _ => ()
     }
 }
@@ -329,6 +353,7 @@ pub fn Design.resize(mut d: Design, w: f64, h: f64) {
     let k = std.num.min(w / d.width, h / d.height)
     for p in mut d.pages {
         for l in mut p.layers {
+            let (ox, oy, ow) = (l.x, l.y, l.w)
             let whole = l.w >= d.width * 0.98 && l.h >= d.height * 0.98 && l.rot == 0.0
             l.x = (l.x - d.width / 2.0) * k + w / 2.0
             l.y = (l.y - d.height / 2.0) * k + h / 2.0
@@ -348,6 +373,7 @@ pub fn Design.resize(mut d: Design, w: f64, h: f64) {
                 l.size = l.size * k
                 if l.kind != "draw" { l.stroke_w = l.stroke_w * k }
             }
+            l.follow(ox, oy, ow, l.rot)
         }
     }
     d.width = w

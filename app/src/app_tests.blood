@@ -204,6 +204,21 @@ test "hex colors" {
     assert s.undo.len() == 1
 }
 
+test "a color from the screen" {
+    let s = State { place: .Editor, doc: Design { pages: [Page { layers: [Layer { id: 1, kind: "shape" }] }] }, picked: [1], target: "fill" }
+    let c = native.Cmds<Msg> {}
+    answered(mut s, Ask { method: "color", about: "fill" }, "FF5A3C", mut c)
+    assert s.doc.pages[0].layers[0].fill == 0xFFFF5A3C
+    // Closed without a color, or for something that isn't chosen anymore.
+    answered(mut s, Ask { method: "color", about: "fill" }, "", mut c)
+    answered(mut s, Ask { method: "color", about: "stroke" }, "000000", mut c)
+    assert s.doc.pages[0].layers[0].fill == 0xFFFF5A3C && s.undo.len() == 1
+    answered(mut s, Ask { method: "color", about: "ink" }, "112233", mut c)
+    assert s.ink == 0xFF112233
+    answered(mut s, Ask { method: "color", about: "mix" }, "445566", mut c)
+    assert s.mix == 0xFF445566
+}
+
 test "a design survives being written and read" {
     let l = Layer { id: 7, kind: "text", text: "a \"b\"\nc 🐮", fill: 0xFFFF5A3C, curve: -0.25, fx: Fx { warmth: 0.5 } }
     let d = Design { name: "é", pages: [Page { layers: [move l] }] }

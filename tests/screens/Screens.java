@@ -100,6 +100,8 @@ public class Screens {
             v.scrollBy(across ? most / 2 : 0, across ? 0 : most / 2); settle(260);
             Bitmap after = picture();
             int hit = outside(before, after, at);
+            // A page that plays once, as new captions do, changes the screen too. What really leaks does it again once that is over.
+            if (hit > 40) { save("before-" + where.replace(' ', '-') + "-" + n, before); v.scrollBy(across ? -most / 2 : 0, across ? 0 : -most / 2); settle(4000); before = picture(); v.scrollBy(across ? most / 2 : 0, across ? 0 : most / 2); settle(260); after = picture(); hit = outside(before, after, at); }
             if (hit > 40) { wrong.add(where + ": scroll " + n + " paints outside of itself, " + hit + " spots"); save("broken-" + where.replace(' ', '-') + "-" + n, after); }
             v.scrollTo(across ? 1 << 20 : 0, across ? 0 : 1 << 20); settle(500);
             v.scrollTo(across ? 1 << 20 : 0, across ? 0 : 1 << 20); settle(300);
@@ -218,6 +220,19 @@ public class Screens {
         }
         if (seen == 0) wrong.add(where + ": no pill");
     }
+    /** Takes a color from the screen, here from the blue button that shares, for the page. Back takes none. */
+    void dropper(String size) {
+        begin(); tap("Background"); tap("Pick a color from the screen"); until("the dropper", () -> Dropper.live != null); settle(200); shot(size + "-dropper");
+        root.dispatchKeyEvent(new KeyEvent(KeyEvent.ACTION_DOWN, KeyEvent.KEYCODE_BACK)); root.dispatchKeyEvent(new KeyEvent(KeyEvent.ACTION_UP, KeyEvent.KEYCODE_BACK)); settle(300);
+        if (Dropper.live != null || !has("Pick a color from the screen")) throw new AssertionError("Back didn't close only the dropper");
+        tap("Pick a color from the screen"); until("the dropper", () -> Dropper.live != null); settle(200);
+        float[] at = middle("Save or share"); at[0] -= 13 * root.getResources().getDisplayMetrics().density; int want = Dropper.live.at(at[0], at[1]); if (Color.blue(want) < 150 || Color.red(want) > 60) throw new AssertionError("Not on the blue button: " + Integer.toHexString(want));
+        touch(MotionEvent.ACTION_DOWN, 300, 900); settle(40); touch(MotionEvent.ACTION_MOVE, at[0], at[1]); settle(40); shot(size + "-dropper-on"); touch(MotionEvent.ACTION_UP, at[0], at[1]); settle(500);
+        if (Dropper.live != null) throw new AssertionError("The dropper is still there"); shot(size + "-dropper-done");
+        if (((int) Store.doc.optJSONArray("pages").optJSONObject(0).optLong("color") | 0xff000000) != want) throw new AssertionError("The page isn't " + Integer.toHexString(want));
+    }
+    @Test public void bigDropper() { dropper("big"); }
+    @Test @Config(qualifiers = SMALL, fontScale = 1.3f) public void hugeDropper() { dropper("huge"); }
     @Test public void bigPills() { pills("big"); }
     @Test @Config(qualifiers = SMALL, fontScale = 1.3f) public void hugePills() { pills("huge"); }
     /** Out of sight, Android throws away what was recorded for the screen. The page must be drawn again, not left white. */

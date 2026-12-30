@@ -278,6 +278,8 @@ pub enum Msg {
     UploadDrop
     ShelfDrop
     Mixing(i64)
+    /// Takes a color from the screen, for a part of the design, the pen ("ink") or the brand ("mix").
+    Dropper(str)
     Mix(str)
     MixKeep
     MixDrop
@@ -680,7 +682,7 @@ priv fn leave(mut s: State, mut cmds: native.Cmds<Msg>) {
     s.redo = []
     // A cutout still on its way must not land in the next design that is opened.
     let rest: Vec<Ask> = []
-    for a in move std.mem.take(mut s.asks) { if a.method != "cutout" && a.method != "auto" && a.method != "use" && a.method != "sound" && a.method != "voiced" && a.method != "now" && a.method != "talk" && a.method != "beats" && a.method != "key" && !smart(a.method) { rest.push(move a) } }
+    for a in move std.mem.take(mut s.asks) { if a.method != "cutout" && a.method != "auto" && a.method != "use" && a.method != "sound" && a.method != "voiced" && a.method != "color" && a.method != "now" && a.method != "talk" && a.method != "beats" && a.method != "key" && !smart(a.method) { rest.push(move a) } }
     s.asks = move rest
     cmds.call("stage", "many", "[false]")
     s.playing = false

@@ -98,6 +98,9 @@ fn panel(s: State, mut v: native.View<Msg>, look: Look, tall: f32) {
             }
             .Magic | .Wipe => { if s.lift.state == "found" { round(mut v, "clear", "rotate-ccw", "Start over", look.act, .LiftDo("clear", 0)) } }
             .Photos => round(mut v, "camera", "camera", "Take a photo", look.act, .Camera)
+            .Color => dropper(mut v, s.target, look)
+            .Page => { if s.tab != "photo" { dropper(mut v, s.target, look) } }
+            .Draw => dropper(mut v, "ink", look)
             .Layers => round(mut v, "many", "square-dashed-mouse-pointer", "Choose more layers", if s.many { look.act } else { look.soft }, .Many)
             .Film => round(mut v, "play", if s.playing { "pause" } else { "play" }, if s.playing { "Pause" } else { "Play" }, look.act, .Play)
             _ => ()
@@ -413,6 +416,9 @@ priv fn colors(s: State, l: Layer, mut v: native.View<Msg>, look: Look) {
         }
     }
 }
+
+/// Takes a color from anywhere on the screen.
+pub fn dropper(mut v: native.View<Msg>, to: str, look: Look) { round(mut v, "dropper", "pipette", "Pick a color from the screen", look.act, .Dropper(to.clone())) }
 
 priv fn plain_msg(target: str, c: i64) -> Msg {
     if target == "ink" { return .Ink(c) }

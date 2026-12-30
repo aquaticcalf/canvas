@@ -156,6 +156,12 @@ fn answered(mut s: State, ask: Ask, body: str, mut cmds: native.Cmds<Msg>) {
             }
         }
         "voice" => { s.voicing = true }
+        "color" => {
+            if body == "" { return }
+            if ask.about == "mix" { on(mut s, .Mix(body.clone()), mut cmds) }
+            else if ask.about == "ink" { on(mut s, .Ink((std.num.parse_i64_radix(body, 16) catch { _ => return }) | 0xFF000000), mut cmds) }
+            else if s.target == ask.about { on(mut s, .Hex(body.clone()), mut cmds) }
+        }
         "voiced" => {
             let p = std.json.decode<Heard>(body) catch { _ => return }
             lay(mut s, p, "voice", false, mut cmds)
@@ -190,6 +196,7 @@ fn refused(mut s: State, ask: Ask, body: str) {
         "move" | "upload_move" => s.say("Couldn't move it. It's still where it was")
         "upload_drop" | "brand_drop" => s.say("Couldn't delete it")
         "use" | "sound" => s.say("Couldn't add it to this design")
+        "color" => ()
         "voice" => s.say(if body == "mic" { "Voice-overs need the microphone. You can allow it in Android's settings" } else { "Another app is using the microphone" })
         "talk" => s.say(if body == "silent" { "There's nothing to hear in it" } else { "Couldn't listen to it" })
         "beats" => s.say("No clear beat in this one")
@@ -273,6 +280,7 @@ fn more_of(mut s: State, move msg: Msg, mut cmds: native.Cmds<Msg>) {
             s.mixing = i
             if i >= 0 && i.to_u64() < s.brand.colors.len() { s.mix = s.brand.colors[i.to_u64()] }
         }
+        .Dropper(to) => { if !s.busy("color") { s.ask("color", "[]", to) } }
         .Mix(hex) => { s.mix = (std.num.parse_i64_radix(if hex.starts_with("#") { hex[1..hex.len()].clone() } else { hex.clone() }, 16) catch { _ => return }) | 0xFF000000 }
         .MixKeep => {
             if s.mixing < 0 { return }

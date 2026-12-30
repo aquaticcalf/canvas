@@ -173,7 +173,10 @@ priv fn upload_sheet(s: State, mut v: native.View<Msg>, look: Look) {
 priv fn mix_sheet(s: State, mut v: native.View<Msg>, look: Look) {
     veil(mut v, .Mixing(-1))
     let old = s.mixing.to_u64() < s.brand.colors.len()
-    sheet(mut v, "mix", HEAD + 208.0 + L + TARGET + rest_of(v.env), s.pull, if old { "Change color" } else { "Add a color" }, .Close, .Mixing(-1), look, { mut v => v.col("now", native.Style { padding_x: XS }) { mut v => dot(mut v, "dot", tone(s.mix), 28.0, false, look) } }) { mut v => {
+    sheet(mut v, "mix", HEAD + 208.0 + L + TARGET + rest_of(v.env), s.pull, if old { "Change color" } else { "Add a color" }, .Close, .Mixing(-1), look, { mut v => {
+        v.col("now", native.Style { padding_x: XS }) { mut v => dot(mut v, "dot", tone(s.mix), 28.0, false, look) }
+        dropper(mut v, "mix", look)
+    } }) { mut v => {
         v.native("hue-${s.mixing}", "Hue", "{\"key\":\"mix\",\"tone\":${s.mix}}", native.Style { height: 208.0, margin_x: L }) { mut v => v.on_event("onChosen") { move e => .Mix(chosen_hex(e.body)) } }
         v.row("go", native.Style { padding_x: L, padding_top: L, gap: S }) { mut v => {
             if old { button(mut v, "drop", "", "Remove", .Quiet, look, .MixDrop) }

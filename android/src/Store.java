@@ -19,7 +19,7 @@ import org.json.*;
 
 /** Designs are plain folders: ~/.aquaticcalf/canvas/<slug>/ with design.json, assets and thumb.webp. */
 final class Store {
-    private static final int PICK = 4701, CAMERA = 4702, ACCESS = 4703, WRITE = 4704, MIC = 4705, FONT = 4706, PACK = 4707, CAMERA_TOO = 4708, SHOOT = 4709;
+    private static final int PICK = 4701, CAMERA = 4702, ACCESS = 4703, WRITE = 4704, MIC = 4705, FONT = 4706, PACK = 4707, CAMERA_TOO = 4708, SHOOT = 4709, COLOR = 4710;
     static Store now;
     static volatile JSONObject doc;
     static volatile String slug = "";
@@ -119,6 +119,7 @@ final class Store {
                 File in = Library.uploads(c); if (!in.exists() && !in.mkdirs()) throw new IOException("Could not make " + in); File to = Library.free(in, "Filmed " + new java.text.SimpleDateFormat("d MMM HH.mm", Locale.ENGLISH).format(new Date()), ".mp4"); copy(from, to); from.delete(); return Library.use(home, to);
             }); return true; }
             case "voice": voice(token); return true;
+            case "color": color(token); return true;
             case "voiced": {
                 Player.stop(); File f = Sounds.recordEnd(); double at = Tape.began;
                 work(token, () -> { if (f == null) throw new IOException("short"); JSONObject o = Library.tell(f, "assets/" + f.getName()); if (o == null) { f.delete(); throw new IOException("short"); } return o.put("name", "Voice").put("at", at); });
@@ -738,6 +739,14 @@ final class Store {
         }
         start(go, PICK);
     }
+    /** Android 17 lets you take a color from any app, and tells us only that color. Before that, it comes from this app. */
+    private void color(int token) {
+        if (dropping != 0) engine.reply(dropping, false, 409, ""); dropping = token;
+        if (Build.VERSION.SDK_INT >= 37) try { activity.startActivityForResult(new Intent("android.intent.action.OPEN_EYE_DROPPER"), COLOR); return; } catch (ActivityNotFoundException | SecurityException e) { android.util.Log.w("Canvas", "No dropper on this phone", e); }
+        Dropper.open(activity, c -> dropped(token, c));
+    }
+    private void dropped(int token, int c) { if (dropping != token) return; dropping = 0; ok(token, c == Dropper.NONE ? "" : String.format(Locale.ROOT, "%06X", c & 0xffffff)); }
+    private int dropping;
     private void camera(int token) {
         // Android wants this allowed even for its own camera app, as soon as an app can film by itself.
         if (activity.checkSelfPermission(Manifest.permission.CAMERA) != PackageManager.PERMISSION_GRANTED) { if (shooting != 0) engine.reply(shooting, false, 409, ""); shooting = token; activity.requestPermissions(new String[]{Manifest.permission.CAMERA}, SHOOT); return; }
@@ -754,6 +763,7 @@ final class Store {
 
     void result(int code, int result, Intent data) {
         granted(code);
+        if (code == COLOR) { dropped(dropping, result == Activity.RESULT_OK && data != null && data.hasExtra("android.intent.extra.COLOR") ? data.getIntExtra("android.intent.extra.COLOR", 0) | 0xff000000 : Dropper.NONE); return; }
         if (code != PICK && code != CAMERA && code != FONT && code != PACK || picking == 0) return;
         int token = picking; picking = 0;
         if (code == PACK) { String why = data == null ? null : data.getStringExtra("validation_error"); if (why != null) { android.util.Log.w("Canvas", "WhatsApp said no: " + why); engine.reply(token, false, 422, "refused"); } else ok(token, result == Activity.RESULT_OK ? "yes" : "no"); return; }

@@ -21,6 +21,7 @@ Written in [Blood](https://blood-lang.org) with [Blood Native](https://github.co
 - **Ideas and a camera**: write down scenes, start the video from them, and film with a timer and words that roll by.
 - **Doodles that draw themselves**, photo frames and text styles of your own.
 - **Uploads, folders and a brand kit** with your colours, fonts and logos.
+- **A color picker for the whole screen**. On Android 17 and newer it takes colors from other apps too.
 - Crop, 12 adjustments, filters, two tone colours, blur, shadows, outlines, borders, frames.
 - Text with 30 fonts, curves, neon, outlines and more. Shapes, lines, stickers, QR codes, drawing.
 - Layers, groups, snapping, pages, resizing, undo.

@@ -62,6 +62,7 @@ fn film(s: State, mut v: native.View<Msg>, look: Look) {
     v.strip("add", native.Style { padding_x: S, padding_top: S, height: TOOL + S }, BARE) { mut v => {
         tool(mut v, "cut", "split", "Split", false, look, .Cut("cut"))
         tool(mut v, "freeze", "snowflake", "Freeze", false, look, .Cut("freeze"))
+        tool(mut v, "reel", "clapperboard", "Auto reel", false, look, .Reel)
         tool(mut v, "music", "music", "Music", false, look, .Show(.Music))
         tool(mut v, "voice", "mic", "Voice-over", false, look, .Voice)
         tool(mut v, "camera", "video", "Film", false, look, .Film)

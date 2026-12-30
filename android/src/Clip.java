@@ -17,7 +17,7 @@ abstract class Clip implements Closeable {
     abstract boolean seek(double t) throws IOException;
     @Override public void close() {}
 
-    static Clip open(File f, String kind, int side) throws IOException { return kind.equals("gif") ? new Moving(f) : new Film(f, side); }
+    static Clip open(File f, String kind, int side) throws IOException { if (kind.startsWith("between:")) return new Scenes.Between(f, kind.substring(8)); return kind.equals("gif") ? new Moving(f) : new Film(f, side); }
 
     /** One frame as a picture, for when nothing plays. */
     static Bitmap still(File f, String kind, double t, int side) throws IOException {

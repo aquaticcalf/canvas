@@ -204,7 +204,7 @@ fn cut_here(mut s: State, how: str, page: u64, at: f64, film: f64, mut cmds: nat
 }
 
 /// Keeps only the parts in which someone talks.
-fn cut_pauses(mut s: State, about: str, parts: Vec<Vec<f64>>, mut cmds: native.Cmds<Msg>) {
+fn cut_pauses(mut s: State, about: str, parts: Vec<Vec<f64>>, what: str, mut cmds: native.Cmds<Msg>) {
     let id = std.num.parse_i64(about) catch { _ => 0 }
     if parts.is_empty() {
         s.say("Couldn't hear anyone talking")
@@ -233,13 +233,13 @@ fn cut_pauses(mut s: State, about: str, parts: Vec<Vec<f64>>, mut cmds: native.C
         }
         s.chose = ""
         s.push_all(mut cmds)
-        s.say("${tenths(gone)} s of silence gone")
+        s.say("${tenths(gone)} s $what")
         return
     }
     let .Some(i) = s.doc.pages[s.page].find(id) else { return }
     let p = s.doc.pages[s.page].clone()
     let l = p.layers[i].clone()
-    if (l.clip_to - l.clip_from - kept) / l.speed < 0.2 {
+    if (l.clip_to - l.clip_from - kept) / l.speed < (if what == "gone" { 0.02 } else { 0.2 }) {
         s.say("No long pauses in here")
         return
     }
@@ -285,7 +285,7 @@ fn cut_pauses(mut s: State, about: str, parts: Vec<Vec<f64>>, mut cmds: native.C
     s.push_all(mut cmds)
     cmds.call("stage", "show", "[${s.page}]")
     cmds.haptic(.Success)
-    s.say("${tenths(before - after)} s of silence gone")
+    s.say("${tenths(before - after)} s $what")
 }
 
 pub fn Design.beats(d: Design) -> bool {

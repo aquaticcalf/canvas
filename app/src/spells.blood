@@ -1,0 +1,356 @@
+namespace app
+
+// Magic on a layer. Each spell is a few numbers in the design, and the pictures are made from them again every time.
+
+/// One spell: what it is, which kind of it, a file it needs, three numbers, a color, and places in the photo.
+@derive(Eq, std.Json)
+pub struct Spell {
+    kind: str = ""
+    @std.Json(omit_empty) how: str = ""
+    @std.Json(omit_empty) src: str = ""
+    a: f64 = 0.5
+    b: f64 = 0.5
+    c: f64 = 0.0
+    color: i64 = 0
+    @std.Json(omit_empty) on: Vec<f64> = []
+}
+
+/// What a spell is called, what it asks for, and what can be changed about it.
+struct Trick { key: str = "", label: str = "", art: str = "", tell: str = "", hows: Vec<(str, str)> = [], a: str = "", b: str = "", c: str = "", inks: bool = false, does: Vec<(str, str)> = [] }
+
+pub fn Layer.spell(l: Layer, kind: str) -> Option<u64> {
+    for i in 0..l.spells.len() { if l.spells[i].kind == kind { return .Some(i) } }
+    .None
+}
+
+/// Whether some spell never stands still. The same list is in Spell.java.
+pub fn Layer.stirs(l: Layer) -> bool {
+    for x in l.spells { if x.kind == "living" || x.kind == "weather" || x.kind == "foil" || x.kind == "dance" || x.kind == "turn" && x.how != "" { return true } }
+    false
+}
+
+/// A number of a spell, by a name like spell.sun.a.
+pub fn Layer.spell_number(l: Layer, key: str) -> f64 {
+    let part = key.split(".")
+    if part.len() != 3 { return 0.0 }
+    let .Some(i) = l.spell(part[1]) else { return 0.0 }
+    match part[2] { "a" => l.spells[i].a, "b" => l.spells[i].b, _ => l.spells[i].c }
+}
+
+pub fn Layer.set_spell(mut l: Layer, key: str, v: f64) {
+    let part = key.split(".")
+    if part.len() != 3 { return }
+    let .Some(i) = l.spell(part[1]) else { return }
+    match part[2] { "a" => { l.spells[i].a = v }, "b" => { l.spells[i].b = v }, _ => { l.spells[i].c = v } }
+}
+
+priv fn State.tricks(s: State) -> Vec<Trick> {
+    let l = s.layer()
+    let out: Vec<Trick> = []
+    let photo = l.kind == "image" && l.clip == "" && l.src != ""
+    let video = l.kind == "image" && l.clip != "" && l.src != ""
+    if photo || video { out.push(Trick { key: "look", label: "Steal a look", art: "swatch-book", tell: "Take colors and mood from another photo", a: "How much of it" }) }
+    if photo {
+        out.push(Trick { key: "sun", label: "Drag the sun", art: "sun", tell: "Drag the light. Tap to add one or take one away", hows: [("", "In front"), ("back", "From behind")], a: "Darkness", b: "Light", inks: true })
+        out.push(Trick { key: "living", label: "Living photo", art: "waves-horizontal", tell: "Swipe where it should flow. Tap a tip to undo", a: "Speed", b: "How far" })
+        out.push(Trick { key: "sky", label: "New sky", art: "cloud-sun", tell: "The light in the photo changes with it", hows: [("blue", "Blue"), ("sunset", "Sunset"), ("gold", "Golden hour"), ("pink", "Candy"), ("storm", "Storm"), ("night", "Stars"), ("aurora", "Northern lights")], a: "Light on the ground", b: "Other clouds" })
+        out.push(Trick { key: "weather", label: "Weather", art: "cloud-rain", tell: "It falls behind whoever is in front", hows: [("rain", "Rain"), ("snow", "Snow"), ("fog", "Fog"), ("petals", "Petals"), ("leaves", "Leaves"), ("embers", "Embers")], a: "How much", b: "Wind" })
+        out.push(Trick { key: "stretch", label: "Pixel stretch", art: "blinds", tell: "Swipe to where the colors should go", hows: [("", "Straight"), ("wave", "Wavy"), ("fan", "Fan")], a: "Shape" })
+    }
+    if photo || video { out.push(Trick { key: "tiny", label: "Tiny world", art: "building", tell: "Drag the line to what should stay sharp", a: "Sharp part", b: "Blur" }) }
+    if photo || video { out.push(Trick { key: "reshape", label: "Reshape", art: "hand", tell: "Pull any part. Tap a dot to let it go", a: "Size of the grip" }) }
+    if video {
+        out.push(Trick { key: "trail", label: "Ghost trails", art: "ghost", tell: "Whoever moves leaves a trail", hows: [("", "Ghosts"), ("colors", "Colors"), ("light", "Light trails")], a: "How long", b: "How many" })
+        out.push(Trick { key: "slice", label: "Time slice", art: "columns-3", tell: "Every strip shows another moment", hows: [("", "Across"), ("down", "Down"), ("rings", "Rings")], a: "How far back" })
+        out.push(Trick { key: "pop", label: "Color pop", art: "contrast", tell: "Tap the color to keep. The rest turns grey", a: "How grey", b: "How close" })
+    }
+    if photo {
+        out.push(Trick { key: "hide", label: "Hide private", art: "eye-off", tell: "Tap a box to show it again, or draw one yourself", hows: [("", "Blur"), ("squares", "Squares"), ("bar", "Black")] })
+        out.push(Trick { key: "pop", label: "Color pop", art: "contrast", tell: "Everything else turns grey", hows: [("", "Subject in color"), ("around", "The other way"), ("one", "One color")], a: "How grey" })
+    }
+    if !video && l.kind != "line" { out.push(Trick { key: "stick", label: "Stick to it", art: "sticker", tell: "Follows the folds and shadows below", a: "Folds", b: "Light and shadow" }) }
+    out.push(Trick { key: "foil", label: "Shiny", art: "gem", tell: "Tilt your phone and the light moves", hows: [("", "Rainbow"), ("gold", "Gold"), ("silver", "Silver"), ("glass", "Glass")], a: "Shine" })
+    out.push(Trick { key: "turn", label: "Turn in 3D", art: "rotate-3d", tell: "Turn it, or let it turn by itself", hows: [("", "Still"), ("spin", "Spin"), ("swing", "Swing"), ("flip", "Flip")], a: "Left and right", b: "Up and down", c: "Thickness" })
+    out.push(Trick { key: "dance", label: "Dance", art: "disc-3", tell: "Moves to the music in your timeline", hows: [("", "Grow"), ("jump", "Jump"), ("shake", "Shake"), ("tall", "Stretch"), ("light", "Light up")], a: "How wild" })
+    let over = false
+    for x in s.doc.pages[s.page].layers { if x.id == l.id { break } else if x.clip != "" { over = true } }
+    if over && !video { out.push(Trick { key: "pin", label: "Pin it", art: "pin", tell: "Put it on what it should stick to", does: [("here", "Pin it there")] }) }
+    for t in deeds(l) { out.push(t.clone()) }
+    if photo || video { out.push(Trick { key: "all", label: "Copy edits", art: "file-stack", tell: "Give the same edits to other photos" }) }
+    out
+}
+
+/// Which spells are changed with a finger on the photo.
+pub fn State.waves(s: State) -> bool {
+    if !(s.panel is .Spells) { return false }
+    let l = s.layer()
+    match s.tab { "sun" | "living" | "reshape" | "stretch" | "tiny" | "hide" => l.spell(s.tab) is .Some(_), "pop" => l.spell("pop") is .Some(i) && l.spells[i].how == "one", _ => false }
+}
+
+priv fn State.trick(s: State) -> Trick {
+    for t in s.tricks() { if t.key == s.tab { return t.clone() } }
+    Trick {}
+}
+
+const LAMPS: [u32; 7] = [0xFFD9A0, 0xFFFFFF, 0xFF8A3D, 0xFF4D8D, 0xA66BFF, 0x4DA3FF, 0x4DE1C1]
+
+fn spells_height(s: State, env: native.Env) -> f32 {
+    let t = s.trick()
+    let rows: f32 = (if t.a != "" { 1.0 } else { 0.0 }) + (if t.b != "" { 1.0 } else { 0.0 }) + (if t.c != "" { 1.0 } else { 0.0 })
+    let on = s.layer().spell(s.tab) is .Some(_)
+    let more: f32 = if !t.does.is_empty() { PICKS } else if s.tab == "look" || s.tab == "all" { TILE + S } else { 0.0 }
+    tile_height(env) + S + hint(env) + S + more + if on { PICKS + (if t.inks { TARGET + S } else { 0.0 }) + if rows > 0.0 { rows * SLIDER + EDGES } else { 0.0 } } else { 0.0 }
+}
+
+fn spells(s: State, l: Layer, mut v: native.View<Msg>, look: Look) {
+    let now = s.trick()
+    v.strip("tricks", native.Style { padding_x: L, gap: S, height: tile_height(v.env) }, BARE) { mut v => {
+        for t in s.tricks() {
+            let on = l.spell(t.key) is .Some(_)
+            tile(mut v, "t-${t.key}", t.label, s.tab == t.key, look.surface, look, .Spell(t.key.clone())) { mut v => {
+                v.col("mid", native.Style { flex: 1.0, align: .Center, justify: .Center }) { mut v => icon(mut v, "icon", t.art, 26.0, if on || s.tab == t.key { look.act } else { look.ink }) }
+            } }
+        }
+    } }
+    v.space("gap", native.Style { height: S })
+    v.row("says", native.Style { padding_x: L, gap: S, height: hint(v.env), align: .Center }) { mut v => {
+        let wait = s.busy("cast")
+        if wait { v.spinner("spin", look.act) }
+        v.lines("text", if wait { "Having a close look" } else if now.key == "" { "Pick some magic" } else if now.key == "dance" && s.doc.sounds.is_empty() { "Add music first, then it dances" } else { now.tell }, 2, native.Style { flex: 1.0, ..words(mut v, .Label, look.soft) })
+    } }
+    v.space("gap2", native.Style { height: S })
+    if now.key == "look" { looks_of(s, l, mut v, look) }
+    if now.key == "all" { v.strip("where", native.Style { padding_x: L, gap: S, height: TILE + S }, BARE) { mut v => {
+        for (key, label, art) in [("page", "This page", "file-image"), ("design", "All pages", "files"), ("new", "New photos", "images")] { chip(mut v, "e-$key", label, false, look, .Everywhere(key.clone())) }
+    } } }
+    if !now.does.is_empty() { doings(now, mut v, look) }
+    let .Some(i) = l.spell(now.key) else { return }
+    let x = l.spells[i].clone()
+    v.strip("hows", native.Style { padding_x: L, gap: S, height: PICKS }, BARE) { mut v => {
+        for (key, label) in now.hows { chip(mut v, "h-$key", label, x.how == key, look, .SpellHow(key.clone())) }
+        chip(mut v, "off", "Take it off", false, look, .SpellOff)
+    } }
+    if now.inks {
+        v.strip("inks", native.Style { padding_x: M, height: TARGET }, BARE) { mut v => { for c in LAMPS { swatch(mut v, "i$c", "Light ${hex(wide(c))}", tone(wide(c)), x.color == wide(c), look, .SpellInk(wide(c))) } } }
+        v.space("gap3", native.Style { height: S })
+    }
+    if now.a != "" { room(mut v, look) { mut v => {
+        slide(mut v, "spell.${now.key}.a", now.a, x.a, 0.0, 1.0, 0.5, 100.0, "", look)
+        if now.b != "" { slide(mut v, "spell.${now.key}.b", now.b, x.b, 0.0, 1.0, 0.5, 100.0, "", look) }
+        if now.c != "" { slide(mut v, "spell.${now.key}.c", now.c, x.c, 0.0, 1.0, 0.0, 100.0, "", look) }
+    } } }
+}
+
+/// The photos a look can be taken from.
+priv fn looks_of(s: State, l: Layer, mut v: native.View<Msg>, look: Look) {
+    let now = if l.spell("look") is .Some(i) { l.spells[i].src.clone() } else { "" }
+    v.strip("looks", native.Style { padding_x: L, gap: S, height: TILE + S }, BARE) { mut v => {
+        v.col("pick", native.Style { width: TILE, height: TILE, radius: R_CARD, background: look.well, align: .Center, justify: .Center, press_scale: 0.95 }) { mut v => {
+            v.on_press(.LookFrom)
+            v.label("Photo to take the look from")
+            icon(mut v, "icon", "image-plus", 26.0, look.act)
+        } }
+        let n: i64 = 0
+        let all: Vec<Photo> = []
+        for p in s.photos { if p.clip == "" && p.src != l.src { all.push(p.clone()) } }
+        for p in s.uploads { if p.clip == "" { all.push(p.clone()) } }
+        for p in all { if n < 24 {
+            n += 1
+            v.col("l-${p.src}", native.Style { width: TILE, height: TILE, radius: R_CARD, align: .Center, justify: .Center, border_width: 2.5, border_color: if p.src == now { look.act } else { native.CLEAR }, press_scale: 0.95 }) { mut v => {
+                v.on_press(.LookAt(p.src.clone()))
+                v.label("Look $n")
+                thumb(mut v, p, TILE - 8.0, look)
+            } }
+        } }
+    } }
+}
+
+fn State.cast(mut s: State, id: i64, x: Spell, mut cmds: native.Cmds<Msg>) {
+    let .Some(i) = s.doc.pages[s.page].find(id) else { return }
+    s.step()
+    if s.doc.pages[s.page].layers[i].spell(x.kind) is .Some(k) { s.doc.pages[s.page].layers[i].spells[k] = x.clone() } else { s.doc.pages[s.page].layers[i].spells.push(x.clone()) }
+    let l = s.doc.pages[s.page].layers[i].clone()
+    s.push(mut cmds)
+    cmds.haptic(.Success)
+    if l.stirs() || x.kind == "trail" || x.kind == "slice" { cmds.call("stage", "taste", "[${l.starts}]") }
+}
+
+/// What a spell starts with when nobody has to look at the photo first.
+priv fn fresh(kind: str) -> Spell {
+    match kind {
+        "tiny" => Spell { kind: kind.clone(), a: 0.3, b: 0.6, on: [0.6] }
+        "living" => Spell { kind: kind.clone(), a: 0.4, b: 0.5 }
+        "reshape" => Spell { kind: kind.clone(), a: 0.4 }
+        "stick" => Spell { kind: kind.clone(), a: 0.35, b: 0.7 }
+        "foil" => Spell { kind: kind.clone(), a: 0.7 }
+        "turn" => Spell { kind: kind.clone(), a: 0.68, b: 0.5, c: 0.3 }
+        "trail" => Spell { kind: kind.clone(), a: 0.5, b: 0.6 }
+        "slice" => Spell { kind: kind.clone(), a: 0.5 }
+        "dance" => Spell { kind: kind.clone(), a: 0.6, b: 0.0 }
+        "weather" => Spell { kind: kind.clone(), how: "rain", a: 0.55, b: 0.58 }
+        _ => Spell { kind: kind.clone() }
+    }
+}
+
+/// Gives the edits of one photo to another. What belongs to one photo only, like lamps and arrows, stays behind.
+pub fn Layer.edits(mut l: Layer, from: Layer) {
+    l.fx = from.fx.clone()
+    l.filter = from.filter.clone()
+    l.filter_amount = from.filter_amount
+    l.duo_a = from.duo_a
+    l.duo_b = from.duo_b
+    l.border = from.border.clone()
+    l.radius = from.radius
+    l.outline_w = from.outline_w
+    l.outline_color = from.outline_color
+    l.spells.retain { x => !shared(x.kind) }
+    for x in from.spells { if shared(x.kind) { l.spells.push(x.clone()) } }
+}
+priv fn shared(kind: str) -> bool { kind == "look" || kind == "tiny" || kind == "foil" || kind == "turn" || kind == "dance" }
+
+/// Every new photo gets a page like this one, with the same edits.
+fn each_photo(mut s: State, got: Vec<Photo>, id: i64, mut cmds: native.Cmds<Msg>) {
+    let .Some(i) = s.doc.pages[s.page].find(id) else { return }
+    s.step_all()
+    let now = s.doc.pages[s.page].clone()
+    let next = s.top_page()
+    let at = s.page
+    for p in got {
+        if p.clip != "" { continue }
+        next += 1
+        at += 1
+        let page = Page { id: next, ..now.clone() }
+        let l = page.layers[i].clone()
+        page.layers[i] = Layer { src: p.src.clone(), mask: "", depth: "", soft: 0.0, crop: cover(l.w, l.h, p.w, p.h), spells: [], ..l.clone() }
+        page.layers[i].edits(l)
+        s.doc.pages.insert(at, move page) catch { _ => return }
+    }
+    let n = at - s.page
+    if n == 0 { return }
+    s.push_all(mut cmds)
+    cmds.haptic(.Success)
+    s.say(if n == 1 { "One new page with the same edits" } else { "$n new pages with the same edits" })
+}
+
+fn spell_msg(mut s: State, move msg: Msg, mut cmds: native.Cmds<Msg>) {
+    let l = s.layer()
+    match move msg {
+        .Spell(kind) => {
+            s.tab = kind.clone()
+            if kind == "look" {
+                s.ask("photos", "[${native.quoted(s.slug)}]", "")
+                s.ask("uploads", "[]", "")
+            }
+            if kind == "look" || kind == "all" || !s.trick().does.is_empty() || l.spell(kind) is .Some(_) || s.busy("cast") { return }
+            if kind == "pop" && l.clip != "" {
+                s.ask("cast", "[\"pop\",\"one\"]", "${l.id}:pop")
+                return
+            }
+            match kind {
+                "sun" | "sky" | "weather" | "pop" | "stretch" | "hide" => s.ask("cast", "[\"$kind\",\"${if kind == "sky" { "sunset" } else if kind == "weather" { "rain" } else { "" }}\"]", "${l.id}:$kind")
+                _ => s.cast(l.id, fresh(kind), mut cmds)
+            }
+        }
+        .SpellHow(how) => {
+            s.step()
+            let kind = s.tab.clone()
+            s.each { mut l => { if l.spell(kind) is .Some(i) { l.spells[i].how = how.clone() } } }
+            s.push(mut cmds)
+            cmds.haptic(.Select)
+            if s.layer().stirs() || kind == "trail" || kind == "slice" { cmds.call("stage", "taste", "[${l.starts}]") }
+        }
+        .SpellInk(c) => {
+            s.step()
+            let kind = s.tab.clone()
+            s.each { mut l => { if l.spell(kind) is .Some(i) { l.spells[i].color = c } } }
+            s.push(mut cmds)
+            cmds.haptic(.Select)
+        }
+        .SpellOff => {
+            s.step()
+            let kind = s.tab.clone()
+            s.each { mut l => l.spells.retain { x => x.kind != kind } }
+            s.tab = ""
+            s.push(mut cmds)
+            cmds.haptic(.Light)
+        }
+        .Cast(body) => {
+            let got = std.json.decode<Places>(body) catch { _ => return }
+            s.step()
+            let kind = s.tab.clone()
+            s.each { mut l => { if l.spell(kind) is .Some(i) {
+                l.spells[i].on = got.on.clone()
+                if got.color != 0 { l.spells[i].color = got.color }
+            } } }
+            s.push(mut cmds)
+            cmds.haptic(.Light)
+            if kind == "living" && !got.on.is_empty() { cmds.call("stage", "taste", "[${l.starts}]") }
+        }
+        .LookFrom => { if !s.busy("pick") { s.ask("pick", "[1,\"\",\"photo\"]", "look:${l.id}") } }
+        .LookAt(src) => {
+            // What comes from the uploads is copied into the design first.
+            if src.starts_with("/") { if !s.busy("use") { s.ask("use", "[${native.quoted(src)}]", "look:${l.id}") } }
+            else { s.cast(l.id, Spell { kind: "look", src: move src, a: if l.spell("look") is .Some(i) { l.spells[i].a } else { 0.75 } }, mut cmds) }
+        }
+        .Everywhere(where) => {
+            if where == "new" {
+                if !s.busy("pick") { s.ask("pick", "[30,\"\",\"photo\"]", "each:${l.id}") }
+                return
+            }
+            s.step_all()
+            let n: i64 = 0
+            for p in 0..s.doc.pages.len() {
+                if where == "page" && p != s.page { continue }
+                for x in mut s.doc.pages[p].layers { if x.kind == "image" && x.src != "" && !(p == s.page && x.id == l.id) {
+                    x.edits(l)
+                    n += 1
+                } }
+            }
+            if n == 0 {
+                let _ = s.undo.pop() catch { _ => return }
+                s.say("There's no other photo yet. Try New photos")
+                return
+            }
+            s.push_all(mut cmds)
+            cmds.haptic(.Success)
+            s.say(if n == 1 { "One photo has the same edits now" } else { "$n photos have the same edits now" })
+        }
+        other => scene_msg(mut s, move other, mut cmds)
+    }
+}
+
+@derive(std.Json)
+struct Places { on: Vec<f64> = [], color: i64 = 0 }
+
+/// What came back after the photo was looked at.
+fn spell_answer(mut s: State, ask: Ask, body: str, mut cmds: native.Cmds<Msg>) {
+    let parts = ask.about.split(":")
+    if parts.len() != 2 { return }
+    let id = std.num.parse_i64(parts[0]) catch { _ => return }
+    let x = std.json.decode<Spell>(body) catch { _ => return }
+    if x.kind == "hide" && x.on.is_empty() { s.say("Found nothing private. Draw a box around what should go") }
+    if x.kind == "hide" && !x.on.is_empty() { s.say(if x.on.len() == 5 { "Hid one thing" } else { "Hid ${x.on.len() / 5} things" }) }
+    s.cast(id, x, mut cmds)
+}
+
+/// Photos that were picked for something other than the page itself. False when they belong on the page.
+fn picked_for(mut s: State, about: str, got: Vec<Photo>, mut cmds: native.Cmds<Msg>) -> bool {
+    let parts = about.split(":")
+    if parts.len() != 2 || got.is_empty() { return false }
+    let id = std.num.parse_i64(parts[1]) catch { _ => return false }
+    match parts[0] {
+        "look" => {
+            s.cast(id, Spell { kind: "look", src: got[0].src.clone(), a: 0.75 }, mut cmds)
+            true
+        }
+        "reel" => {
+            auto_reel(mut s, got, mut cmds)
+            true
+        }
+        "each" => {
+            each_photo(mut s, got, id, mut cmds)
+            true
+        }
+        _ => false
+    }
+}

@@ -33,7 +33,7 @@ final class Doc {
         float size;
         final boolean flipX, flipY, locked, hidden, bold, italic, underline, upper, shadow;
         final int fill, fill2, stroke, effectColor, shadowColor, outlineColor, duoA, duoB;
-        final float[] fx;
+        final float[] fx; final Spell[] spells;
         final String look;
         Painter.Words words;
         Object node;
@@ -65,14 +65,19 @@ final class Doc {
             effectColor = color(o, "effect_color", 0xffff6a4d); shadowColor = color(o, "shadow_color", 0xff000000); outlineColor = color(o, "outline_color", 0xffffffff);
             duoA = color(o, "duo_a", 0); duoB = color(o, "duo_b", 0);
             fx = Fx.read(o.optJSONObject("fx"));
-            look = kind.equals("image") ? src + "|" + mask + "|" + Arrays.hashCode(fx) + "|" + filter + filterAmount + "|" + duoA + "," + duoB + (keyColor == 0 ? "" : "|" + keyColor + "," + keyNear) + (clip.isEmpty() ? "" : "|" + clip + clipFrom) + (depth.isEmpty() || soft <= 0 ? "" : "|" + depth + soft + "," + focus) + (matteHow.isEmpty() ? "" : "|" + matte + matteHow) : "";
+            spells = Spell.read(o.optJSONArray("spells")); StringBuilder magic = new StringBuilder(); for (Spell s : spells) if (s.inside()) magic.append('|').append(s.key);
+            look = kind.equals("image") ? src + "|" + mask + "|" + Arrays.hashCode(fx) + "|" + filter + filterAmount + "|" + duoA + "," + duoB + (keyColor == 0 ? "" : "|" + keyColor + "," + keyNear) + (clip.isEmpty() ? "" : "|" + clip + clipFrom) + (depth.isEmpty() || soft <= 0 ? "" : "|" + depth + soft + "," + focus) + (matteHow.isEmpty() ? "" : "|" + matte + matteHow) + magic : "";
         }
 
         boolean image() { return kind.equals("image"); }
         /** A video or a moving GIF. */
         boolean moves() { return !clip.isEmpty() && !src.isEmpty(); }
         /** Whether it looks different at different moments. */
-        boolean alive() { return moves() || !enter.isEmpty() || !sway.isEmpty() || starts > 0 || ends > 0 || keys.length > 0; }
+        boolean alive() { return moves() || !enter.isEmpty() || !sway.isEmpty() || starts > 0 || ends > 0 || keys.length > 0 || stirs(); }
+        /** Never stands still while time runs, because of its magic. */
+        boolean stirs() { for (Spell s : spells) if (s.stirs()) return true; return false; }
+        Spell spell(String kind) { for (Spell s : spells) if (s.kind.equals(kind)) return s; return null; }
+        boolean painted() { for (Spell s : spells) if (s.inside()) return true; return false; }
         /** Where the path is at a moment of the page. It leaves and arrives softly. */
         static float[] pose(float[][] k, float t) {
             if (t <= k[0][0] || k.length == 1) return k[0].clone();
@@ -89,6 +94,7 @@ final class Doc {
                 JSONObject o = new JSONObject(json.toString());
                 o.put("x", x).put("y", y).put("w", w).put("h", h).put("rot", rot).put("size", size);
                 int dot = key.indexOf('.');
+                if (key.startsWith("spell.")) { String[] part = key.split("\\."); JSONArray list = o.optJSONArray("spells"); for (int i = 0; list != null && i < list.length(); i++) if (list.getJSONObject(i).optString("kind").equals(part[1])) list.getJSONObject(i).put(part[2], value); return new Layer(o); }
                 if (key.equals("path_at")) { if (keys.length > 0) { float[] q = pose(keys, ((Number) value).floatValue()); float k = q[3] / Math.max(1, w); o.put("x", q[1]).put("y", q[2]).put("w", q[3]).put("h", h * k).put("size", size * k).put("rot", q[4]).put("opacity", q[5]); } }
                 else if (dot < 0) o.put(key, value);
                 else {

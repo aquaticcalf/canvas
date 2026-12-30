@@ -18,6 +18,8 @@ Written in [Blood](https://blood-lang.org) with [Blood Native](https://github.co
 - **Follow** someone through a video: cut them out, hide a face, blur or grey out the rest, or give them a name tag.
 - **Depth**: blur the background or make a photo move in 3D. Words can go behind who is in front.
 - **Sharpen** small photos, clean up a voice, turn one photo into a sticker pack, or make a photo explode into layers.
+- **Magic**: drag lamps through a photo, change the sky, let water flow, let it rain behind people, steal the look of another photo, pull and stretch it, print words onto folds, make things shine and turn in 3D, and find and hide faces and numbers.
+- **Magic for videos**: ghost trails, time slices, one color that stays, copies of whoever is in it, slow motion with new frames, words pinned to things, loops, match cuts, wide to tall, cutting by tapping words, and a reel that cuts itself to the beat.
 - **Ideas and a camera**: write down scenes, start the video from them, and film with a timer and words that roll by.
 - **Doodles that draw themselves**, photo frames and text styles of your own.
 - **Uploads, folders and a brand kit** with your colours, fonts and logos.

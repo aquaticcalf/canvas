@@ -34,6 +34,9 @@ final class Reel {
     }
     /** Seconds since the last beat, or a lot when there is none. */
     float since(double t) { int i = Arrays.binarySearch(beats, t + 1e-4); if (i < 0) i = -i - 2; return i < 0 ? 99 : (float) (t - beats[i]); }
+    private List<Loud> loud;
+    /** How loud the low, middle and high tones of the music are, from 0 to 1. */
+    float[] loud(double t) { if (loud == null) loud = Loud.of(json.optJSONArray("sounds"), home); return Loud.at(loud, t); }
     double turn(int page) { return page < turns.length && !turns[page].isEmpty() ? Math.min(TURN, (starts[page + 1] - starts[page]) * .8) : 0; }
 
     double seconds() { return starts[starts.length - 1]; }
@@ -76,7 +79,7 @@ final class Reel {
 
     /** The open videos of one page. */
     static final class Clips implements Closeable {
-        private static final class One { Clip clip; Bitmap[] of = new Bitmap[3]; int turn; int[] work; String look = ""; }
+        private static final class One { Clip clip; Echo echo; Bitmap[] of = new Bitmap[3]; int turn; int[] work; String look = ""; }
         private final Map<Long, One> open = new HashMap<>();
         private final File home; private final int side;
         /** How many dots one step of the design gets. With 0 every clip is as big as `side`. */
@@ -99,8 +102,10 @@ final class Reel {
                 o.look = look;
                 int w = o.clip.w, h = o.clip.h; int[] px = o.clip.px;
                 if (px == null) return null;
+                Spell past = l.spell("trail") != null ? l.spell("trail") : l.spell("slice");
+                if (past != null && !l.frozen) { if (o.work == null) o.work = new int[px.length]; if (o.echo == null) o.echo = new Echo(w, h); if (o.echo.wear(o.clip, past, inside(l, t), l.clipFrom, o.work)) px = o.work; } else o.echo = null;
                 float[] fx = Fx.mix(l.fx, l.filter, l.filterAmount); boolean duo = l.duoA != 0 || l.duoB != 0, through = l.keyColor != 0;
-                if (!Fx.plain(fx) || duo || l.keyColor != 0 || !l.matteHow.isEmpty()) { if (o.work == null) o.work = new int[px.length]; System.arraycopy(px, 0, o.work, 0, px.length); Fx.key(o.work, h, l.keyColor, l.keyNear); if (!Fx.plain(fx) || duo) Fx.apply(o.work, w, h, fx, l.duoA, l.duoB); if (!l.matteHow.isEmpty()) try { through = Matte.read(new File(home, l.matte)).wear(o.work, w, h, l.matteHow, inside(l, t)); } catch (IOException e) { android.util.Log.w("Canvas", "Nobody to follow", e); } px = o.work; }
+                if (!Fx.plain(fx) || duo || l.keyColor != 0 || !l.matteHow.isEmpty() || l.painted()) { if (o.work == null) o.work = new int[px.length]; if (px != o.work) System.arraycopy(px, 0, o.work, 0, px.length); Fx.key(o.work, h, l.keyColor, l.keyNear); if (!Fx.plain(fx) || duo) Fx.apply(o.work, w, h, fx, l.duoA, l.duoB); if (l.painted()) try { Spell.cast(o.work, w, h, l, home, l.src + l.clipFrom); } catch (IOException | RuntimeException e) { android.util.Log.w("Canvas", "The magic failed", e); } if (!l.matteHow.isEmpty()) try { through = Matte.read(new File(home, l.matte)).wear(o.work, w, h, l.matteHow, inside(l, t)); } catch (IOException e) { android.util.Log.w("Canvas", "Nobody to follow", e); } px = o.work; }
                 // Three in turn, because the screen may still be reading the one before.
                 o.turn = (o.turn + 1) % 3;
                 Bitmap b = o.of[o.turn];
@@ -133,7 +138,7 @@ final class Reel {
         private void part(Doc d) {
             parts.clear(); painter.last.clear(); clips.keep(d);
             Bitmap still = Bitmap.createBitmap(out.getWidth(), out.getHeight(), Bitmap.Config.ARGB_8888); Canvas c = new Canvas(still); c.scale(scale, out.getHeight() / reel.height);
-            painter.time = -1; painter.film = null;
+            painter.time = -1; painter.film = null; painter.doc = d;
             if (!clear) painter.background(c, d);
             boolean first = true, any = true;
             for (Doc.Layer l : d.layers) {
@@ -156,7 +161,7 @@ final class Reel {
             if (p != page) { before = page >= 0 && p == page + 1 && reel.turn(p) > 0 ? out.copy(Bitmap.Config.ARGB_8888, false) : null; part(d); page = p; }
             if (before != null && in >= reel.turn(p)) before = null;
             out.eraseColor(0);
-            painter.time = (float) in; painter.film = clips; painter.since = reel.since(t);
+            painter.time = (float) in; painter.film = clips; painter.since = reel.since(t); painter.loud = reel.loud(t);
             if (before != null) painter.turning(canvas, reel.turns[p], (float) (in / reel.turn(p)), before, out.getWidth(), out.getHeight(), this::now); else now();
         }
         private void now() {

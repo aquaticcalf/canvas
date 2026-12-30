@@ -118,7 +118,7 @@ fn answered(mut s: State, ask: Ask, body: str, mut cmds: native.Cmds<Msg>) {
         }
         "use" => {
             let p = std.json.decode<Photo>(body) catch { _ => return }
-            use_photo(mut s, p, mut cmds)
+            if !picked_for(mut s, ask.about, [p.clone()], mut cmds) { use_photo(mut s, p, mut cmds) }
         }
         "brand" => { s.brand = std.json.decode<Brand>(body) catch { _ => Brand {} } }
         "brand_drop" | "font" => s.ask("brand", "[]", "")
@@ -131,18 +131,23 @@ fn answered(mut s: State, ask: Ask, body: str, mut cmds: native.Cmds<Msg>) {
                 all[0].clone()
             } else { std.json.decode<Heard>(body) catch { _ => return } }
             lay(mut s, p, if ask.about == "effect" { "effect" } else { "music" }, ask.about == "tune", mut cmds)
+            reel_on(mut s, mut cmds)
         }
         "now" => {
             let n = now_of(body)
             cut_here(mut s, ask.about, n.page.to_u64(), n.at, n.from, mut cmds)
         }
-        "talk" => cut_pauses(mut s, ask.about, std.json.decode<Vec<Vec<f64>>>(body) catch { _ => return }, mut cmds)
+        "talk" => cut_pauses(mut s, ask.about, std.json.decode<Vec<Vec<f64>>>(body) catch { _ => return }, "of silence gone", mut cmds)
         "beats" => {
             let all = std.json.decode<Vec<f64>>(body) catch { _ => return }
             s.step_all()
             for x in mut s.doc.sounds { if x.src == ask.about { x.beats = all.clone() } }
             s.push_all(mut cmds)
             cmds.haptic(.Success)
+            if s.reeling {
+                reel_on(mut s, mut cmds)
+                return
+            }
             s.say("Found the beat. Pages and sounds stick to the dots")
         }
         "key" => {

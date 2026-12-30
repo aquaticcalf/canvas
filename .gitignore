@@ -12,3 +12,9 @@ app/assets/models/follow-eyes.onnx
 app/assets/models/follow-hand.onnx
 app/assets/models/follow-recall.onnx
 app/assets/models/follow-store.onnx
+app/assets/models/faces.onnx
+app/assets/models/lines.onnx
+app/assets/models/letters.onnx
+app/assets/models/between.onnx
+app/assets/models/parts.onnx
+app/assets/models/voice.onnx

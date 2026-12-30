@@ -26,6 +26,8 @@ fn panel_height(s: State, env: native.Env) -> f32 {
         .Border | .Shape => SLIDER + EDGES + (if l.kind != "draw" { PICKS + S } else { 0.0 }) + if l.kind == "shape" { TARGET + if l.rounds() { SLIDER } else { 0.0 } } else { 0.0 }
         .Position => TOOL * 2.0 + S + if s.picked.len() == 1 { S + SLIDER + EDGES } else { 0.0 }
         .Magic => hint(env) + S + PICKS + TARGET
+        .Spells => spells_height(s, env)
+        .Words => 360.0
         .Pages => PAGE + S + TARGET
         .Draw => TOOL + S + TARGET
         .Brush => PICKS + SLIDER + EDGES
@@ -58,6 +60,8 @@ priv fn name_of(p: Panel) -> str {
         .Captions => "Captions"
         .Depth => "Depth"
         .Someone => "Follow someone"
+        .Spells => "Magic"
+        .Words => "Edit by words"
         .Motion => "Animate"
         .Stickers => "WhatsApp stickers"
         .Draw => "Draw"
@@ -143,6 +147,8 @@ fn panel(s: State, mut v: native.View<Msg>, look: Look, tall: f32) {
                 .Captions => captions(s, mut v, look)
                 .Depth => depth(l, mut v, look)
                 .Someone => someone(s, l, mut v, look)
+                .Spells => spells(s, l, mut v, look)
+                .Words => words_of(s, mut v, look)
                 .Motion => motion(s, l, mut v, look)
                 .Brush => brush(s, mut v, look)
                 .Export => export(s, mut v, look)
@@ -768,13 +774,14 @@ priv fn magic(s: State, mut v: native.View<Msg>, look: Look) {
             for i in 0..m.sizes { chip(mut v, "s$i", if i == 0 { "Small" } else if i == m.sizes - 1 { "Whole" } else { "Medium" }, m.size == i, look, .LiftDo("size", i)) }
         }
         chip(mut v, "all", "Find every piece", false, look, .LiftDo("all", 0))
+        if wipes { chip(mut v, "shade", "Its shadow too", s.shade, look, .LiftDo("shade", 0)) }
         if !wipes { chip(mut v, "boom", "Explode it all", false, look, .LiftDo("boom", 0)) }
     } }
     v.row("go", native.Style { padding_x: L, gap: S }) { mut v => {
         let wait: Msg = .Toast("Tap something in the photo first")
         if wipes {
             button(mut v, "brush", "brush", "Brush", .Quiet, look, .Show(.Brush))
-            button(mut v, "wipe", "eraser", "Erase", if found { .Main } else { .Off }, look, if found { .LiftDo("wipe", 0) } else { wait.clone() })
+            button(mut v, "wipe", "eraser", "Erase", if found { .Main } else { .Off }, look, if found { .LiftDo("wipe", if s.shade { 1 } else { 0 }) } else { wait.clone() })
             return
         }
         button(mut v, "keep", "scissors", "Keep only this", if found { .Quiet } else { .Off }, look, if found { .LiftDo("keep", 0) } else { wait.clone() })

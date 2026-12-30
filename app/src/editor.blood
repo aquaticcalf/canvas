@@ -9,6 +9,7 @@ priv fn mode(s: State) -> str {
         .Crop => "crop"
         .Magic | .Wipe | .Someone => "magic"
         .Brush => "brush"
+        .Spells if s.waves() => "wand"
         _ => "edit"
     }
 }
@@ -18,7 +19,7 @@ fn editor(s: State, mut v: native.View<Msg>, look: Look) {
     let open = s.panel != .None
     let tall = if open { panel_height(s, v.env) + S } else { dock(v.env) + AIR + TARGET + S }
     let ids = std.json.encode(s.picked)
-    let pen = if s.panel is .Brush { s.brush.clone() } else { s.pen.clone() }
+    let pen = if s.panel is .Spells { s.tab.clone() } else if s.panel is .Brush { s.brush.clone() } else { s.pen.clone() }
     v.native("stage", "Stage", "{\"mode\":\"${mode(s)}\",\"picked\":$ids,\"pen\":\"$pen\",\"ink\":${s.ink},\"thick\":${s.real_thick()},\"above\":${top + if !open && noting(s) { ROW + S + XS } else { 0.0 }},\"below\":$tall,\"backdrop\":${look.desk.argb},\"accent\":${look.act.argb}}", native.Style { flex: 1.0 }) { mut v => {
         v.label("Page ${s.page + 1}")
         v.on_event("onPicked") { move e => .Pick(ids_of(e.body)) }
@@ -32,6 +33,7 @@ fn editor(s: State, mut v: native.View<Msg>, look: Look) {
         v.on_event("onPlaying") { move e => .Playing(e.body.clone()) }
         v.on_event("onHeard") { move _ => .Heard }
         v.on_event("onProgress") { move e => .Progress(part_of(e.body)) }
+        v.on_event("onCast") { move e => .Cast(e.body.clone()) }
         v.on_event("onBrushed") { move e => .Brushed(e.body.clone()) }
     } }
     // What slides under the bar fades away, so that the bar can be read.
@@ -62,7 +64,7 @@ fn editor(s: State, mut v: native.View<Msg>, look: Look) {
     } else {
         panel(s, mut v, look.raised(), tall - S)
     }
-    for what in ["cutout", "export", "auto", "sticker", "use", "sound", "talk", "beats", "key", "captions", "clean", "sharpen", "depth", "behind", "pack_from", "follow", "filmed"] {
+    for what in ["cutout", "export", "auto", "sticker", "use", "sound", "talk", "beats", "key", "captions", "clean", "sharpen", "depth", "behind", "pack_from", "follow", "filmed", "pin", "loop", "smooth", "clones", "middle", "match"] {
         if s.busy(what) {
             v.col("busy", native.Style { position: .Absolute, left: 0.0, right: 0.0, top: top + S, align: .Center }) { mut v => v.row("pill", native.Style { height: TARGET, padding_left: L, padding_right: if films(s, what) { 0.0 } else { L + XS }, gap: S, align: .Center }) { mut v => {
                 glass(mut v, TARGET / 2.0, look)
@@ -75,7 +77,7 @@ fn editor(s: State, mut v: native.View<Msg>, look: Look) {
     }
 }
 
-priv fn films(s: State, what: str) -> bool { what == "sticker" || what == "captions" || what == "sharpen" || what == "follow" || what == "export" && (s.format == "mp4" || s.format == "gif") }
+priv fn films(s: State, what: str) -> bool { what == "sticker" || what == "captions" || what == "sharpen" || what == "follow" || what == "pin" || what == "loop" || what == "smooth" || what == "clones" || what == "middle" || what == "export" && (s.format == "mp4" || s.format == "gif") }
 
 priv fn doing(s: State, what: str) -> str {
     let part = if s.progress > 0.0 { " ${std.num.min((s.progress * 100.0).to_i64(), 99)}%" } else { "" }
@@ -92,7 +94,11 @@ priv fn doing(s: State, what: str) -> str {
         "sharpen" => "Sharpening$part"
         "depth" => "Seeing how deep it is"
         "behind" | "pack_from" => "Cutting out"
-        "follow" => "Following$part"
+        "follow" | "middle" | "pin" => "Following$part"
+        "loop" => "Looking for a loop$part"
+        "smooth" => "Making new frames$part"
+        "clones" => "Cutting out copies$part"
+        "match" => "Matching the cut"
         _ => if s.format == "mp4" { "Making the video$part" } else if s.format == "gif" { "Making the GIF$part" } else { "Saving the file" }
     }
 }
@@ -164,6 +170,7 @@ priv fn toolbar(s: State, mut v: native.View<Msg>, look: Look) {
                 }
                 "image" => {
                     tool(mut v, "replace", "replace", "Replace", false, look, .Replace)
+                    if l.src != "" { tool(mut v, "spells", "wand-sparkles", "Magic", !l.spells.is_empty(), look, .Show(.Spells)) }
                     if l.clip != "" {
                         tool(mut v, "clip", "scissors-line-dashed", if l.clip == "video" { "Trim & sound" } else { "Trim" }, false, look, .Show(.Clip))
                         tool(mut v, "motion", "activity", "Animate", l.enter != "" || l.sway != "" || !l.keys.is_empty(), look, .Show(.Motion))
@@ -171,7 +178,7 @@ priv fn toolbar(s: State, mut v: native.View<Msg>, look: Look) {
                         if l.clip == "video" { tool(mut v, "someone", "scan-face", "Follow", l.matte != "", look, .Show(.Someone)) }
                     } else if l.src != "" {
                         tool(mut v, "cutout", "scissors", "Cut out", false, look, .Cutout)
-                        tool(mut v, "magic", "wand-sparkles", "Lift", false, look, .Show(.Magic))
+                        tool(mut v, "magic", "layers", "Lift", false, look, .Show(.Magic))
                         tool(mut v, "wipe", "eraser", "Magic eraser", false, look, .Show(.Wipe))
                         tool(mut v, "brush", "brush", "Brush", false, look, .Show(.Brush))
                         tool(mut v, "depth", "aperture", "Depth", l.depth != "", look, .Show(.Depth))
@@ -214,6 +221,7 @@ priv fn toolbar(s: State, mut v: native.View<Msg>, look: Look) {
 }
 
 priv fn after(l: Layer, mut v: native.View<Msg>, look: Look) {
+    if l.kind != "image" { tool(mut v, "spells", "wand-sparkles", "Magic", !l.spells.is_empty(), look, .Show(.Spells)) }
     if l.clip == "" { tool(mut v, "motion", "activity", "Animate", l.enter != "" || l.sway != "" || l.starts > 0.0 || l.ends > 0.0 || !l.keys.is_empty(), look, .Show(.Motion)) }
     tool(mut v, "shadow", "box", "Shadow", l.shadow, look, .Show(.Shadow))
     tool(mut v, "opacity", "blend", "Opacity", l.opacity < 1.0 || l.blend != "", look, .Show(.Opacity))

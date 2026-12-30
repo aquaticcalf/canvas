@@ -22,6 +22,7 @@ final class Stage extends View {
     final float dp;
     Doc doc;
     final Magic magic = new Magic(this);
+    final Wand wand = new Wand(this);
     private final Set<Long> picked = new LinkedHashSet<>();
     private String mode = "edit", pen = "pen";
     private int penColor = 0xff0b1720, backdrop = 0xffdfe7ec, accent = 0xff0b4ddb;
@@ -42,7 +43,24 @@ final class Stage extends View {
     }
 
     @Override protected void onAttachedToWindow() { super.onAttachedToWindow(); live = this; }
-    @Override protected void onDetachedFromWindow() { super.onDetachedFromWindow(); magic.stop(); if (live == this) live = null; }
+    // Shiny layers follow how the phone is held, so the sensor only runs while there is one to be seen.
+    private android.hardware.SensorManager sensors; private boolean tilting; private float restX, restY; private boolean rested;
+    private final android.hardware.SensorEventListener tilt = new android.hardware.SensorEventListener() {
+        public void onSensorChanged(android.hardware.SensorEvent e) {
+            float x = e.values[0] / 9.81f, y = e.values[1] / 9.81f; if (!rested) { restX = x; restY = y; rested = true; }
+            // However the phone is held for a while becomes the middle.
+            restX += (x - restX) * .01f; restY += (y - restY) * .01f; float a = Math.max(-1, Math.min(1, (x - restX) * -1.8f)), b = Math.max(-1, Math.min(1, (y - restY) * 1.8f));
+            a = Charm.tiltX + (a - Charm.tiltX) * .25f; b = Charm.tiltY + (b - Charm.tiltY) * .25f; if (Math.abs(a - Charm.tiltX) + Math.abs(b - Charm.tiltY) < .004f) return; Charm.tiltX = a; Charm.tiltY = b; invalidate();
+        }
+        public void onAccuracyChanged(android.hardware.Sensor s, int a) { }
+    };
+    void tilts() {
+        boolean want = isAttachedToWindow() && getWindowVisibility() == VISIBLE; if (want) { want = false; if (doc != null) for (Doc.Layer l : doc.layers) if (!l.hidden && l.spell("foil") != null) want = true; } if (want == tilting) return; tilting = want;
+        if (sensors == null) sensors = getContext().getSystemService(android.hardware.SensorManager.class); if (sensors == null) return; if (!want) { sensors.unregisterListener(tilt); return; }
+        android.hardware.Sensor s = sensors.getDefaultSensor(android.hardware.Sensor.TYPE_GRAVITY); if (s == null) s = sensors.getDefaultSensor(android.hardware.Sensor.TYPE_ACCELEROMETER); rested = false; if (s != null) sensors.registerListener(tilt, s, android.hardware.SensorManager.SENSOR_DELAY_UI);
+    }
+    @Override protected void onWindowVisibilityChanged(int v) { super.onWindowVisibilityChanged(v); tilts(); }
+    @Override protected void onDetachedFromWindow() { super.onDetachedFromWindow(); tilts(); magic.stop(); if (live == this) live = null; }
 
     void configure(Map<String, Object> p) {
         String next = text(p, "mode", "edit");
@@ -64,8 +82,10 @@ final class Stage extends View {
             if (mode.equals("crop")) startCrop();
             if (old.equals("magic")) magic.stop();
             if (mode.equals("magic")) magic.start(one());
+            if (old.equals("wand")) wand.stop();
             strokes.clear();
         }
+        if (mode.equals("wand")) wand.set(pen, one());
         if (!fitted) fit(false); else if (moved) fit(true);
         invalidate();
     }
@@ -80,7 +100,9 @@ final class Stage extends View {
         back = null;
         if (fresh) painter.last.clear();
         if (resized || fresh) fit(!fresh && fitted);
+        tilts();
         if (mode.equals("magic")) magic.again(one());
+        if (mode.equals("wand")) wand.set(pen, one());
         invalidate();
     }
 
@@ -107,6 +129,7 @@ final class Stage extends View {
 
     void setPen(float width, int color) { penWidth = width; penColor = color; }
 
+    void swap(Doc.Layer old, Doc.Layer now) { int i = doc.layers.indexOf(old); if (i >= 0) { doc.layers.set(i, now); invalidate(); } }
     Doc.Layer one() { return doc != null && picked.size() == 1 ? doc.find(picked.iterator().next()) : null; }
     private List<Doc.Layer> chosen() {
         List<Doc.Layer> list = new ArrayList<>();
@@ -182,9 +205,9 @@ final class Stage extends View {
     @Override protected void onDraw(Canvas c) {
         c.drawColor(backdrop);
         if (doc == null) return;
-        boolean live = Player.live() && mode.equals("edit");
+        boolean live = Player.live() && (mode.equals("edit") || mode.equals("wand"));
         double film = live ? Player.beat() : 0;
-        painter.time = live ? Player.inside(film) : -1; painter.since = live ? Player.since(film) : 99;
+        painter.time = live ? Player.inside(film) : -1; painter.since = live ? Player.since(film) : 99; painter.loud = live ? Player.loud(film) : Loud.QUIET; painter.doc = doc; painter.held = true;
         float turned = live ? Player.turned(film) : 1; if (turned >= 1) before = null;
         c.save();
         c.translate(panX, panY);
@@ -200,6 +223,7 @@ final class Stage extends View {
         c.restore();
         if (mode.equals("crop") && crop != null) drawCrop(c);
         else if (mode.equals("magic")) magic.draw(c);
+        else if (mode.equals("wand") && !Player.live()) wand.draw(c);
         else if (mode.equals("brush")) drawBrush(c);
         else if (mode.equals("edit") && !Player.playing()) drawPicked(c);
         if (Player.playing()) postInvalidateOnAnimation();
@@ -429,11 +453,12 @@ final class Stage extends View {
                 downX = lastX = e.getX(); downY = lastY = e.getY(); downAt = e.getEventTime(); slid = held = many = false;
                 grip = mode.equals("edit") ? gripAt(downX, downY) : mode.equals("crop") ? cropGrip(downX, downY) : -1;
                 if (mode.equals("draw") || mode.equals("brush")) startLine(e.getX(), e.getY());
+                waving = mode.equals("wand") && wand.down(e.getX(), e.getY());
                 if (mode.equals("edit") && grip < 0) postDelayed(hold, ViewConfiguration.getLongPressTimeout());
                 break;
             case MotionEvent.ACTION_POINTER_DOWN:
                 removeCallbacks(hold);
-                many = true; line = null; points.clear();
+                many = true; line = null; points.clear(); if (waving) { wand.up(false); waving = false; }
                 if (e.getPointerCount() == 2) pinch(e);
                 break;
             case MotionEvent.ACTION_MOVE: move(e); break;
@@ -443,6 +468,7 @@ final class Stage extends View {
             case MotionEvent.ACTION_UP:
                 removeCallbacks(hold);
                 if (line != null) endLine();
+                else if (waving) { waving = false; wand.up(true); }
                 else if (drag != null || slid || held || many) finish();
                 else if (e.getEventTime() - downAt < 500) tap(e.getX(), e.getY(), e.getEventTime());
                 speed.recycle(); speed = null;
@@ -450,7 +476,7 @@ final class Stage extends View {
                 break;
             case MotionEvent.ACTION_CANCEL:
                 removeCallbacks(hold);
-                line = null; points.clear();
+                line = null; points.clear(); if (waving) { wand.up(false); waving = false; }
                 finish();
                 if (speed != null) { speed.recycle(); speed = null; }
                 break;
@@ -548,9 +574,11 @@ final class Stage extends View {
             if (Math.hypot(x - downX, y - downY) < slop) return;
             slid = true;
             removeCallbacks(hold);
+            if (waving) { wand.move(x, y); return; }
             if (mode.equals("crop") && crop != null) { cropFrom(); return; }
             begin(x, y);
         }
+        if (waving) { wand.move(x, y); return; }
         if (mode.equals("crop") && crop != null) { cropMove(x, y); return; }
         if (drag == null) return;
         float px = toPageX(x), py = toPageY(y);
@@ -713,7 +741,7 @@ final class Stage extends View {
         if (l == null && picked.isEmpty() && now - tapAt < 320) fit(true);
         pick(l, multi);
     }
-    boolean multi;
+    boolean multi; private boolean waving;
 
     // ---- lining things up
 

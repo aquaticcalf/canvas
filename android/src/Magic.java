@@ -249,7 +249,7 @@ final class Magic {
     }
 
     /** Takes everything chosen out of the photo and fills in what was behind it. */
-    void wipe() {
+    void wipe(boolean shade) {
         Doc.Layer l = layer;
         List<Brain.Found> take = new ArrayList<>();
         if (all) for (int i : on) take.add(found.get(i)); else if (!found.isEmpty()) take.add(found.get(size));
@@ -263,11 +263,24 @@ final class Magic {
                 int w = photo.getWidth(), h = photo.getHeight();
                 boolean[] hole = new boolean[w * h];
                 for (Brain.Found f : take) { float[] alpha = Brain.alpha(photo, f); for (int i = 0; i < alpha.length; i++) if (alpha[i] > .1f) hole[i] = true; }
+                if (shade) shade(Brain.pixels(photo), w, h, hole);
                 String src = heal(home, l, photo, grow(hole, w, h, Math.max(3, Math.max(w, h) / 110)));
                 main.post(() -> { if (mine == turn) stage.send.send("topBrushed", "id", (double) l.id, "src", src, "mask", l.mask); });
             } catch (Throwable e) { trouble(mine, e); }
         });
     }
+
+    /** Adds the shadow that something throws: darker than the ground around it, in the same color, and touching it. */
+    static void shade(int[] px, int w, int h, boolean[] hole) {
+        float k = Math.min(1, 300f / Math.max(w, h)); int nw = Math.max(8, Math.round(w * k)), nh = Math.max(8, Math.round(h * k)); boolean[] in = new boolean[nw * nh]; float[] solid = new float[nw * nh]; float[][] lab = new float[nw * nh][]; int area = 0;
+        for (int y = 0; y < nh; y++) for (int x = 0; x < nw; x++) { int i = y * nw + x, j = Math.min(h - 1, (int) ((y + .5f) / k)) * w + Math.min(w - 1, (int) ((x + .5f) / k)); in[i] = hole[j]; solid[i] = hole[j] ? 1 : 0; lab[i] = Depth.lab(px[j]); if (hole[j]) area++; } if (area < 20) return;
+        float[] far = Photos.distance(solid, nw, nh); float reach = (float) Math.sqrt(area) * 1.1f; List<Float> ring = new ArrayList<>(); for (int i = 0; i < far.length; i++) if (!in[i] && far[i] > reach * .35f && far[i] < reach) ring.add(lab[i][0]); if (ring.size() < 30) return; Collections.sort(ring); float ground = ring.get(ring.size() * 6 / 10); float ma = 0, mb = 0; int n = 0; for (int i = 0; i < far.length; i++) if (!in[i] && far[i] > reach * .35f && far[i] < reach && Math.abs(lab[i][0] - ground) < .08f) { ma += lab[i][1]; mb += lab[i][2]; n++; } if (n == 0) return; ma /= n; mb /= n;
+        boolean[] dark = new boolean[nw * nh]; int[] todo = new int[nw * nh]; int to = 0; for (int i = 0; i < dark.length; i++) if (!in[i] && far[i] < 3.5f && shady(lab[i], ground, ma, mb)) { dark[i] = true; todo[to++] = i; }
+        for (int q = 0; q < to; q++) { int p = todo[q], x = p % nw, y = p / nw; for (int e = 0; e < 4; e++) { int u = x + (e == 0 ? 1 : e == 1 ? -1 : 0), v = y + (e == 2 ? 1 : e == 3 ? -1 : 0), i = v * nw + u; if (u < 0 || v < 0 || u >= nw || v >= nh || dark[i] || in[i] || far[i] > reach * 1.4f || Math.abs(lab[i][0] - lab[p][0]) > .07f || !shady(lab[i], ground, ma, mb)) continue; dark[i] = true; todo[to++] = i; } }
+        // Something as big as this is no shadow, it is simply dark there.
+        if (to > area * 1.2f) return; boolean[] wide = grow(dark, nw, nh, 2); for (int y = 0; y < h; y++) for (int x = 0; x < w; x++) if (wide[Math.min(nh - 1, (int) (y * k)) * nw + Math.min(nw - 1, (int) (x * k))]) hole[y * w + x] = true;
+    }
+    private static boolean shady(float[] c, float ground, float a, float b) { return c[0] < ground * .93f && c[0] > ground * .3f && Math.hypot(c[1] - a, c[2] - b) < .032f; }
 
     /** After a change the next tap has to look at the new photo. */
     void again(Doc.Layer now) { if (layer != null && now != null && now.id == layer.id && !now.src.equals(layer.src)) start(now); }

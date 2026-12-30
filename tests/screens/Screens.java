@@ -410,7 +410,7 @@ public class Screens {
         org.robolectric.shadows.ShadowActivity.IntentForResult asked = Shadows.shadowOf(app).getNextStartedActivityForResult();
         Shadows.shadowOf(app).receiveResult(asked.intent, Activity.RESULT_OK, new android.content.Intent().setData(uri));
         settle(300);
-        until("the photo", () -> has("Lift") && Stage.live.one() != null);
+        until("the photo", () -> has("Magic") && Stage.live.one() != null);
         settle(400);
     }
 
@@ -498,7 +498,67 @@ public class Screens {
         tap("Move in 3D"); settle(1000); Assert.assertEquals("deep", layer(1).sway); shot(size + "-3d"); settle(1600); shot(size + "-3d-later"); if (has("Done")) tap("Done");
         none(wrong);
     }
+    /** Every kind of magic for photos, once each, on a real photo. */
+    @Test public void spells() throws Exception { spells("spells"); }
+    @Test @Config(qualifiers = SMALL, fontScale = 1.3f) public void hugeSpells() throws Exception { spells("huge-spells"); }
+    void spells(String size) throws Exception {
+        List<String> wrong = new ArrayList<>(); begin(); add(photo("chelsea.png")); tap("Magic"); slide(size + " magic", wrong); boolean all = size.equals("spells");
+        cast("Drag the sun", "sun"); settle(1500); slide(size + " sun", wrong); shot(size + "-sun");
+        Doc.Layer l = layer(1); float x = l.x - l.w / 2, y = l.y - l.h / 2; dragPage(x + l.w * .76f, y + l.h * .24f, x + l.w * .2f, y + l.h * .3f); Assert.assertEquals(.2f, layer(1).spell("sun").on[0], .03f); settle(1500); shot(size + "-sun-left"); tap("Take it off"); Assert.assertEquals(0, layer(1).spells.length);
+        cast("Hide private", "hide"); settle(800); slide(size + " hide", wrong); dragPage(x + l.w * .3f, y + l.h * .3f, x + l.w * .6f, y + l.h * .55f); settle(1200); Assert.assertTrue(layer(1).spell("hide").on.length >= 5); shot(size + "-hide"); tap("Take it off");
+        if (all) {
+            cast("Pixel stretch", "stretch"); settle(1500); shot("spells-stretch"); tap("Take it off");
+            cast("Tiny world", "tiny"); settle(1500); shot("spells-tiny"); tap("Take it off");
+            cast("Color pop", "pop"); settle(1500); shot("spells-pop"); tap("Take it off");
+            cast("Reshape", "reshape"); dragPage(x + l.w * .45f, y + l.h * .5f, x + l.w * .45f, y + l.h * .32f); settle(600); Assert.assertEquals(4, layer(1).spell("reshape").on.length); shot("spells-reshape"); tap("Take it off");
+            cast("Living photo", "living"); dragPage(x + l.w * .15f, y + l.h * .7f, x + l.w * .5f, y + l.h * .75f); settle(900); shot("spells-living"); settle(2500); tap("Take it off");
+            cast("Weather", "weather"); settle(2600); shot("spells-rain"); tap("Snow"); settle(1200); shot("spells-snow"); tap("Fog"); settle(1200); shot("spells-fog"); tap("Petals"); settle(1200); shot("spells-petals"); tap("Embers"); settle(1200); shot("spells-embers"); settle(1500); tap("Take it off");
+            cast("Turn in 3D", "turn"); settle(600); shot("spells-turn"); tap("Take it off");
+            cast("Shiny", "foil"); settle(600); shot("spells-foil"); tap("Take it off");
+        }
+        none(wrong);
+    }
+    /** Skies and looks need more than a cat. */
+    @Test public void skies() throws Exception {
+        begin(); add(photo("home.jpg")); tap("Magic"); cast("New sky", "sky"); for (String n : new String[]{"Sunset", "Blue", "Golden hour", "Candy", "Storm", "Stars", "Northern lights"}) { tap(n); settle(1500); shot("skies-" + n.split(" ")[0]); } tap("Take it off");
+        cast("Living photo", "living"); tap("Take it off"); cast("Weather", "weather"); tap("Snow"); settle(2600); shot("skies-snow"); tap("Fog"); settle(2600); shot("skies-fog"); tap("Take it off");
+        cast("Drag the sun", "sun"); tap("From behind"); settle(1500); shot("skies-sun"); tap("Take it off"); tap("Done"); tap("Done with this layer"); add(photo("fruits.jpg")); tap("Magic"); tap("Steal a look"); settle(800); tap("Look 1"); until("the look", () -> layer(2).spell("look") != null); settle(1500); shot("skies-look");
+        tap("Copy edits"); tap("This page"); settle(1200); Assert.assertNotNull(layer(1).spell("look")); shot("skies-copy");
+    }
+    /** The eraser takes the shadow of a cup along. */
+    @Test public void shadows() throws Exception {
+        begin(); add(photo("coffee.png")); tap("Magic eraser"); until("the photo to be read", () -> Stage.live.magic.state.equals("ready")); Assert.assertTrue(has("Its shadow too")); Doc.Layer l = layer(1); String was = l.src; tapPage(l.x, l.y - l.h * .05f); until("a piece", () -> Stage.live.magic.state.equals("found")); tap("Whole"); settle(300); shot("shadows-found"); tap("Erase"); until("it to be gone", 60, () -> !layer(1).src.equals(was)); settle(800); shot("shadows-gone");
+    }
+    @Test public void shadows2() throws Exception {
+        begin(); add(photo("ball.png")); shot("ball"); tap("Magic eraser"); until("the photo to be read", () -> Stage.live.magic.state.equals("ready")); Doc.Layer l = layer(1); String was = l.src; tapPage(l.x, l.y); until("a piece", () -> Stage.live.magic.state.equals("found")); tap("Whole"); settle(300); tap("Erase"); until("it to be gone", 60, () -> !layer(1).src.equals(was)); settle(800); shot("ball-gone");
+    }
+    /** Magic for things that move. A GIF does it without a phone's video chips. */
+    @Test public void scenes() throws Exception {
+        List<String> wrong = new ArrayList<>(); begin(); add(photo("walk.gif")); tap("Magic"); slide("scenes magic", wrong);
+        cast("Ghost trails", "trail"); settle(1400); shot("scenes-ghosts"); tap("Colors"); settle(1500); shot("scenes-colors"); tap("Light trails"); settle(1500); shot("scenes-light"); tap("Take it off");
+        cast("Time slice", "slice"); settle(1500); shot("scenes-slice"); settle(1200); tap("Take it off"); cast("Color pop", "pop"); settle(1500); shot("scenes-pop"); tap("Take it off");
+        tap("Loop"); tap("Find the best loop"); double was = layer(1).clipTo; until("the loop", 30, () -> layer(1).clipTo != was); settle(2500); shot("scenes-loop"); tap("Undo");
+        tap("Clone"); slide("scenes clone", wrong); tap("3 copies"); until("copies", 90, () -> layers() > 1); settle(2500); shot("scenes-clones"); none(wrong);
+    }
+    @Test public void pins() throws Exception {
+        begin(); add(photo("walk.gif")); Doc.Layer v = layer(1); tap("Done with this layer"); tap("Elements"); tap("circle"); settle(300); if (has("Done")) tap("Done"); Doc.Layer c = layer(2); float x = v.x - v.w / 2 + v.w * 60 / 480f, y = v.y - v.h / 2 + v.h * 200 / 320f;
+        dragPage(c.x, c.y, x, y); tap("Magic"); tap("Pin it"); tap("Pin it there"); until("the pin", 60, () -> layer(2).keys.length > 0); float[] end = layer(2).keys[layer(2).keys.length - 1]; System.out.println("PIN ends " + Arrays.toString(end) + " of " + v.w); settle(800); shot("pins"); Assert.assertTrue(end[1] - layer(2).keys[0][1] > v.w * .5f);
+    }
+    /** The model that makes frames puts what moves in the middle between where it was and where it goes. */
     @Test public void between() throws Exception {
+        until("home", () -> has("New Square post")); int w = 256, h = 192; int[][] f = new int[2][w * h]; for (int k = 0; k < 2; k++) for (int y = 0; y < h; y++) for (int x = 0; x < w; x++) { int cx = 90 + 40 * k; f[k][y * w + x] = Math.hypot(x - cx, y - 96) < 26 ? 0xffe04020 : 0xff000000 | (90 + (x * 7 + y * 3) % 60) * 0x10101; }
+        long t = System.nanoTime(); int[] mid = Scenes.between(f[0], f[1], w, h, .5f, null); System.out.println("BETWEEN took " + (System.nanoTime() - t) / 1000000 + " ms"); int c = mid[96 * w + 110], left = mid[96 * w + 70]; Assert.assertTrue(Integer.toHexString(c), (c >> 16 & 255) > 170 && (c & 255) < 90); Assert.assertTrue(Integer.toHexString(left), (left & 255) > 60);
+    }
+    void cast(String name, String kind) throws Exception { tap(name); until(name, 60, () -> layer(1).spell(kind) != null); settle(300); }
+    /** What is written on a photo is found and read, and what is private is told from what isn't. */
+    @Test public void reads() throws Exception {
+        until("home", () -> has("New Square post")); Bitmap b = Bitmap.createBitmap(900, 600, Bitmap.Config.ARGB_8888); Canvas c = new Canvas(b); c.drawColor(0xffffffff); android.graphics.Paint p = new android.graphics.Paint(1); p.setTextSize(54); p.setColor(0xff202020); c.drawText("Summer party", 60, 120, p); c.drawText("Call 555 0134 789", 60, 280, p); c.drawText("12 Garden Street", 60, 440, p);
+        List<Eyes.Row> rows = Eyes.read(b); List<String> said = new ArrayList<>(); for (Eyes.Row r : rows) said.add(r.text + "=" + Eyes.secret(r.text)); System.out.println("READ " + said + " faces " + Eyes.faces(BitmapFactory.decodeFile(photo("chelsea.png").getPath())).size()); Assert.assertEquals(said.toString(), 3, rows.size()); Assert.assertFalse(Eyes.secret(rows.get(0).text)); Assert.assertTrue(Eyes.secret(rows.get(1).text)); Assert.assertTrue(Eyes.secret(rows.get(2).text));
+    }
+    @Test public void sticks() throws Exception {
+        begin(); add(photo("chelsea.png")); tap("Done with this layer"); tap("Text"); tap("Add a big title"); settle(300); if (has("Done")) tap("Done"); tap("Magic"); tap("Stick to it"); settle(3000); shot("sticks"); tap("Take it off"); tap("Shiny"); settle(800); shot("sticks-foil"); tap("Gold"); settle(800); shot("sticks-gold"); tap("Take it off"); tap("Turn in 3D"); settle(600); shot("sticks-turn"); tap("Spin"); settle(900); shot("sticks-spin");
+    }
+    @Test public void wordsBehind() throws Exception {
         begin(); add(photo("coffee.png")); tap("Words behind"); until("the words", () -> layer(2) != null && layer(3) != null); settle(1200); shot("between"); Assert.assertEquals("text", layer(2).kind);
         tap("Color"); settle(2500); List<String> wrong = new ArrayList<>(); slide("tones", wrong); shot("between-tones"); none(wrong);
     }

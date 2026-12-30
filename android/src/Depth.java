@@ -91,12 +91,12 @@ final class Depth {
     private static float far(float[] a, float[] b) { float x = a[0] - b[0], y = a[1] - b[1], z = a[2] - b[2]; return x * x + 2 * (y * y + z * z); }
     private static float line(int v) { float x = v / 255f; return x <= .04045f ? x / 12.92f : (float) Math.pow((x + .055f) / 1.055f, 2.4); }
     /** Oklab, where equal steps look equal. */
-    private static float[] lab(int c) {
+    static float[] lab(int c) {
         float r = line(c >> 16 & 255), g = line(c >> 8 & 255), b = line(c & 255);
         float l = (float) Math.cbrt(.4122214708f * r + .5363325363f * g + .0514459929f * b), m = (float) Math.cbrt(.2119034982f * r + .6806995451f * g + .1073969566f * b), s = (float) Math.cbrt(.0883024619f * r + .2817188376f * g + .6299787005f * b);
         return new float[]{.2104542553f * l + .793617785f * m - .0040720468f * s, 1.9779984951f * l - 2.428592205f * m + .4505937099f * s, .0259040371f * l + .7827717662f * m - .808675766f * s};
     }
-    private static int rgb(float[] p) {
+    static int rgb(float[] p) {
         float l = p[0] + .3963377774f * p[1] + .2158037573f * p[2], m = p[0] - .1055613458f * p[1] - .0638541728f * p[2], s = p[0] - .0894841775f * p[1] - 1.291485548f * p[2]; l = l * l * l; m = m * m * m; s = s * s * s;
         return 0xff000000 | bend(4.0767416621f * l - 3.3077115913f * m + .2309699292f * s) << 16 | bend(-1.2684380046f * l + 2.6097574011f * m - .3413193965f * s) << 8 | bend(-.0041960863f * l - .7034186147f * m + 1.707614701f * s);
     }

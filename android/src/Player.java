@@ -143,6 +143,7 @@ final class Player {
         }
         return t;
     }
+    static float[] loud(double t) { Reel r = reel; return r == null ? Loud.QUIET : r.loud(t); }
     static float since(double t) { Reel r = reel; return r == null ? 99 : r.since(t); }
     /** How far a page has come in, from 0 to 1. */
     static float turned(double t) { Reel r = reel; if (r == null || !playing || r.pages.isEmpty()) return 1; int p = r.page(t); double d = r.turn(p); return d <= 0 ? 1 : (float) Math.min(1, (t - r.starts[p]) / d); }

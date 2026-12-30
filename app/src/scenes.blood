@@ -1,0 +1,384 @@
+namespace app
+
+// Things a video can do by itself: loop, follow, repeat people, match cuts, and be cut by its words.
+
+/// What can be done to a video, or to what lies on one. These change the design once instead of staying a spell.
+fn deeds(l: Layer) -> Vec<Trick> {
+    let out: Vec<Trick> = []
+    if l.clip != "" {
+        out.push(Trick { key: "clones", label: "Clone", art: "users", tell: "Copies of who is in it stay behind", does: [("0", "Freeze here, walk out"), ("3", "3 copies"), ("5", "5 copies"), ("7", "7 copies")] })
+        out.push(Trick { key: "smooth", label: "Slow-mo", art: "snail", tell: "Makes the missing frames. Takes a while", does: [("0.5", "Half speed"), ("0.25", "Quarter speed"), ("0.125", "Super slow")] })
+        out.push(Trick { key: "middle", label: "Auto follow", art: "crosshair", tell: "Fills the page and keeps them in the middle", does: [("tall", "Make it tall"), ("here", "In this page")] })
+        out.push(Trick { key: "loop", label: "Loop", art: "infinity", tell: "Finds where start and end match", does: [("go", "Find the best loop")] })
+        out.push(Trick { key: "match", label: "Match cut", art: "scan-eye", tell: "The next page starts where this one ends", does: [("next", "Next page"), ("all", "All pages")] })
+    }
+    if l.clip == "video" { out.push(Trick { key: "words", label: "Edit by words", art: "text-cursor-input", tell: "Tap words away and the video goes with them", does: [("go", "Show the words")] }) }
+    out
+}
+
+/// A strip that is drawn under the tiles when what was picked is a deed.
+fn doings(t: Trick, mut v: native.View<Msg>, look: Look) {
+    v.strip("does", native.Style { padding_x: L, gap: S, height: PICKS }, BARE) { mut v => { for (key, label) in t.does { chip(mut v, "d-$key", label, false, look, .Do(t.key.clone(), key.clone())) } } }
+}
+
+@derive(std.Json)
+struct Pinned { video: i64 = 0, at: Vec<Vec<f64>> = [] }
+@derive(std.Json)
+struct Round { from: f64 = 0.0, to: f64 = 0.0, off: f64 = 0.0 }
+@derive(std.Json)
+struct Clone { src: str = "", mask: str = "", at: f64 = 0.0 }
+@derive(std.Json)
+struct Remade { src: str = "", w: f64 = 1.0, h: f64 = 1.0, long: f64 = 0.0 }
+@derive(std.Json)
+struct Moment { src: str = "", clip: str = "", at: f64 = 0.0 }
+
+/// Where a spot of the video is on the page.
+priv fn Layer.spot(l: Layer, x: f64, y: f64) -> (f64, f64) {
+    (l.x + ((x - l.crop.x) / l.crop.w - 0.5) * l.w * (if l.flip_x { -1.0 } else { 1.0 }), l.y + ((y - l.crop.y) / l.crop.h - 0.5) * l.h)
+}
+
+/// The biggest photo or video of a page, which is what it is about.
+fn Page.main(p: Page) -> Option<u64> {
+    let best: Option<u64> = .None
+    let most = 0.0
+    for i in 0..p.layers.len() {
+        let l = p.layers[i].clone()
+        if l.kind == "image" && l.src != "" && !l.hidden && l.w * l.h > most {
+            most = l.w * l.h
+            best = .Some(i)
+        }
+    }
+    best
+}
+
+fn scene_do(mut s: State, what: str, how: str, mut cmds: native.Cmds<Msg>) {
+    let l = s.layer()
+    if s.busy(what) { return }
+    s.progress = 0.0
+    match what {
+        "clones" => s.ask("clones", "[$how]", "${l.id}:$how")
+        "smooth" => {
+            let long = (l.clip_to - l.clip_from)
+            let k = std.num.parse_f64(how) catch { _ => 0.5 }
+            if long / k > 24.0 {
+                s.say("Trim it to ${tenths(24.0 * k)} s first, it takes long to make every frame")
+                return
+            }
+            s.ask("smooth", "[$how]", "${l.id}:$how")
+        }
+        "middle" => s.ask("middle", "[]", "${l.id}:$how")
+        "loop" => s.ask("loop", "[]", "${l.id}")
+        "pin" => s.ask("pin", "[]", "${l.id}")
+        "words" => {
+            s.words = []
+            s.gone = []
+            s.ask("captions", "[${native.quoted(l.src)},${l.clip_from},${l.clip_to},${native.quoted(l.ramp)}]", "words:${l.id}")
+        }
+        "match" => {
+            // Two moments for every cut: the end of one page and the start of the next.
+            let all: Vec<Moment> = []
+            let last = if how == "all" { s.doc.pages.len() } else { std.num.min(s.page + 2, s.doc.pages.len()) }
+            for p in (if how == "all" { 0 } else { s.page })..last {
+                let .Some(i) = s.doc.pages[p].main() else {
+                    s.say("Page ${p + 1} has no photo or video to match")
+                    return
+                }
+                let x = s.doc.pages[p].layers[i].clone()
+                let end = std.num.min(x.clip_to, x.clip_from + (s.doc.pages[p].long() - x.starts) * x.speed) - 0.05
+                all.push(Moment { src: x.src.clone(), clip: x.clip.clone(), at: x.clip_from })
+                all.push(Moment { src: x.src.clone(), clip: x.clip.clone(), at: std.num.max(end, x.clip_from) })
+            }
+            if all.len() < 4 {
+                s.say("Add another page with a video first")
+                return
+            }
+            s.ask("match", std.json.encode(all), how.clone())
+        }
+        _ => ()
+    }
+}
+
+fn scene_answer(mut s: State, ask: Ask, body: str, mut cmds: native.Cmds<Msg>) {
+    let parts = ask.about.split(":")
+    let id = std.num.parse_i64(parts[0]) catch { _ => 0 }
+    if ask.method == "match" {
+        matched(mut s, std.json.decode<Vec<Vec<f64>>>(body) catch { _ => return }, if ask.about == "all" { 0 } else { s.page }, mut cmds)
+        return
+    }
+    let .Some(i) = s.doc.pages[s.page].find(id) else { return }
+    let l = s.doc.pages[s.page].layers[i].clone()
+    match ask.method {
+        "pin" => {
+            let got = std.json.decode<Pinned>(body) catch { _ => return }
+            let .Some(k) = s.doc.pages[s.page].find(got.video) else { return }
+            let v = s.doc.pages[s.page].layers[k].clone()
+            let keys: Vec<Key> = []
+            for p in got.at { if p.len() == 3 {
+                let (x, y) = v.spot(p[1], p[2])
+                keys.push(Key { at: v.starts + (p[0] - v.clip_from) / v.speed, x, y, w: l.w, rot: l.rot, opacity: l.opacity })
+            } }
+            if keys.is_empty() { return }
+            s.step()
+            s.doc.pages[s.page].layers[i].keys = move keys
+            s.doc.pages[s.page].layers[i].stand(0.0)
+            s.push(mut cmds)
+            cmds.call("stage", "taste", "[0]")
+            s.say("Pinned. It moves with the video now")
+        }
+        "loop" => {
+            let got = std.json.decode<Round>(body) catch { _ => return }
+            s.step()
+            s.doc.pages[s.page].layers[i].clip_from = got.from
+            s.doc.pages[s.page].layers[i].clip_to = got.to
+            s.push(mut cmds)
+            cmds.call("stage", "taste", "[${std.num.max(l.starts + (got.to - got.from) / l.speed - 1.1, 0.0)}]")
+            s.say(if got.off > 0.09 { "This is the closest it gets. You may see a small jump" } else { "It goes round in ${tenths((got.to - got.from) / l.speed)} s now" })
+        }
+        "smooth" => {
+            let got = std.json.decode<Remade>(body) catch { _ => return }
+            s.step()
+            let to = s.doc.pages[s.page].layers[i].clone()
+            s.doc.pages[s.page].layers[i] = Layer { src: got.src.clone(), clip: "video", clip_from: 0.0, clip_to: got.long, clip_long: got.long, speed: 1.0, ramp: "", matte: "", matte_how: "", ..to }
+            s.push(mut cmds)
+            cmds.call("stage", "taste", "[${l.starts}]")
+            s.say("Smooth and slow. Slow videos have no sound of their own")
+        }
+        "clones" => {
+            let got = std.json.decode<Vec<Clone>>(body) catch { _ => return }
+            s.step()
+            let next = s.doc.pages[s.page].next_id()
+            let at = i + 1
+            for c in got {
+                let starts = std.num.max(l.starts + (c.at - l.clip_from) / l.speed, 0.0)
+                let one = Layer { id: next, name: "Copy ${at - i}", src: c.src.clone(), mask: c.mask.clone(), clip: "", clip_from: 0.0, clip_to: 0.0, clip_long: 0.0, speed: 1.0, ramp: "", matte: "", matte_how: "", spells: [], sway: "", enter: "", starts, ..l.clone() }
+                s.doc.pages[s.page].layers.insert(at, move one) catch { _ => return }
+                next += 1
+                at += 1
+            }
+            s.push(mut cmds)
+            cmds.haptic(.Success)
+            cmds.call("stage", "taste", "[${l.starts}]")
+            s.say(if got.len() == 1 { "Frozen there while the rest goes on" } else { "${got.len()} copies stay behind" })
+        }
+        "middle" => {
+            let at = std.json.decode<Vec<Vec<f64>>>(body) catch { _ => return }
+            s.step_all()
+            if parts.len() == 2 && parts[1] == "tall" && s.doc.width > s.doc.height * 0.8 { s.doc.resize(1080.0, 1920.0) }
+            let w = s.doc.width
+            let h = s.doc.height
+            let x = s.doc.pages[s.page].layers[i].clone()
+            // The whole picture again, as big as it has to be to fill the page.
+            let full_w = x.w / x.crop.w
+            let full_h = x.h / x.crop.h
+            let k = std.num.max(w / full_w, h / full_h)
+            let big = Layer { crop: Crop {}, w: full_w * k, h: full_h * k, rot: 0.0, x: w / 2.0, y: h / 2.0, keys: [], ..x }
+            let keys: Vec<Key> = []
+            for p in at { if p.len() == 3 {
+                let kx = std.num.clamp(w / 2.0 - (p[1] - 0.5) * big.w * (if big.flip_x { -1.0 } else { 1.0 }), w - big.w / 2.0, big.w / 2.0)
+                let ky = std.num.clamp(h / 2.0 - (p[2] - 0.5) * big.h, h - big.h / 2.0, big.h / 2.0)
+                keys.push(Key { at: big.starts + (p[0] - big.clip_from) / big.speed, x: kx, y: ky, w: big.w, opacity: big.opacity })
+            } }
+            big.keys = move keys
+            big.stand(0.0)
+            s.doc.pages[s.page].layers[i] = move big
+            s.push_all(mut cmds)
+            cmds.haptic(.Success)
+            cmds.call("stage", "taste", "[${l.starts}]")
+        }
+        _ => ()
+    }
+}
+
+/// Moves and grows what comes next, until faces lie on faces.
+priv fn matched(mut s: State, who: Vec<Vec<f64>>, first: u64, mut cmds: native.Cmds<Msg>) {
+    s.step_all()
+    let n: i64 = 0
+    let w = s.doc.width
+    let h = s.doc.height
+    for k in 1..(who.len() / 2) {
+        let p = first + k
+        if p >= s.doc.pages.len() || who[2 * k - 1].len() != 4 || who[2 * k].len() != 4 { continue }
+        let .Some(a) = s.doc.pages[p - 1].main() else { continue }
+        let .Some(b) = s.doc.pages[p].main() else { continue }
+        let was = s.doc.pages[p - 1].layers[a].clone()
+        let now = s.doc.pages[p].layers[b].clone()
+        let from = who[2 * k - 1].clone()
+        let to = who[2 * k].clone()
+        let (fx, fy) = was.spot(from[0], from[1])
+        let tall = from[2] * was.h / was.crop.h
+        let mine = to[2] * now.h / now.crop.h
+        let whole = Layer { crop: Crop {}, w: now.w / now.crop.w, h: now.h / now.crop.h, keys: [], rot: 0.0, ..now.clone() }
+        // A page that was full stays full.
+        let full = now.w >= w * 0.98 && now.h >= h * 0.98
+        let g = std.num.clamp(tall / std.num.max(mine, 1.0), 0.4, 3.0)
+        if full { g = std.num.max(g, std.num.max(w / whole.w, h / whole.h)) }
+        whole.w = whole.w * g
+        whole.h = whole.h * g
+        let (tx, ty) = whole.spot(to[0], to[1])
+        whole.x += fx - tx
+        whole.y += fy - ty
+        if full {
+            whole.x = std.num.clamp(whole.x, w - whole.w / 2.0, whole.w / 2.0)
+            whole.y = std.num.clamp(whole.y, h - whole.h / 2.0, whole.h / 2.0)
+        }
+        s.doc.pages[p].layers[b] = move whole
+        s.doc.pages[p].turn = ""
+        n += 1
+    }
+    if n == 0 {
+        let _ = s.undo.pop() catch { _ => return }
+        s.say("Couldn't find someone on both sides of the cut")
+        return
+    }
+    s.push_all(mut cmds)
+    cmds.haptic(.Success)
+    if first + 1 < s.doc.pages.len() { cmds.call("stage", "taste_turn", "[${first + 1}]") }
+    s.say(if n == 1 { "They sit in the same place on both sides of the cut" } else { "Matched $n cuts" })
+}
+
+fn scene_refused(mut s: State, ask: Ask, body: str) {
+    match ask.method {
+        "pin" => s.say(if body == "none" { "Put it on top of a video first" } else { "Couldn't follow that spot" })
+        "clones" | "middle" => s.say(if body == "nothing" { "Couldn't find anyone in this video" } else { "That didn't work on this video" })
+        "smooth" => s.say("Couldn't make the new frames")
+        "loop" => s.say("Couldn't look through this video")
+        _ => s.say("That didn't work on these pages")
+    }
+}
+
+// ---- cutting by words
+
+/// Everything that is said, as words to tap. What is tapped away is crossed out until it is cut.
+fn words_of(s: State, mut v: native.View<Msg>, look: Look) {
+    let gone = 0.0
+    for i in s.gone { gone += s.words[i].b - s.words[i].a }
+    v.scroll("text", native.Style { flex: 1.0, padding_x: L }) { mut v => v.row("flow", native.Style { wrap: true, gap: S }) { mut v => {
+        for i in 0..s.words.len() {
+            let off = s.gone.contains(i)
+            v.col("w$i", native.Style { min_height: TARGET, padding_x: M, radius: R_SMALL, align: .Center, justify: .Center, background: if off { look.well } else { look.surface }, press_scale: 0.95 }) { mut v => {
+                v.on_press(.WordCut(i))
+                v.label(if off { "Bring back ${s.words[i].t}" } else { "Cut ${s.words[i].t}" })
+                say(mut v, "t", s.words[i].t, .Body, if off { look.faint } else { look.ink })
+                if off { v.space("line", native.Style { position: .Absolute, left: S, right: S, top: TARGET / 2.0, height: 1.5, background: look.soft }) }
+            } }
+        }
+    } } }
+    v.row("go", native.Style { padding: L, padding_top: S, gap: S }) { mut v => {
+        button(mut v, "um", "eraser", "Ums and repeats", .Quiet, look, .WordUms)
+        button(mut v, "cut", "scissors", if s.gone.is_empty() { "Cut" } else { "Cut ${tenths(gone)} s" }, if s.gone.is_empty() { .Off } else { .Main }, look, if s.gone.is_empty() { .Toast("Tap the words that should go first") } else { .WordsGo })
+    } }
+}
+
+/// The parts that stay when some words go.
+fn kept(words: Vec<Spoken>, gone: Vec<u64>, from: f64, to: f64) -> Vec<Vec<f64>> {
+    let out: Vec<Vec<f64>> = []
+    let at = from
+    let i: u64 = 0
+    while i < words.len() {
+        if !gone.contains(i) {
+            i += 1
+            continue
+        }
+        let k = i
+        while k + 1 < words.len() && gone.contains(k + 1) { k += 1 }
+        // The cut goes through the middle of the silence before and after, so that no word is clipped.
+        let a = if i == 0 { from } else { (words[i - 1].b + words[i].a) / 2.0 }
+        let b = if k + 1 >= words.len() { if words[k].b + 0.4 > to { to } else { words[k].b + 0.05 } } else { (words[k].b + words[k + 1].a) / 2.0 }
+        if a - at > 0.08 { out.push([at, a]) }
+        at = b
+        i = k + 1
+    }
+    if to - at > 0.08 { out.push([at, to]) }
+    out
+}
+
+priv fn plain_word(t: str) -> str { t.lower().replace(",", "").replace(".", "").replace("!", "").replace("?", "").trim().clone() }
+
+// ---- a reel that makes itself
+
+/// Every photo and video gets a page that it fills, and then the pages change with the beat.
+fn auto_reel(mut s: State, got: Vec<Photo>, mut cmds: native.Cmds<Msg>) {
+    s.step_all()
+    let id = s.top_page()
+    let w = s.doc.width
+    let h = s.doc.height
+    let empty = s.doc.pages.len() == 1 && s.doc.pages[0].layers.is_empty()
+    if empty { s.doc.pages = [] }
+    let first = s.doc.pages.len()
+    let turns = ["", "zoom", "", "push", "flash", "", "slide", ""]
+    let n: u64 = 0
+    for p in got {
+        if p.clip == "sound" { continue }
+        id += 1
+        // The first second of a clip is often shaky, so it starts a little later.
+        let from = if p.long > 4.0 { std.num.min(p.long * 0.2, 2.0) } else { 0.0 }
+        let l = Layer { id: 1, kind: "image", x: w / 2.0, y: h / 2.0, w, h, src: p.src.clone(), crop: cover(w, h, p.w, p.h), clip: p.clip.clone(), clip_from: from, clip_to: p.long, clip_long: p.long, volume: 0.25, ..Layer {} }
+        if p.clip == "" { l.path_of(if n % 2 == 0 { "closer" } else { "away" }, 2.0) }
+        s.doc.pages.push(Page { id, seconds: if p.clip == "" { 2.0 } else { std.num.min(2.0, p.long - from) }, turn: if n == 0 { "" } else { turns[n % 8].clone() }, layers: [move l], ..Page {} })
+        n += 1
+    }
+    if n == 0 {
+        let _ = s.undo.pop() catch { _ => return }
+        return
+    }
+    s.page = first
+    s.picked = []
+    s.panel = .Film
+    s.chose = ""
+    s.push_all(mut cmds)
+    cmds.call("stage", "show", "[${s.page}]")
+    s.reeling = true
+    let any = false
+    for x in s.doc.sounds { if x.kind == "music" { any = true } }
+    if any { reel_on(mut s, mut cmds) } else { s.ask("sound", "[\"tune:bounce\",\"Bounce\"]", "tune") }
+}
+
+/// The next step of a reel, once its music is there or its beat is known.
+fn reel_on(mut s: State, mut cmds: native.Cmds<Msg>) {
+    if !s.reeling { return }
+    if s.doc.beats() {
+        s.reeling = false
+        to_beat(mut s, mut cmds)
+        s.chose = ""
+        s.say("Your reel is ready. Every cut is on the beat")
+        cmds.call("stage", "taste", "[0]")
+        return
+    }
+    for x in s.doc.sounds { if x.kind == "music" {
+        s.ask("beats", "[${native.quoted(x.src)}]", x.src)
+        return
+    } }
+    s.reeling = false
+}
+
+fn scene_msg(mut s: State, move msg: Msg, mut cmds: native.Cmds<Msg>) {
+    match move msg {
+        .Do(what, how) => scene_do(mut s, what, how, mut cmds)
+        .WordCut(i) => {
+            if s.gone.contains(i) { s.gone.retain { k => k != i } } else { s.gone.push(i) }
+            cmds.haptic(.Select)
+        }
+        .WordUms => {
+            let n: i64 = 0
+            for i in 0..s.words.len() {
+                let t = plain_word(s.words[i].t)
+                let um = t == "um" || t == "uh" || t == "umm" || t == "uhm" || t == "erm" || t == "hmm" || t == "mm"
+                if (um || i + 1 < s.words.len() && t == plain_word(s.words[i + 1].t)) && !s.gone.contains(i) {
+                    s.gone.push(i)
+                    n += 1
+                }
+            }
+            s.say(if n == 0 { "No ums or repeats in here" } else if n == 1 { "Found one" } else { "Found $n" })
+        }
+        .WordsGo => {
+            let l = s.layer()
+            if s.gone.len() == s.words.len() {
+                s.say("Leave at least one word")
+                return
+            }
+            cut_pauses(mut s, "${l.id}", kept(s.words, s.gone, l.clip_from, l.clip_to), "gone", mut cmds)
+        }
+        .Reel => { if !s.busy("pick") { s.ask("pick", "[30,\"\",\"media\"]", "reel:0") } }
+        other => idea_msg(mut s, move other, mut cmds)
+    }
+}

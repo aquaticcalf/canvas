@@ -118,6 +118,8 @@ pub struct Layer {
     /// Where someone is in every moment of a video, and what happens with that.
     @std.Json(omit_empty) matte: str = ""
     @std.Json(omit_empty) matte_how: str = ""
+    /// Magic on top of all that. See spells.blood.
+    @std.Json(omit_empty) spells: Vec<Spell> = []
 }
 
 @derive(Eq, std.Json)
@@ -186,7 +188,7 @@ pub fn Design.long(d: Design) -> f64 {
 }
 
 /// Whether this layer looks different from one moment to the next.
-pub fn Layer.alive(l: Layer) -> bool { !l.hidden && (l.clip != "" || l.enter != "" || l.sway != "" || l.starts > 0.0 || l.ends > 0.0 || !l.keys.is_empty()) }
+pub fn Layer.alive(l: Layer) -> bool { !l.hidden && (l.clip != "" || l.enter != "" || l.sway != "" || l.starts > 0.0 || l.ends > 0.0 || !l.keys.is_empty() || l.stirs()) }
 
 pub fn Page.moves(p: Page) -> bool {
     for l in p.layers { if l.alive() { return true } }
@@ -259,7 +261,7 @@ pub fn Layer.number(l: Layer, key: str) -> f64 {
         "fx.sharpen" => l.fx.sharpen
         "fx.hue" => l.fx.hue
         "fx.grain" => l.fx.grain
-        _ => 0.0
+        _ => l.spell_number(key)
     }
 }
 
@@ -302,7 +304,7 @@ pub fn Layer.set_number(mut l: Layer, key: str, v: f64) {
         "fx.sharpen" => { l.fx.sharpen = v }
         "fx.hue" => { l.fx.hue = v }
         "fx.grain" => { l.fx.grain = v }
-        _ => ()
+        _ => l.set_spell(key, v)
     }
 }
 

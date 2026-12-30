@@ -194,7 +194,7 @@ final class Store {
             }); return true;
             case "photos": work(token, () -> {
                 JSONArray out = new JSONArray();
-                File[] files = new File(folder(a.getString(0)), "assets").listFiles((d, n) -> !n.startsWith("mask-") && !Library.kind(n).isEmpty() && !Library.kind(n).equals("sound"));
+                File[] files = new File(folder(a.getString(0)), "assets").listFiles((d, n) -> !n.startsWith("mask-") && !n.startsWith("depth-") && !Library.kind(n).isEmpty() && !Library.kind(n).equals("sound"));
                 if (files != null) { Arrays.sort(files, (x, y) -> Long.compare(y.lastModified(), x.lastModified())); for (File f : files) { JSONObject o = Library.tell(f, "assets/" + f.getName()); if (o != null) out.put(o); } }
                 return out;
             }); return true;
@@ -257,6 +257,25 @@ final class Store {
                 });
                 return true;
             }
+            case "pin": {
+                Doc.Layer l = Stage.live == null ? null : Stage.live.one(), v = l == null ? null : Painter.film(Stage.live.doc, l); if (v == null) { engine.reply(token, false, 404, "none"); return true; }
+                File home = Photos.folder; double now = Player.live() ? Player.inside(Player.time()) : 0; Film.stop = false; double r = Math.toRadians(-v.rot); float dx = l.x - v.x, dy = l.y - v.y; float x = (float) (dx * Math.cos(r) - dy * Math.sin(r)) / v.w * (v.flipX ? -1 : 1) + .5f, y = (float) (dx * Math.sin(r) + dy * Math.cos(r)) / v.h * (v.flipY ? -1 : 1) + .5f, u = v.cropX + x * v.cropW, w = v.cropY + y * v.cropH;
+                film(token, () -> new JSONObject().put("video", v.id).put("at", Scenes.pin(new File(home, v.src), v.clip, v.clipFrom, v.clipTo, Reel.inside(v, now), u, w))); return true;
+            }
+            case "loop": case "middle": case "clones": case "smooth": {
+                Doc.Layer l = Stage.live == null ? null : Stage.live.one(); if (l == null || !l.moves()) { engine.reply(token, false, 404, ""); return true; } File home = Photos.folder; Film.stop = false; double now = Player.live() ? Reel.inside(l, Player.inside(Player.time())) : l.clipFrom;
+                think(token, () -> { switch (method) {
+                    case "loop": return Scenes.loop(new File(home, l.src), l.clip, l.clipFrom, l.clipTo);
+                    case "middle": return Scenes.middle(new File(home, l.src), l.clip, l.clipFrom, l.clipTo);
+                    case "smooth": return Scenes.smooth(home, l, (float) a.getDouble(0));
+                    default: int n = a.getInt(0); double[] at = new double[Math.max(1, n)]; if (n < 1) at[0] = now; else for (int i = 0; i < n; i++) at[i] = l.clipFrom + (l.clipTo - l.clipFrom) * (i + .5) / (n + .3); return Scenes.clones(home, l, at);
+                } }); return true;
+            }
+            case "match": {
+                // Each clip is asked who is in it at one moment, so that the next one can start where the last one ended.
+                File home = Photos.folder; think(token, () -> { JSONArray out = new JSONArray(); for (int i = 0; i < a.length(); i++) { JSONObject o = a.getJSONObject(i); android.graphics.Bitmap b = o.optString("clip").isEmpty() ? Photos.decode(new File(home, o.getString("src")), 640) : Clip.still(new File(home, o.getString("src")), o.getString("clip"), o.getDouble("at"), 640); float[] w = Scenes.who(b); out.put(w == null ? new JSONArray() : new JSONArray().put(w[0]).put(w[1]).put(w[2]).put(w[3])); } return out; }); return true;
+            }
+            case "cast": { Doc.Layer l = Stage.live == null ? null : Stage.live.one(); if (l == null) { engine.reply(token, false, 404, ""); return true; } File home = Photos.folder; think(token, () -> Grimoire.cast(home, l, a.getString(0), a.optString(1))); return true; }
             case "export": export(token, a); return true;
             default: return false;
         }
@@ -358,7 +377,7 @@ final class Store {
                     case "all": s.magic.everything(); break;
                     case "boom": s.magic.everything(true); break;
                     case "lift": s.magic.lift(true); break;
-                    case "wipe": s.magic.wipe(); break;
+                    case "wipe": s.magic.wipe(a.optInt(1) == 1); break;
                     case "keep": s.magic.lift(false); break;
                 }
         }

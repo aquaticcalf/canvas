@@ -2,7 +2,7 @@ namespace app
 
 // What the bigger models are asked for: captions, sharper photos, depth, and following something through a video.
 
-@derive(std.Json)
+@derive(Eq, std.Json)
 struct Spoken { t: str = "", a: f64 = 0.0, b: f64 = 0.0 }
 
 /// How captions can look. The second name is what people read.
@@ -228,6 +228,12 @@ fn smart_answer(mut s: State, ask: Ask, body: str, mut cmds: native.Cmds<Msg>) {
             s.panel = .None
         }
         "filmed" => take_in(mut s, std.json.decode<Photo>(body) catch { _ => return }, mut cmds)
+        "captions" if ask.about.starts_with("words:") => {
+            s.words = std.json.decode<Vec<Spoken>>(body) catch { _ => return }
+            s.gone = []
+            if s.words.is_empty() { s.say("Couldn't hear any words") } else if ask.about == "words:${s.layer().id}" { s.panel = .Words }
+        }
+        "pin" | "loop" | "smooth" | "clones" | "middle" | "match" => scene_answer(mut s, ask, body, mut cmds)
         "captions" => caption(mut s, ask.about, std.json.decode<Vec<Spoken>>(body) catch { _ => return }, mut cmds)
         "clean" => {
             let parts = ask.about.split(":")
@@ -264,6 +270,7 @@ fn smart_answer(mut s: State, ask: Ask, body: str, mut cmds: native.Cmds<Msg>) {
             let got = std.json.decode<Front>(body) catch { _ => return }
             behind(mut s, std.num.parse_i64(ask.about) catch { _ => return }, got.mask, got.y, mut cmds)
         }
+        "cast" => spell_answer(mut s, ask, body, mut cmds)
         "tones" => { s.tones = std.json.decode<Vec<i64>>(body) catch { _ => [] } }
         "follow" => {
             let got = std.json.decode<Followed>(body) catch { _ => return }
@@ -314,6 +321,8 @@ fn smart_refused(mut s: State, ask: Ask, body: str) {
         "depth" => s.say("Couldn't see how deep this photo is")
         "behind" | "pack_from" => s.say(if body == "nothing" { "No clear subject found in this photo" } else { "Couldn't cut it out. Your photo hasn't changed" })
         "follow" => s.say("Couldn't follow it through the video")
+        "pin" | "loop" | "smooth" | "clones" | "middle" | "match" => scene_refused(mut s, ask, body)
+        "cast" => s.say(if body == "sky" { "Couldn't find a sky in this photo" } else if body == "nothing" { "No clear subject found in this photo" } else { "That didn't work on this photo" })
         "film" => s.say(if body == "camera" { "Filming needs the camera. You can allow it in Android's settings" } else { "Couldn't open the camera" })
         "filmed" => s.say("Couldn't add your film")
         "story" => s.say("Couldn't start the video")
@@ -409,6 +418,6 @@ fn smart_msg(mut s: State, move msg: Msg, mut cmds: native.Cmds<Msg>) {
             let l = s.layer()
             if l.matte != "" && !s.busy("tag") { s.ask("tag", "[${native.quoted(l.matte)}]", "${l.id}") }
         }
-        other => idea_msg(mut s, move other, mut cmds)
+        other => spell_msg(mut s, move other, mut cmds)
     }
 }

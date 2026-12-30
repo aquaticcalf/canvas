@@ -11,6 +11,12 @@
 | `clean.onnx` | DeepFilterNet 3 by Hendrik Schröter and others | MIT, `DeepFilterNet-LICENSE.txt` |
 | `ears.bin` | Whisper (tiny, English) by OpenAI | MIT, `Whisper-LICENSE.txt` |
 | `libears.so`, `libears82.so` | whisper.cpp by the ggml authors | MIT, `Whisper-LICENSE.txt` |
+| `faces.onnx` | YuNet by Shiqi Yu, from OpenCV Zoo | MIT, `YuNet-LICENSE.txt` |
+| `lines.onnx`, `letters.onnx`, `letters.txt` | PaddleOCR by the PaddlePaddle authors | Apache 2.0, the same text as EfficientSAM |
+| `between.onnx` | RIFE by hzwer | MIT, `RIFE-LICENSE.txt` |
+| `parts.onnx` | SCNet by starrytong, trained by Roman Solovyev | MIT, `SCNet-LICENSE.txt` |
+| `voice.onnx`, `voices.bin` | Kitten TTS by KittenML | Apache 2.0, the same text as EfficientSAM |
+| `words.txt` | CMUdict by Carnegie Mellon University | BSD, `CMUdict-LICENSE.txt` |
 | ONNX Runtime | Microsoft | MIT, `ONNXRuntime-LICENSE.txt` |
 | ZXing core (QR codes) | the ZXing authors | Apache 2.0 |
 | Blood Native | Erkam Yaman | `BloodNative-LICENSE.txt` |

@@ -20,12 +20,21 @@ final class Painter {
     float time = -1;
     /** Seconds since the last beat of the music. */
     float since = 99;
+    /** How loud the low, middle and high tones are. */
+    float[] loud = Loud.QUIET;
+    /** The page that is drawn, for magic that needs to know what is below it. */
+    Doc doc;
+    /** Leaves out the magic around a layer. */
+    boolean flat;
+    /** Whether the light follows how the phone is held. */
+    boolean held;
     /** Gives the frames of videos while time runs. */
     Reel.Clips film;
     private float ghost = 1;
     final Map<Long, Bitmap> last = new HashMap<>();
 
     void page(Canvas c, Doc d, boolean clear) {
+        doc = d;
         if (!clear) background(c, d);
         for (Doc.Layer l : d.layers) if (!l.hidden && (time >= 0 || d.shows(l, null))) layer(c, l);
     }
@@ -130,6 +139,40 @@ final class Painter {
             else group.setXfermode(mode == null ? null : new PorterDuffXfermode(mode));
             c.saveLayer(-l.w / 2 - room, -height(l) / 2 - room, l.w / 2 + room, height(l) / 2 + room, group);
         }
+        if (l.spells.length > 0 && !flat) charmed(c, l); else inner(c, l);
+        if (own) c.restore();
+    }
+
+    /** Magic goes around the layer: it dances, it turns, and light runs over it. */
+    private void charmed(Canvas c, Doc.Layer l) {
+        Spell dance = l.spell("dance"), turn = l.spell("turn"), foil = l.spell("foil"), stick = l.spell("stick"); float tall = height(l); int all = c.save();
+        if (dance != null && time >= 0) {
+            float v = loud[dance.b < .34f ? 0 : dance.b < .67f ? 1 : 2] * dance.a;
+            switch (dance.how) { case "jump": c.translate(0, -v * tall * .5f); break; case "shake": c.rotate(v * 14 * (float) Math.sin(time * 31)); break; case "light": c.saveLayerAlpha(null, Math.round(255 * Math.min(1, 1 - dance.a * .85f + v * .95f))); break; case "tall": c.translate(0, tall / 2); c.scale(1, Math.max(.06f, 1 - dance.a * .9f + v * 1.4f)); c.translate(0, -tall / 2); break; default: c.scale(1 + v * .6f, 1 + v * .6f); }
+        }
+        if (stick != null) { Bitmap b = stuck(l, stick, tall); if (b != null) { float room = l.size * .6f + 8; box.set(-l.w / 2 - room, -tall / 2 - room, l.w / 2 + room, tall / 2 + room); fill.setShader(null); fill.setColor(0xff000000); c.drawBitmap(b, null, box, fill); c.restoreToCount(all); return; } }
+        if (turn != null) Charm.turn(c, turn, l.w, tall, l.words() ? l.size : Math.min(l.w, tall) * .5f, time < 0 ? 0 : time - l.starts, x -> shining(x, l, foil, tall)); else shining(c, l, foil, tall);
+        c.restoreToCount(all);
+    }
+    /** Keeps only what lies where something was drawn before. */
+    private static final Paint SAME = new Paint(); static { SAME.setXfermode(new PorterDuffXfermode(PorterDuff.Mode.DST_IN)); }
+    private void shining(Canvas c, Doc.Layer l, Spell foil, float tall) {
+        if (foil == null) { inner(c, l); return; } float room = l.size * .4f; box.set(-l.w / 2 - room, -tall / 2 - room, l.w / 2 + room, tall / 2 + room); RectF in = new RectF(box); int keep = c.saveLayer(in, null); inner(c, l); Charm.foil(c, foil, in, time, held && time < 0, l.image(), fill); c.saveLayer(in, SAME); inner(c, l); c.restoreToCount(keep);
+    }
+    /** The nearest video below a layer. */
+    static Doc.Layer film(Doc d, Doc.Layer l) { Doc.Layer out = null; for (Doc.Layer x : d.layers) { if (x.id == l.id) break; if (!x.hidden && x.moves() && Math.abs(l.x - x.x) < x.w * .5f && Math.abs(l.y - x.y) < x.h * .5f) out = x; } return out; }
+    /** What the layer lies on: the nearest photo below its middle. */
+    static Doc.Layer below(Doc d, Doc.Layer l) {
+        if (d == null) return null; Doc.Layer out = d.photo; for (Doc.Layer x : d.layers) { if (x.id == l.id) break; if (x.hidden || !x.image() || x.src.isEmpty()) continue; double r = Math.toRadians(-x.rot); float dx = l.x - x.x, dy = l.y - x.y; double u = dx * Math.cos(r) - dy * Math.sin(r), v = dx * Math.sin(r) + dy * Math.cos(r); if (Math.abs(u) < x.w / 2 && Math.abs(v) < x.h / 2) out = x; } return out;
+    }
+    private final Map<Long, Bitmap> stuck = new HashMap<>();
+    private Bitmap stuck(Doc.Layer l, Spell s, float tall) {
+        Doc.Layer below = below(doc, l); if (below == null) return null; java.io.File at = home == null ? Photos.folder : home; float room = l.size * .6f + 8; String key = at + "|stuck|" + l.json + l.x + "," + l.y + "," + l.w + "," + l.rot + "," + l.size + "|" + below.look + below.x + "," + below.y + "," + below.w + "," + below.h + "," + below.rot + "," + below.cropX + "," + below.cropY + "," + below.cropW;
+        Bitmap b = Photos.peek(key); if (b == null) { if (wait) try { b = Photos.keep(key, Charm.stick(l, s, below, at, tall, room)); } catch (java.io.IOException | RuntimeException e) { return null; } else if (Photos.idle()) b = Photos.get(key, () -> Charm.stick(l, s, below, at, tall, room), later); }
+        if (b != null) stuck.put(l.id, b); return b == null ? null : b;
+    }
+
+    private void inner(Canvas c, Doc.Layer l) {
         if (l.flipX || l.flipY) c.scale(l.flipX ? -1 : 1, l.flipY ? -1 : 1);
         switch (l.kind) {
             case "image": image(c, l); break;
@@ -141,7 +184,6 @@ final class Painter {
             case "emoji": emoji(c, l.text, l.w, l.h); break;
             case "code": code(c, l); break;
         }
-        if (own) c.restore();
     }
 
     float height(Doc.Layer l) { return l.words() ? words(l).height : l.h; }
@@ -228,8 +270,15 @@ final class Painter {
         if (grid != null) {
             fill.setShader(null); c.save(); c.clipPath(path); c.translate(-hw - l.cropX * iw * kx, -hh - l.cropY * ih * ky);
             c.drawBitmapMesh(b, Depth.MESH, Depth.MESH, Depth.net(grid, time - l.starts, iw * kx, ih * ky), 0, null, 0, fill); c.restore();
+        } else if (!flat && (l.spell("reshape") != null || l.spell("living") != null)) {
+            fill.setShader(null); c.save(); c.clipPath(path); c.translate(-hw - l.cropX * iw * kx, -hh - l.cropY * ih * ky); Charm.bend(c, b, l, iw * kx, ih * ky, time < 0 ? -1 : time - l.starts, fill); c.restore();
         } else c.drawPath(path, fill);
         fill.setShader(null);
+        Spell falls = flat ? null : l.spell("weather");
+        if (falls != null) {
+            RectF whole = new RectF(-hw - l.cropX * iw * kx, -hh - l.cropY * ih * ky, 0, 0), seen = new RectF(-hw, -hh, hw, hh); whole.right = whole.left + iw * kx; whole.bottom = whole.top + ih * ky; outline(l, hw, hh); c.save(); c.clipPath(path);
+            Charm.weather(c, falls, whole, seen, falls.src.isEmpty() ? null : new java.io.File(home == null ? Photos.folder : home, falls.src), time < 0 ? -1 : time - l.starts, wait, later, fill); c.restore(); outline(l, hw, hh);
+        }
         if (!cut && l.strokeW > 0) stroke(c, l);
         if (!l.border.isEmpty()) Border.over(c, l, fill, box);
     }
@@ -381,9 +430,11 @@ final class Painter {
         path.set(part);
     }
     /** What has to be recorded again as time goes on. */
+    private String below(Doc.Layer l) { if (l.spell("stick") == null) return ""; Doc.Layer b = below(doc, l); return "|" + l.x + "," + l.y + "," + l.rot + (b == null ? "" : b.look + b.x + "," + b.y + "," + b.w + "," + b.rot + "," + b.cropX + "," + b.cropY) + (Photos.idle() ? "" : "busy"); }
     String hand(Doc.Layer l, float t) {
-        if (t < 0) return "";
-        String out = l.keys.length > 0 ? "|solid" : "";
+        String lit = l.spells.length == 0 ? "" : below(l) + (l.stirs() ? "|" + t + (held && l.spell("foil") != null ? "," + Charm.tiltX + "," + Charm.tiltY : "") : "");
+        if (t < 0) return lit;
+        String out = lit + (l.keys.length > 0 ? "|solid" : "");
         if (l.kind.equals("draw")) { if (l.enter.equals("draw") && t - l.starts < DRAWS) out += "|" + t; else if (l.sway.equals("boil")) out += "|b" + (int) ((t - l.starts) * 7); }
         if (l.words() && l.enter.equals("type")) out += "|t" + typed(l, t);
         if (l.words() && l.said.length > 0) out += "|w" + word(l, t);

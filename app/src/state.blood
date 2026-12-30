@@ -8,7 +8,7 @@ pub enum Panel {
     None, Elements, Text, Photos, Draw, Page, Size, Pages, Layers, More
     Color, Adjust, Filters, Shape, Border, Shadow, Outline, Position, Opacity
     Font, Style, Effect, Write, Crop, Magic, Brush, Export, Rename
-    Wipe, Film, Music, Clip, Motion, Stickers, Key, Captions, Depth, Someone
+    Wipe, Film, Music, Clip, Motion, Stickers, Key, Captions, Depth, Someone, Spells, Words
 }
 
 @derive(Eq, std.Json)
@@ -89,6 +89,12 @@ pub struct State {
     photos: Vec<Photo> = []
     replacing: bool = false
     lift: Lift = Lift {}
+    /// The magic eraser takes the shadow along.
+    shade: bool = true
+    /// What is said in a video, which of it goes, and whether a reel is being made.
+    words: Vec<Spoken> = []
+    gone: Vec<u64> = []
+    reeling: bool = false
     pen: str = "pen"
     ink: i64 = 0xFF0B4DDB
     thick: f64 = 14.0
@@ -371,6 +377,22 @@ pub enum Msg {
     MatteHow(str)
     MatteOff
     MatteTag
+
+    Spell(str)
+    SpellHow(str)
+    SpellInk(i64)
+    SpellOff
+    /// Places in the photo that a finger has chosen.
+    Cast(str)
+    LookFrom
+    LookAt(str)
+    Everywhere(str)
+    /// Something a video does by itself, and how.
+    Do(str, str)
+    WordCut(u64)
+    WordUms
+    WordsGo
+    Reel
 }
 
 @derive(std.Json)
@@ -502,7 +524,7 @@ priv fn State.prune(mut s: State) {
 pub fn Panel.needs_layer(p: Panel) -> bool {
     match p {
         .Color => false
-        .Adjust | .Filters | .Shape | .Border | .Shadow | .Outline | .Position | .Opacity | .Font | .Style | .Effect | .Write | .Crop | .Magic | .Brush | .Wipe | .Clip | .Motion | .Key | .Depth | .Someone => true
+        .Adjust | .Filters | .Shape | .Border | .Shadow | .Outline | .Position | .Opacity | .Font | .Style | .Effect | .Write | .Crop | .Magic | .Brush | .Wipe | .Clip | .Motion | .Key | .Depth | .Someone | .Spells | .Words => true
         _ => false
     }
 }
@@ -667,7 +689,7 @@ fn side(t: str) -> i64 {
 /// What comes back late from a model and belongs to one design.
 priv fn smart(method: str) -> bool {
     match method {
-        "captions" | "clean" | "sharpen" | "depth" | "behind" | "pack_from" | "tones" | "follow" | "tag" | "film" | "filmed" => true
+        "captions" | "clean" | "sharpen" | "depth" | "behind" | "pack_from" | "tones" | "follow" | "tag" | "film" | "filmed" | "cast" | "pin" | "loop" | "smooth" | "clones" | "middle" | "match" => true
         _ => false
     }
 }
@@ -810,7 +832,7 @@ priv fn answer(mut s: State, id: i64, ok: bool, body: str, mut cmds: native.Cmds
         "pick" | "camera" => {
             let got = std.json.decode<Vec<Photo>>(body) catch { _ => [] }
             for p in got { s.photos.insert(0, p.clone()) catch { _ => () } }
-            if ask.about == "stay" { return }
+            if ask.about == "stay" || picked_for(mut s, ask.about, got, mut cmds) { return }
             for p in got { use_photo(mut s, p, mut cmds) }
         }
         "cutout" => {
@@ -891,6 +913,7 @@ fn edit(mut s: State, move msg: Msg, mut cmds: native.Cmds<Msg>) {
             if panel is .Style { s.tab = "" }
             if panel is .Motion { s.tab = "enter" }
             if panel is .Clip { s.tab = "trim" }
+            if panel is .Spells { s.tab = "" }
             if panel is .Outline { s.tab = "edge" }
             if panel is .Color || panel is .Page {
                 // The colors of the first photo on the page go well with it.
@@ -1204,6 +1227,10 @@ fn edit(mut s: State, move msg: Msg, mut cmds: native.Cmds<Msg>) {
             if what == "add" { s.lift.less = false }
             if what == "less" { s.lift.less = true }
             if what == "clear" { s.lift.less = false }
+            if what == "shade" {
+                s.shade = !s.shade
+                return
+            }
             cmds.call("stage", "magic", "[\"$what\",$n]")
         }
         .Lifted(body) => {
@@ -1452,6 +1479,7 @@ priv fn wear(mut l: Layer, from: Layer) {
         l.filter_amount = from.filter_amount
         l.duo_a = from.duo_a
         l.duo_b = from.duo_b
+        l.edits(from)
         l.radius = from.radius
         l.outline_w = from.outline_w
         l.outline_color = from.outline_color

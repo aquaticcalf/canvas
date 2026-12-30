@@ -20,7 +20,7 @@ fn editor(s: State, mut v: native.View<Msg>, look: Look) {
     let tall = if open { panel_height(s, v.env) + S } else { dock(v.env) + AIR + TARGET + S }
     let ids = std.json.encode(s.picked)
     let pen = if s.panel is .Spells { s.tab.clone() } else if s.panel is .Brush { s.brush.clone() } else { s.pen.clone() }
-    v.native("stage", "Stage", "{\"mode\":\"${mode(s)}\",\"picked\":$ids,\"pen\":\"$pen\",\"ink\":${s.ink},\"thick\":${s.real_thick()},\"above\":${top + if !open && noting(s) { ROW + S + XS } else { 0.0 }},\"below\":$tall,\"backdrop\":${look.desk.argb},\"accent\":${look.act.argb}}", native.Style { flex: 1.0 }) { mut v => {
+    v.native("stage", "Stage", "{\"mode\":\"${mode(s)}\",\"picked\":$ids,\"shaky\":${s.panel is .Studio && s.tab == "remix"},\"pen\":\"$pen\",\"ink\":${s.ink},\"thick\":${s.real_thick()},\"above\":${top + if !open && noting(s) { ROW + S + XS } else { 0.0 }},\"below\":$tall,\"backdrop\":${look.desk.argb},\"accent\":${look.act.argb}}", native.Style { flex: 1.0 }) { mut v => {
         v.label("Page ${s.page + 1}")
         v.on_event("onPicked") { move e => .Pick(ids_of(e.body)) }
         v.on_event("onMoved") { move e => .Moved(e.body.clone()) }
@@ -64,7 +64,7 @@ fn editor(s: State, mut v: native.View<Msg>, look: Look) {
     } else {
         panel(s, mut v, look.raised(), tall - S)
     }
-    for what in ["cutout", "export", "auto", "sticker", "use", "sound", "talk", "beats", "key", "captions", "clean", "sharpen", "depth", "behind", "pack_from", "follow", "filmed", "pin", "loop", "smooth", "clones", "middle", "match", "say", "parts", "hum", "hits"] {
+    for what in ["cutout", "export", "auto", "sticker", "use", "sound", "talk", "beats", "key", "captions", "clean", "sharpen", "depth", "behind", "pack_from", "follow", "filmed", "pin", "loop", "smooth", "clones", "middle", "match", "say", "parts", "hum", "hits", "branch", "mock", "seen", "unpack", "made", "handwrite"] {
         if s.busy(what) {
             v.col("busy", native.Style { position: .Absolute, left: 0.0, right: 0.0, top: top + S, align: .Center }) { mut v => v.row("pill", native.Style { height: TARGET, padding_left: L, padding_right: if films(s, what) { 0.0 } else { L + XS }, gap: S, align: .Center }) { mut v => {
                 glass(mut v, TARGET / 2.0, look)
@@ -77,7 +77,7 @@ fn editor(s: State, mut v: native.View<Msg>, look: Look) {
     }
 }
 
-priv fn films(s: State, what: str) -> bool { what == "sticker" || what == "captions" || what == "sharpen" || what == "follow" || what == "pin" || what == "loop" || what == "smooth" || what == "clones" || what == "say" || what == "parts" || what == "middle" || what == "export" && (s.format == "mp4" || s.format == "gif") }
+priv fn films(s: State, what: str) -> bool { what == "sticker" || what == "captions" || what == "sharpen" || what == "follow" || what == "pin" || what == "loop" || what == "smooth" || what == "clones" || what == "say" || what == "parts" || what == "made" || what == "unpack" || what == "middle" || what == "export" && (s.format == "mp4" || s.format == "gif") }
 
 priv fn doing(s: State, what: str) -> str {
     let part = if s.progress > 0.0 { " ${std.num.min((s.progress * 100.0).to_i64(), 99)}%" } else { "" }
@@ -103,6 +103,12 @@ priv fn doing(s: State, what: str) -> str {
         "parts" => "Taking the song apart$part"
         "hum" => "Finding the notes"
         "hits" => "Adding sounds"
+        "branch" => "Making your designs"
+        "mock" => "Making the mockup"
+        "seen" => "Looking at your page"
+        "unpack" => "Freeing the words$part"
+        "made" => "Making the film$part"
+        "handwrite" => "Making your font"
         _ => if s.format == "mp4" { "Making the video$part" } else if s.format == "gif" { "Making the GIF$part" } else { "Saving the file" }
     }
 }
@@ -160,6 +166,7 @@ priv fn toolbar(s: State, mut v: native.View<Msg>, look: Look) {
             let l = s.layer()
             match kind {
                 "" => {
+                    tool(mut v, "studio", "wand-sparkles", "Magic", false, look, .Show(.Studio))
                     tool(mut v, "elements", "shapes", "Elements", false, look, .Show(.Elements))
                     tool(mut v, "text", "type", "Text", false, look, .Show(.Text))
                     tool(mut v, "photos", "upload", "Uploads", false, look, .Show(.Photos))

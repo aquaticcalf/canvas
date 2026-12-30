@@ -147,6 +147,10 @@ fn voice_answer(mut s: State, ask: Ask, body: str, mut cmds: native.Cmds<Msg>) {
 }
 
 fn voice_refused(mut s: State, ask: Ask, body: str) {
+    if body == "stopped" {
+        s.say("Stopped. Your design hasn't changed")
+        return
+    }
     match ask.method {
         "say" => s.say("There are no words to read here")
         "parts" => s.say(if body == "long" { "This song is too long. Up to 7 minutes work" } else if body == "silent" { "There's nothing to hear in it" } else { "Couldn't take this song apart" })
@@ -205,6 +209,6 @@ fn voice_msg(mut s: State, move msg: Msg, mut cmds: native.Cmds<Msg>) {
             }
             s.ask("hits", std.json.encode(names), "")
         }
-        other => idea_msg(mut s, move other, mut cmds)
+        other => studio_msg(mut s, move other, mut cmds)
     }
 }

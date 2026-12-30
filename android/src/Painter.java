@@ -40,6 +40,7 @@ final class Painter {
     }
 
     void background(Canvas c, Doc d) {
+        if (!d.live.isEmpty() && d.photo == null) { c.save(); c.clipRect(0, 0, d.width, d.height); Drift.draw(c, d.width, d.height, d.live, time >= 0 ? time : 3, d.color, d.color2); c.restore(); return; }
         fill.setShader(gradient(d.color, d.color2, d.angle, 0, 0, d.width, d.height));
         fill.setColor(d.color);
         c.drawRect(0, 0, d.width, d.height, fill);

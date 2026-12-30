@@ -274,6 +274,21 @@ final class Store {
                 }); return true;
             }
             case "hits": { File home = Photos.folder; work(token, () -> { JSONArray out = new JSONArray(); for (int i = 0; i < a.length(); i++) { JSONObject o = Library.use(home, Library.sound(c, "tune:" + a.getString(i))); Sounds.prepare(new File(home, o.getString("src")), null); out.put(o.put("name", a.getString(i))); } return out; }); return true; }
+            // Designs that grow out of the open one get everything it has, and then their own pages.
+            case "branch": {
+                String from = slug; flush(); work(token, () -> {
+                    File at = folder(from), in = at.getParentFile(); JSONArray made = new JSONArray(); for (int i = 0; i < a.length(); i++) { JSONObject d = a.getJSONObject(i); File to = new File(in, free(in, d.getString("name"))); copy(at, to); new File(to, Steps.NAME).delete(); new File(to, "design.json.old").delete(); write(to, d); preview(to, d); made.put(path(root(c), to)); } return made;
+                }); return true;
+            }
+            case "mock": {
+                File home = Photos.folder; JSONObject d = doc; work(token, () -> { Bitmap b = preview(d, a.getInt(0), 1400); String to = Magic.name("photo", ".jpg"); Bitmap m = Mock.draw(b, a.getString(1), (int) a.getLong(2)); picture(m, Bitmap.CompressFormat.JPEG, 94, new File(home, to)); return new JSONObject().put("src", to).put("w", m.getWidth()).put("h", m.getHeight()); }); return true;
+            }
+            case "seen": { JSONObject d = doc; work(token, () -> Looks.seen(d, a.getInt(0))); return true; }
+            case "unpack": {
+                Doc.Layer l = Stage.live == null ? null : Stage.live.doc.find(a.optLong(0)); if (l == null || l.src.isEmpty()) { engine.reply(token, false, 404, ""); return true; } File home = Photos.folder; Film.stop = false; think(token, () -> Looks.unpack(home, l)); return true;
+            }
+            case "made": { File home = Photos.folder; Film.stop = false; flush(); film(token, () -> Steps.make(home, a.getDouble(0))); return true; }
+            case "handwrite": work(token, () -> { File f = Quill.font(c); return new JSONObject().put("key", "own/" + f.getName()).put("name", "My handwriting"); }); return true;
             case "pin": {
                 Doc.Layer l = Stage.live == null ? null : Stage.live.one(), v = l == null ? null : Painter.film(Stage.live.doc, l); if (v == null) { engine.reply(token, false, 404, "none"); return true; }
                 File home = Photos.folder; double now = Player.live() ? Player.inside(Player.time()) : 0; Film.stop = false; double r = Math.toRadians(-v.rot); float dx = l.x - v.x, dy = l.y - v.y; float x = (float) (dx * Math.cos(r) - dy * Math.sin(r)) / v.w * (v.flipX ? -1 : 1) + .5f, y = (float) (dx * Math.sin(r) + dy * Math.cos(r)) / v.h * (v.flipY ? -1 : 1) + .5f, u = v.cropX + x * v.cropW, w = v.cropY + y * v.cropH;
@@ -374,6 +389,7 @@ final class Store {
             case "pause": Player.stop(); return;
             case "start": Player.seek(0); return;
             case "lens": if (Lens.live != null) Lens.live.act(a.optString(0)); return;
+            case "quill": if (Quill.live != null) Quill.live.act(a.optString(0)); return;
             case "listen": Player.listen(activity, a.optString(0)); return;
             case "stop": Film.stop = true; return;
             case "close": Player.close(); Sounds.drop(); flush(); doc = null; slug = ""; Photos.forget(); return;
@@ -430,7 +446,7 @@ final class Store {
         JSONObject d = doc; String at = slug;
         if (!dirty || d == null || at.isEmpty()) return;
         dirty = false;
-        try { write(folder(at), d); } catch (IOException e) { dirty = true; android.util.Log.e("Canvas", "Could not save", e); }
+        try { write(folder(at), d); Steps.add(folder(at), d); } catch (IOException e) { dirty = true; android.util.Log.e("Canvas", "Could not save", e); }
     }
 
     void flush() {
@@ -438,7 +454,7 @@ final class Store {
         JSONObject d = doc; String at = slug; boolean write = dirty; dirty = false; undrawn = false;
         if (saving != null) saving.cancel(false);
         if (drawing != null) drawing.cancel(false);
-        disk.execute(() -> { try { if (write) write(folder(at), d); preview(folder(at), d); } catch (IOException e) { android.util.Log.e("Canvas", "Could not save", e); } });
+        disk.execute(() -> { try { if (write) { write(folder(at), d); Steps.add(folder(at), d); } preview(folder(at), d); } catch (IOException e) { android.util.Log.e("Canvas", "Could not save", e); } });
     }
 
     // ---- files

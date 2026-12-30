@@ -8,7 +8,7 @@ pub enum Panel {
     None, Elements, Text, Photos, Draw, Page, Size, Pages, Layers, More
     Color, Adjust, Filters, Shape, Border, Shadow, Outline, Position, Opacity
     Font, Style, Effect, Write, Crop, Magic, Brush, Export, Rename
-    Wipe, Film, Music, Clip, Motion, Stickers, Key, Captions, Depth, Someone, Spells, Words, Speak
+    Wipe, Film, Music, Clip, Motion, Stickers, Key, Captions, Depth, Someone, Spells, Words, Speak, Studio, Hand, Bulk
 }
 
 @derive(Eq, std.Json)
@@ -96,6 +96,12 @@ pub struct State {
     gone: Vec<u64> = []
     reeling: bool = false
     speaker: u64 = 0
+    goals: Vec<str> = []
+    turns: i64 = 0
+    tidy: bool = false
+    names: str = ""
+    slots: Vec<i64> = []
+    sheet: Sheet = Sheet {}
     haste: str = "1.0"
     pen: str = "pen"
     ink: i64 = 0xFF0B4DDB
@@ -399,6 +405,22 @@ pub enum Msg {
     Haste(str)
     Speak(str)
     Unmix
+    Wonder(str)
+    Goal(str)
+    EverySize
+    Remix(str)
+    FixIt
+    Unpack
+    Alive(str)
+    Mock(str)
+    Tidy(bool)
+    WatchMade(str)
+    Wrote(str)
+    Letter(str)
+    Handwrite
+    Names(str)
+    Slot(i64)
+    MakeMany
     PlayOn(str)
     AutoHits
 }
@@ -697,13 +719,13 @@ fn side(t: str) -> i64 {
 /// What comes back late from a model and belongs to one design.
 priv fn smart(method: str) -> bool {
     match method {
-        "captions" | "clean" | "sharpen" | "depth" | "behind" | "pack_from" | "tones" | "follow" | "tag" | "film" | "filmed" | "cast" | "pin" | "loop" | "smooth" | "clones" | "middle" | "match" | "say" | "parts" | "hum" | "hits" => true
+        "captions" | "clean" | "sharpen" | "depth" | "behind" | "pack_from" | "tones" | "follow" | "tag" | "film" | "filmed" | "cast" | "pin" | "loop" | "smooth" | "clones" | "middle" | "match" | "say" | "parts" | "hum" | "hits" | "branch" | "mock" | "seen" | "unpack" | "made" | "handwrite" => true
         _ => false
     }
 }
 
 /// Goes home from the editor in one step, whatever was open or chosen. Everything is saved already.
-priv fn leave(mut s: State, mut cmds: native.Cmds<Msg>) {
+fn leave(mut s: State, mut cmds: native.Cmds<Msg>) {
     close_panel(mut s, mut cmds)
     s.picked = []
     s.many = false
@@ -905,6 +927,12 @@ fn edit(mut s: State, move msg: Msg, mut cmds: native.Cmds<Msg>) {
     let h = s.doc.height
     match move msg {
         .Show(panel) => {
+            if panel is .Bulk {
+                // Texts of another page can't be filled in here.
+                let p = s.doc.pages[s.page].clone()
+                s.slots.retain { id => p.find(id) is .Some(_) }
+                if s.slots.is_empty() && p.slot() != 0 { s.slots = [p.slot()] }
+            }
             // The crop comes back as a move, and only then does the panel change.
             if s.panel is .Crop {
                 s.next = panel
@@ -1282,7 +1310,8 @@ fn edit(mut s: State, move msg: Msg, mut cmds: native.Cmds<Msg>) {
         }
         .Drawn(body) => {
             let got = std.json.decode<Line>(body) catch { _ => return }
-            s.put(Layer { kind: "draw", path: got.path.clone(), x: got.x, y: got.y, w: got.w, h: got.h, box_w: got.w, box_h: got.h, pen: s.pen.clone(), stroke: s.ink, stroke_w: s.real_thick() }, mut cmds)
+            let l = Layer { kind: "draw", path: got.path.clone(), x: got.x, y: got.y, w: got.w, h: got.h, box_w: got.w, box_h: got.h, pen: s.pen.clone(), stroke: s.ink, stroke_w: s.real_thick() }
+            s.put(if s.tidy { neat(l) } else { l }, mut cmds)
             s.picked = []
         }
         .Rubbed(id) => {

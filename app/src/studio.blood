@@ -1,0 +1,829 @@
+namespace app
+
+// Magic for a whole page or design: other sizes, new looks, tidying up, things to print it on, and many copies at once.
+
+const WONDERS: [(str, str, str, str); 10] = [
+    ("sizes", "Every size", "scaling", "One design, all the shapes you post in")
+    ("remix", "Remix", "shuffle", "Shake your phone, or tap")
+    ("fix", "Fix it", "badge-check", "Lines things up and makes words easy to read")
+    ("open", "Free words", "scan-text", "Words in a photo become words you can edit")
+    ("back", "Living back", "wind", "The background moves by itself")
+    ("mock", "Mockups", "shirt", "See this page on real things")
+    ("sketch", "Sketch", "pencil-ruler", "Draw it roughly and it becomes neat")
+    ("hand", "My writing", "signature", "Your own handwriting as a font")
+    ("bulk", "Make many", "copy-plus", "One page for every name on your list")
+    ("made", "Watch it made", "hourglass", "A little film of how you made this")
+]
+const DRIFTS: [(str, str); 9] = [("", "Still"), ("clouds", "Clouds"), ("lava", "Lava"), ("waves", "Waves"), ("bubbles", "Bubbles"), ("stars", "Stars"), ("snow", "Snow"), ("rays", "Rays"), ("", "")]
+const THINGS: [(str, str); 6] = [("mug", "Mug"), ("shirt", "Shirt"), ("billboard", "Billboard"), ("phone", "Phone"), ("poster", "Framed"), ("cards", "Cards")]
+const GOALS: [(str, f64, f64); 7] = [("Square post", 1080.0, 1080.0), ("Story", 1080.0, 1920.0), ("Portrait post", 1080.0, 1350.0), ("Banner", 1500.0, 500.0), ("Video cover", 1280.0, 720.0), ("Slides", 1920.0, 1080.0), ("Document", 1240.0, 1754.0)]
+
+@derive(std.Json)
+struct Under { id: i64 = 0, tone: i64 = 0, busy: f64 = 0.0, h: f64 = 0.0 }
+@derive(std.Json)
+struct Found { x: f64 = 0.0, y: f64 = 0.0, w: f64 = 0.0, h: f64 = 0.0, size: f64 = 0.0, text: str = "", bold: bool = false, color: i64 = 0 }
+@derive(std.Json)
+struct Unpacked { src: str = "", rows: Vec<Found> = [] }
+@derive(Eq, std.Json)
+pub struct Sheet { sign: str = "a", at: i64 = 0, done: i64 = 0, all: i64 = 80 }
+
+fn studio_height(s: State, env: native.Env) -> f32 { tile_height(env) + S + hint(env) + S + PICKS + if s.tab == "sizes" { TARGET } else { 0.0 } }
+
+fn wonders(s: State, mut v: native.View<Msg>, look: Look) {
+    let tells = "Pick some magic"
+    v.strip("wonders", native.Style { padding_x: L, gap: S, height: tile_height(v.env) }, BARE) { mut v => { for (key, label, art, tell) in WONDERS {
+        if s.tab == key { tells = tell.clone() }
+        tile(mut v, "w-$key", label, s.tab == key, look.surface, look, .Wonder(key.clone())) { mut v => {
+            v.col("mid", native.Style { flex: 1.0, align: .Center, justify: .Center }) { mut v => icon(mut v, "icon", art, 26.0, if s.tab == key { look.act } else { look.ink }) }
+        } }
+    } } }
+    v.space("gap", native.Style { height: S })
+    v.row("says", native.Style { padding_x: L, gap: S, height: hint(v.env), align: .Center }) { mut v => {
+        v.lines("text", tells, 2, native.Style { flex: 1.0, ..words(mut v, .Label, look.soft) })
+    } }
+    v.space("gap2", native.Style { height: S })
+    v.strip("does", native.Style { padding_x: L, gap: S, height: PICKS }, BARE) { mut v => { match s.tab {
+        "sizes" => { for (name, w, h) in GOALS { if w != s.doc.width || h != s.doc.height { chip(mut v, "z-$name", name, s.goals.contains(name), look, .Goal(name.clone())) } } }
+        "remix" => { for (key, label) in [("all", "Surprise me"), ("colors", "Colors"), ("fonts", "Fonts"), ("places", "Places")] { chip(mut v, "m-$key", label, false, look, .Remix(key.clone())) } }
+        "fix" => chip(mut v, "go", "Fix this page", false, look, .FixIt)
+        "open" => chip(mut v, "go", "Free the words", false, look, .Unpack)
+        "back" => { for (key, label) in DRIFTS { if label != "" { chip(mut v, "b-$key", label, s.doc.pages[s.page].live == key, look, .Alive(key.clone())) } } }
+        "mock" => { for (key, label) in THINGS { chip(mut v, "k-$key", label, false, look, .Mock(key.clone())) } }
+        "sketch" => chip(mut v, "go", "Start drawing", false, look, .Tidy(true))
+        "hand" => chip(mut v, "go", "Write the letters", false, look, .Show(.Hand))
+        "bulk" => chip(mut v, "go", "Add your list", false, look, .Show(.Bulk))
+        "made" => { for (key, label) in [("6", "6 seconds"), ("12", "12 seconds"), ("20", "20 seconds")] { chip(mut v, "t-$key", label, false, look, .WatchMade(key.clone())) } }
+        _ => ()
+    } } }
+    if s.tab == "sizes" { v.row("go", native.Style { padding_x: L }) { mut v => {
+        let n = s.goals.len()
+        button(mut v, "make", "copy-plus", if n == 0 { "Choose some sizes" } else if n == 1 { "Make 1 design" } else { "Make $n designs" }, if n == 0 { .Quiet } else { .Main }, look, .EverySize)
+    } } }
+}
+
+/// The sheet to write letters on.
+fn hand(s: State, mut v: native.View<Msg>, look: Look) {
+    v.col("paper", native.Style { height: SHEET, margin_x: L, radius: R_GROUP, background: look.surface, overflow: .Hidden }) { mut v => v.native("sheet", "Quill", "{\"ink\":${look.ink.argb},\"soft\":${look.soft.fade(0.3).argb}}", native.Style { height: SHEET }) { mut v => {
+        v.label("Write ${s.sheet.sign} here")
+        v.on_event("onChosen") { move e => .Wrote(e.body.clone()) }
+    } } }
+    v.row("where", native.Style { padding_x: M, height: TARGET + S, align: .Center }) { mut v => {
+        round(mut v, "back", "chevron-left", "The letter before", look.act, .Letter("back"))
+        round(mut v, "clear", "rotate-ccw", "Write it again", look.act, .Letter("clear"))
+        v.lines("many", "${s.sheet.sign}   ·   ${s.sheet.done} of ${s.sheet.all}", 1, native.Style { flex: 1.0, text_align: .Center, ..words(mut v, .Label, look.soft) })
+        round(mut v, "next", "chevron-right", "The next letter", look.act, .Letter("next"))
+    } }
+    v.row("go", native.Style { padding_x: L }) { mut v => button(mut v, "font", "signature", "Make my font", if s.sheet.done < 5 { .Quiet } else { .Main }, look, .Handwrite) }
+}
+
+/// Which text of the page changes, and the list of what it says.
+fn bulk(s: State, mut v: native.View<Msg>, look: Look) {
+    v.strip("slots", native.Style { padding_x: L, gap: S, height: PICKS }, BARE) { mut v => {
+        for l in s.doc.pages[s.page].layers { if l.kind == "text" && !l.hidden {
+            let at: Option<u64> = .None
+            for i in 0..s.slots.len() { if s.slots[i] == l.id { at = .Some(i) } }
+            let name = if l.text.len() > 18 { "${l.text[0..l.text.floor_char_boundary(18)]}…" } else { l.text.clone() }
+            chip(mut v, "s${l.id}", if at is .Some(i) && s.slots.len() > 1 { "${i + 1}. $name" } else { name }, at is .Some(_), look, .Slot(l.id))
+        } }
+    } }
+    v.field("names", s.names, native.Field { placeholder: "Ada Lovelace\nGrace Hopper\nOne name on each line", multiline: true, tint: look.act, placeholder_color: look.soft }, native.Style { margin_x: L, padding_y: M, height: 132.0, ..typed(mut v, look) }) { move t => .Names(t) }
+    v.space("gap", native.Style { height: S })
+    v.row("go", native.Style { padding_x: L }) { mut v => {
+        let n = rows_of(s.names).len()
+        button(mut v, "make", "copy-plus", if n == 0 { "Make the pages" } else if n == 1 { "Make 1 page" } else { "Make $n pages" }, if n == 0 || s.slots.is_empty() { .Quiet } else { .Main }, look, .MakeMany)
+    } }
+}
+
+// ---- sizes
+
+/// How much room words take next to other fonts of the same size.
+priv fn broad(font: str) -> f64 {
+    match font {
+        "unbounded" | "monoton" => 1.32
+        "press-start-2p" => 1.8
+        "archivo-black" | "syne" | "righteous" => 1.12
+        "poppins" | "space-mono" => 1.08
+        "bebas-neue" | "oswald" | "anton" => 0.76
+        "caveat" | "dancing-script" => 0.78
+        "cormorant-garamond" => 0.86
+        _ => 1.0
+    }
+}
+
+/// How tall a text is, about. The exact number needs the font itself.
+priv fn Layer.tall(l: Layer) -> f64 {
+    if l.kind != "text" { return l.h }
+    let rows = 0.0
+    for part in l.text.split("\n") { rows += std.num.max(1.0, (part.len().to_f64() * l.size * 0.5 * broad(l.font) / std.num.max(l.w, 1.0)).ceil()) }
+    rows * l.size * std.num.max(l.leading, 1.0)
+}
+
+/// What lies behind everything: photos and panels that fill the page, and bars that go from one side to the other.
+priv fn Layer.lies(l: Layer, w: f64, h: f64) -> bool { l.rot == 0.0 && (l.kind == "image" || l.kind == "shape" && l.shape == "square") && (l.w >= w * 0.96 || l.h >= h * 0.96 || l.w > w * 0.7 && l.h > h * 0.7) }
+
+/// Layers that belong together and have to move as one.
+priv fn Page.bunches(p: Page, w: f64, h: f64) -> Vec<Vec<u64>> {
+    let of: Vec<u64> = []
+    for i in 0..p.layers.len() { of.push(i) }
+    for i in 0..p.layers.len() { for j in 0..i {
+        let a = p.layers[i].clone()
+        let b = p.layers[j].clone()
+        if a.lies(w, h) || b.lies(w, h) { continue }
+        let (small, big) = if a.w * a.tall() < b.w * b.tall() { (a, b) } else { (b, a) }
+        let on = small.x > big.x - big.w / 2.0 && small.x < big.x + big.w / 2.0 && small.y > big.y - big.tall() / 2.0 && small.y < big.y + big.tall() / 2.0 && big.kind != "text"
+        if !on && (small.group == 0 || small.group != big.group) { continue }
+        let (from, to) = (of[i], of[j])
+        for k in 0..of.len() { if of[k] == from { of[k] = to } }
+    } }
+    let out: Vec<Vec<u64>> = []
+    for k in 0..of.len() {
+        let one: Vec<u64> = []
+        for i in 0..of.len() { if of[i] == k && !p.layers[i].lies(w, h) { one.push(i) } }
+        if !one.is_empty() { out.push(one) }
+    }
+    out
+}
+
+priv fn Page.around(p: Page, list: Vec<u64>) -> (f64, f64, f64, f64) {
+    let (x0, y0, x1, y1): (f64, f64, f64, f64) = (1000000.0, 1000000.0, -1000000.0, -1000000.0)
+    for i in list {
+        let l = p.layers[i].clone()
+        let tall = l.tall()
+        x0 = std.num.min(x0, l.x - l.w / 2.0)
+        x1 = std.num.max(x1, l.x + l.w / 2.0)
+        y0 = std.num.min(y0, l.y - tall / 2.0)
+        y1 = std.num.max(y1, l.y + tall / 2.0)
+    }
+    (x0, y0, x1, y1)
+}
+
+priv fn middle_in(at: f64, half: f64, whole: f64, edge: f64) -> f64 { if half * 2.0 > whole - edge * 2.0 { whole / 2.0 } else { std.num.clamp(at, edge + half, whole - edge - half) } }
+
+/// The same design in another shape. What belongs together stays together, and gets as big as there is room.
+pub fn Design.fitted(d: Design, w: f64, h: f64) -> Design {
+    let out = d.clone()
+    let k0 = std.num.min(w / d.width, h / d.height)
+    for p in mut out.pages {
+        let bunches = p.bunches(d.width, d.height)
+        let boxes: Vec<(f64, f64, f64, f64)> = []
+        for one in bunches { boxes.push(p.around(one)) }
+        let edge = std.num.min(w, h) * 0.05
+        let k = k0
+        for more in [1.9f64, 1.7, 1.5, 1.35, 1.2, 1.1] {
+            let fits = true
+            let now: Vec<(f64, f64, f64, f64)> = []
+            for (x0, y0, x1, y1) in boxes {
+                let bw = (x1 - x0) * k0 * more / 2.0
+                let bh = (y1 - y0) * k0 * more / 2.0
+                if bw * 2.0 > w - edge * 2.0 || bh * 2.0 > h - edge * 2.0 { fits = false }
+                let cx = middle_in((x0 + x1) / 2.0 / d.width * w, bw, w, edge)
+                let cy = middle_in((y0 + y1) / 2.0 / d.height * h, bh, h, edge)
+                now.push((cx - bw, cy - bh, cx + bw, cy + bh))
+            }
+            for i in 0..now.len() { for j in 0..i {
+                let (a, b, c, e) = now[i]
+                let (q, r, t, u) = now[j]
+                let (a0, b0, c0, e0) = boxes[i]
+                let (q0, r0, t0, u0) = boxes[j]
+                if a < t && q < c && b < u && r < e && !(a0 < t0 && q0 < c0 && b0 < u0 && r0 < e0) { fits = false }
+            } }
+            if fits {
+                k = k0 * more
+                break
+            }
+        }
+        for l in mut p.layers { if l.lies(d.width, d.height) {
+            let (ox, oy, ow) = (l.x, l.y, l.w)
+            let (pw, ph) = (l.w / l.crop.w, l.h / l.crop.h)
+            l.x = l.x / d.width * w
+            l.y = l.y / d.height * h
+            l.w = l.w / d.width * w
+            l.h = l.h / d.height * h
+            if l.kind == "image" { l.crop = cover(l.w, l.h, pw, ph) }
+            l.stroke_w = l.stroke_w * k0
+            l.follow(ox, oy, ow, l.rot)
+        } }
+        for n in 0..bunches.len() {
+            let (x0, y0, x1, y1) = boxes[n]
+            let (cx, cy) = ((x0 + x1) / 2.0, (y0 + y1) / 2.0)
+            let tx = middle_in(cx / d.width * w, (x1 - x0) * k / 2.0, w, edge)
+            let ty = middle_in(cy / d.height * h, (y1 - y0) * k / 2.0, h, edge)
+            for i in bunches[n] {
+                let (ox, oy, ow) = (p.layers[i].x, p.layers[i].y, p.layers[i].w)
+                p.layers[i].x = tx + (ox - cx) * k
+                p.layers[i].y = ty + (oy - cy) * k
+                p.layers[i].w = ow * k
+                p.layers[i].h = p.layers[i].h * k
+                p.layers[i].size = p.layers[i].size * k
+                if p.layers[i].kind != "draw" { p.layers[i].stroke_w = p.layers[i].stroke_w * k }
+                let rot = p.layers[i].rot
+                p.layers[i].follow(ox, oy, ow, rot)
+            }
+        }
+    }
+    out.width = w
+    out.height = h
+    out
+}
+
+// ---- colors, fonts and places
+
+/// Paper, ink, and three colors that like each other.
+const SETS: [(u32, u32, u32, u32, u32); 12] = [
+    (0xFFF6EC, 0x2B1B12, 0xE4572E, 0xF3A712, 0xA8C686), (0x101935, 0xF2F4FF, 0xFFB627, 0x564787, 0x9AD4D6), (0xF7F3FF, 0x2A1A4A, 0x7B4DE0, 0xF78FB3, 0xFFD166)
+    (0xE8F3EE, 0x12372A, 0x2F7D5B, 0xFBB03B, 0xF26B5E), (0xFFE5E0, 0x4A1022, 0xD72660, 0xF46036, 0x2E294E), (0x111111, 0xFAFAFA, 0xD7FF3E, 0x8A8A8A, 0xFF5C39)
+    (0xFFFDF5, 0x1D2A44, 0x2F6BFF, 0xFFC83D, 0xFF7A8A), (0x0E3B43, 0xF5F1E3, 0xF2A65A, 0x65AFA2, 0xE8505B), (0xFCE9F1, 0x3C1642, 0xB0236F, 0x086375, 0x1DD3B0)
+    (0xF4EFE6, 0x3A2E26, 0x9C5B34, 0xC9A66B, 0x6B7A5A), (0x2D1E4F, 0xFFF1E0, 0xFF6F91, 0xFFC75F, 0x845EC2), (0xEAF4FF, 0x0B2545, 0x13629B, 0xEE964B, 0xF95738)
+]
+const PAIRS: [(str, str, bool); 10] = [
+    ("bricolage-grotesque", "figtree", true), ("playfair-display", "lora", true), ("anton", "inter", false), ("syne", "manrope", true), ("dm-serif-display", "figtree", false)
+    ("unbounded", "manrope", true), ("abril-fatface", "poppins", false), ("shrikhand", "figtree", false), ("space-grotesk", "inter", true), ("fredoka", "figtree", true)
+]
+
+/// How light a color looks, from 0 to 1.
+fn shine(c: i64) -> f64 {
+    let sum = 0.0
+    for (shift, part) in [(16i64, 0.2126f64), (8, 0.7152), (0, 0.0722)] {
+        let v = ((c >> shift) & 255).to_f64() / 255.0
+        sum += part * (if v <= 0.04045 { v / 12.92 } else { ((v + 0.055) / 1.055).pow(2.4) })
+    }
+    sum
+}
+/// How well one color can be read on another. 1 is not at all, 21 is black on white.
+fn reads(a: i64, b: i64) -> f64 {
+    let (p, q) = (shine(a), shine(b))
+    (std.num.max(p, q) + 0.05) / (std.num.min(p, q) + 0.05)
+}
+priv fn best_on(back: i64, list: Vec<i64>, enough: f64) -> i64 {
+    let best = list[0]
+    for c in list {
+        if reads(c, back) >= enough { return c }
+        if reads(c, back) > reads(best, back) { best = c }
+    }
+    best
+}
+
+pub fn Page.remixed(p: Page, w: f64, h: f64, turn: i64, what: str) -> Page {
+    let out = p.clone()
+    let all = what == "all"
+    if all || what == "places" {
+        let way = turn % 3
+        let kept = out.bunches(w, h)
+        for one in kept {
+            let (x0, y0, x1, y1) = out.around(one)
+            let dx = if way != 1 { w - (x0 + x1) } else { 0.0 }
+            let dy = if way != 0 { h - (y0 + y1) } else { 0.0 }
+            for i in one {
+                let (ox, oy, ow, rot) = (out.layers[i].x, out.layers[i].y, out.layers[i].w, out.layers[i].rot)
+                out.layers[i].x = ox + dx
+                out.layers[i].y = oy + dy
+                out.layers[i].follow(ox, oy, ow, rot)
+                if out.layers[i].kind == "text" && way != 1 { out.layers[i].align = match out.layers[i].align { "left" => "right", "right" => "left", other => other.clone() } }
+            }
+        }
+    }
+    if all || what == "fonts" {
+        let (head, body, bold) = PAIRS[(turn * 3 % 10).to_u64()]
+        let most = 0.0
+        for l in out.layers { if l.kind == "text" { most = std.num.max(most, l.size / broad(l.font)) } }
+        for l in mut out.layers { if l.kind == "text" {
+            let big = l.size / broad(l.font) > most * 0.62
+            let next = if big { head } else { body }
+            l.size = l.size * std.num.clamp(broad(l.font) / broad(next), 0.6, 1.4)
+            l.font = next.clone()
+            if big { l.bold = bold }
+        } }
+    }
+    if all || what == "colors" {
+        let (paper, ink, one, two, three) = SETS[(turn % 12).to_u64()]
+        let back = wide(paper)
+        if out.color2 != 0 { out.color2 = wide(two) }
+        out.color = back
+        let picks = [wide(one), wide(two), wide(three), wide(ink)]
+        let had: Vec<i64> = []
+        for i in 0..out.layers.len() {
+            let l = out.layers[i].clone()
+            if l.kind == "shape" && l.fill != 0 || l.kind == "line" || l.kind == "draw" {
+                let c = if l.kind == "draw" { l.stroke } else { l.fill }
+                if !had.contains(c) { had.push(c) }
+                let next = picks[0]
+                for n in 0..had.len() { if had[n] == c { next = picks[n % 4] } }
+                if l.kind == "draw" { out.layers[i].stroke = next } else { out.layers[i].fill = next }
+                if l.fill2 != 0 { out.layers[i].fill2 = picks[(had.len() + 1) % 3] }
+            }
+            if l.kind != "text" { continue }
+            // Words take a color that can be read on whatever they lie on.
+            let under = back
+            let photo = out.photo != ""
+            for j in 0..i {
+                let b = out.layers[j].clone()
+                if b.hidden || l.x < b.x - b.w / 2.0 || l.x > b.x + b.w / 2.0 || l.y < b.y - b.h / 2.0 || l.y > b.y + b.h / 2.0 { continue }
+                if b.kind == "shape" && b.fill != 0 {
+                    under = b.fill
+                    photo = false
+                }
+                if b.kind == "image" { photo = true }
+            }
+            if photo { continue }
+            let big = l.size > std.num.min(w, h) * 0.055
+            out.layers[i].fill = best_on(under, if big { [wide(one), wide(ink), wide(paper), wide(0xFFFFFF), wide(0x000000)] } else { [wide(ink), wide(paper), wide(0xFFFFFF), wide(0x000000)] }, if big { 3.2 } else { 4.5 })
+            if l.effect_color != 0 { out.layers[i].effect_color = wide(two) }
+        }
+    }
+    out
+}
+
+// ---- tidying up
+
+/// Fixes what a designer would see first. Says what it did.
+pub fn Page.fixed(p: Page, w: f64, h: f64, seen: Vec<Under>) -> (Page, Vec<str>) {
+    let out = p.clone()
+    let did: Vec<str> = []
+    let side = std.num.min(w, h)
+    let edge = side * 0.045
+    // Words that are too small to read.
+    let grew = false
+    for l in mut out.layers { if l.kind == "text" && !l.hidden && l.size < side * 0.021 {
+        let k = side * 0.021 / l.size
+        l.size = side * 0.021
+        l.w = std.num.min(l.w * k, w - edge * 2.0)
+        grew = true
+    } }
+    if grew { did.push("small words") }
+    // Colors that can't be read on what lies behind.
+    let clear = false
+    for x in seen { if out.find(x.id) is .Some(i) {
+        let l = out.layers[i].clone()
+        if l.effect == "plate" || l.effect == "marker" || l.effect == "hollow" { continue }
+        let need = if l.size > side * 0.045 { 3.0 } else { 4.5 }
+        if reads(l.fill, x.tone) < need {
+            let list: Vec<i64> = []
+            for o in out.layers { if o.kind == "text" && o.fill != l.fill { list.push(o.fill) } }
+            list.push(wide(0x0B1720))
+            list.push(wide(0xFFFFFF))
+            out.layers[i].fill = best_on(x.tone, list, need)
+            clear = true
+        }
+        if x.busy > 0.17 && !l.shadow && l.effect == "" {
+            out.layers[i].shadow = true
+            out.layers[i].shadow_color = if shine(out.layers[i].fill) > 0.4 { wide(0x000000) } else { wide(0xFFFFFF) }
+            out.layers[i].shadow_blur = 0.6
+            out.layers[i].shadow_dist = 0.12
+            out.layers[i].shadow_alpha = 0.7
+            clear = true
+        }
+    } }
+    if clear { did.push("colors you couldn't read") }
+    // Words that nearly leave the page.
+    let moved = false
+    for l in mut out.layers { if l.kind == "text" && !l.hidden && !l.locked && l.rot == 0.0 {
+        let tall = l.tall()
+        for x in seen { if x.id == l.id && x.h > 0.0 {
+            tall = x.h
+            // It may have grown just now.
+            if p.find(l.id) is .Some(i) { tall = x.h * l.size / p.layers[i].size }
+        } }
+        if l.w > w - edge * 2.0 {
+            l.w = w - edge * 2.0
+            moved = true
+        }
+        let nx = middle_in(l.x, l.w / 2.0, w, edge)
+        let ny = middle_in(l.y, tall / 2.0, h, edge)
+        if (nx - l.x).abs() > 1.0 || (ny - l.y).abs() > 1.0 {
+            l.x = nx
+            l.y = ny
+            moved = true
+        }
+    } }
+    if moved { did.push("the margins") }
+    // Things that are nearly in line. The bigger one stays where it is.
+    let lined = false
+    let near = w * 0.022
+    for i in 0..out.layers.len() {
+        let l = out.layers[i].clone()
+        if l.hidden || l.locked || l.rot != 0.0 || l.lies(w, h) || l.kind == "draw" { continue }
+        if (l.x - w / 2.0).abs() < near {
+            if (l.x - w / 2.0).abs() > 0.5 {
+                out.layers[i].x = w / 2.0
+                lined = true
+            }
+            continue
+        }
+        for j in 0..out.layers.len() {
+            let b = out.layers[j].clone()
+            if i == j || b.hidden || b.rot != 0.0 || b.lies(w, h) || b.kind == "draw" || b.w * b.h < l.w * l.h || b.w * b.h == l.w * l.h && j > i { continue }
+            let by = (b.x - b.w / 2.0) - (l.x - l.w / 2.0)
+            let mid = b.x - l.x
+            let off = if mid.abs() < by.abs() { mid } else { by }
+            if off.abs() > 0.5 && off.abs() < near {
+                out.layers[i].x = l.x + off
+                lined = true
+                break
+            }
+        }
+    }
+    if lined { did.push("things out of line") }
+    // Sizes that are nearly the same were meant to be the same.
+    let even = false
+    for i in 0..out.layers.len() { for j in 0..out.layers.len() {
+        if out.layers[i].kind != "text" || out.layers[j].kind != "text" { continue }
+        let (a, b) = (out.layers[i].size, out.layers[j].size)
+        if a < b && a > b * 0.9 && b - a > 0.5 {
+            out.layers[i].size = b
+            even = true
+        }
+    } }
+    if even { did.push("uneven sizes") }
+    (out, did)
+}
+
+// ---- many at once
+
+priv fn rows_of(t: str) -> Vec<Vec<str>> {
+    let out: Vec<Vec<str>> = []
+    for row in t.split("\n") {
+        if row.trim() == "" || out.len() >= 200 { continue }
+        let cells: Vec<str> = []
+        for c in row.split(if row.contains("\t") { "\t" } else if row.contains(";") { ";" } else { "," }) { cells.push(c.trim().clone()) }
+        out.push(cells)
+    }
+    out
+}
+
+/// One page for every row of the list. The first column goes into the first text that was chosen, and so on.
+pub fn Page.many(p: Page, slots: Vec<i64>, names: str) -> Vec<Page> {
+    let out: Vec<Page> = []
+    for row in rows_of(names) {
+        let one = p.clone()
+        one.id = out.len().to_i64() + 1
+        for n in 0..slots.len() {
+            let .Some(i) = one.find(slots[n]) else { continue }
+            // With one text to fill, commas belong to the name.
+            let text = if slots.len() == 1 {
+                let whole = ""
+                for c in row { whole = if whole == "" { c.clone() } else { "$whole, $c" } }
+                whole
+            } else if n < row.len() { row[n].clone() } else { "" }
+            // Long names get smaller, so that they stay on as many lines as before.
+            let had = one.layers[i].text.len().to_f64()
+            let now = text.len().to_f64()
+            let room = std.num.max(had, one.layers[i].w / (one.layers[i].size * 0.52 * broad(one.layers[i].font)))
+            if now > room { one.layers[i].size = one.layers[i].size * std.num.max(0.45, room / now) }
+            one.layers[i].text = text
+        }
+        out.push(one)
+    }
+    out
+}
+
+// ---- rough drawings
+
+priv fn numbers(path: str) -> Vec<(f64, f64)> {
+    let all: Vec<f64> = []
+    let now = ""
+    let whole = "$path "
+    for c in whole.chars() {
+        if (c < 48 || c > 57) && c != 46 && now != "" {
+            all.push(std.num.parse_f64(now) catch { _ => 0.0 })
+            now = ""
+        }
+        if c >= 48 && c <= 57 || c == 46 || c == 45 { now.push_byte(c.to_u8()) }
+    }
+    let out: Vec<(f64, f64)> = []
+    for i in 0..all.len() / 2 { out.push((all[i * 2], all[i * 2 + 1])) }
+    out
+}
+
+priv fn apart(a: (f64, f64), b: (f64, f64)) -> f64 { ((a.0 - b.0) * (a.0 - b.0) + (a.1 - b.1) * (a.1 - b.1)).sqrt() }
+priv fn off_line(p: (f64, f64), a: (f64, f64), b: (f64, f64)) -> f64 {
+    let n = apart(a, b)
+    if n < 0.001 { return apart(p, a) }
+    ((b.0 - a.0) * (a.1 - p.1) - (a.0 - p.0) * (b.1 - a.1)).abs() / n
+}
+/// Keeps only the corners.
+priv fn corners(p: Vec<(f64, f64)>, slack: f64) -> Vec<(f64, f64)> {
+    if p.len() < 3 { return p.clone() }
+    let most = 0.0
+    let at: u64 = 0
+    for i in 1..p.len() - 1 {
+        let o = off_line(p[i], p[0], p[p.len() - 1])
+        if o > most {
+            most = o
+            at = i
+        }
+    }
+    if most < slack { return [p[0], p[p.len() - 1]] }
+    let first: Vec<(f64, f64)> = []
+    let second: Vec<(f64, f64)> = []
+    for i in 0..p.len() {
+        if i <= at { first.push(p[i]) }
+        if i >= at { second.push(p[i]) }
+    }
+    let out = corners(first, slack)
+    let _ = out.pop() catch { _ => return out }
+    for q in corners(second, slack) { out.push(q) }
+    out
+}
+
+/// What a rough drawing was meant to be: the name of a shape, "line", "arrow", or nothing. Also where a line starts and ends.
+pub fn meant(path: str) -> (str, (f64, f64), (f64, f64)) {
+    let p = numbers(path)
+    let none: (str, (f64, f64), (f64, f64)) = ("", (0.0, 0.0), (0.0, 0.0))
+    if p.len() < 2 { return none }
+    let (x0, y0, x1, y1): (f64, f64, f64, f64) = (1000000.0, 1000000.0, -1000000.0, -1000000.0)
+    let long = 0.0
+    for i in 0..p.len() {
+        x0 = std.num.min(x0, p[i].0)
+        x1 = std.num.max(x1, p[i].0)
+        y0 = std.num.min(y0, p[i].1)
+        y1 = std.num.max(y1, p[i].1)
+        if i > 0 { long += apart(p[i], p[i - 1]) }
+    }
+    let (w, h) = (std.num.max(x1 - x0, 0.001), std.num.max(y1 - y0, 0.001))
+    let size = (w * w + h * h).sqrt()
+    let ends = (p[0], p[p.len() - 1])
+    let open = apart(ends.0, ends.1)
+    if open > size * 0.28 || open > long * 0.2 {
+        let c = corners(p, size * 0.07)
+        if c.len() == 2 { return ("line", c[0], c[1]) }
+        // A long line that turns back at its end is an arrow.
+        if c.len() >= 3 && c.len() <= 6 && apart(c[0], c[1]) > size * 0.6 {
+            let head = true
+            for i in 2..c.len() { if apart(c[i], c[1]) > size * 0.45 { head = false } }
+            if head { return ("arrow", c[0], c[1]) }
+        }
+        return none
+    }
+    // The two halves of a closed line, so that the corners don't depend on where it started.
+    let far: u64 = 0
+    for i in 0..p.len() { if apart(p[i], p[0]) > apart(p[far], p[0]) { far = i } }
+    let turned: Vec<(f64, f64)> = []
+    for i in far..p.len() { turned.push(p[i]) }
+    for i in 0..far + 1 { turned.push(p[i]) }
+    let c = corners(turned, size * 0.065)
+    let _ = c.pop() catch { _ => return none }
+    // Where the line started is not a corner by itself, and two next to each other are one.
+    let i: u64 = 0
+    while i < c.len() && c.len() > 3 {
+        let (before, after) = (c[(i + c.len() - 1) % c.len()], c[(i + 1) % c.len()])
+        if apart(c[i], after) < size * 0.13 || off_line(c[i], before, after) < size * 0.05 { let _ = c.remove(i) catch { _ => return none } } else { i += 1 }
+    }
+    let sum = 0.0
+    for i in 0..p.len() {
+        let q = p[(i + 1) % p.len()]
+        sum += p[i].0 * q.1 - q.0 * p[i].1
+    }
+    let full = sum.abs() / 2.0 / (w * h)
+    let round = 0.0
+    for q in p {
+        let (dx, dy) = ((q.0 - x0) / w * 2.0 - 1.0, (q.1 - y0) / h * 2.0 - 1.0)
+        round += ((dx * dx + dy * dy).sqrt() - 1.0).abs()
+    }
+    round = round / p.len().to_f64()
+    // How far the line is from going straight from corner to corner.
+    let bent = 0.0
+    if c.len() > 2 { for q in p {
+        let near = size
+        for i in 0..c.len() { near = std.num.min(near, off_line(q, c[i], c[(i + 1) % c.len()])) }
+        bent += near / size
+    } }
+    let edgy = c.len() >= 5 && c.len() <= 6 && bent / p.len().to_f64() < 0.011
+    if round < 0.085 && full > 0.68 && !edgy { return ("circle", ends.0, ends.1) }
+    // A heart dips in the middle of its top and ends in a point below.
+    let (dip, low): (f64, f64) = (0.0, 0.0)
+    for q in p { if q.0 > x0 + w * 0.42 && q.0 < x0 + w * 0.58 {
+        if q.1 < y0 + h * 0.55 { dip = std.num.max(dip, (q.1 - y0) / h) }
+        low = std.num.max(low, (q.1 - y0) / h)
+    } }
+    if dip > 0.12 && dip < 0.5 && low > 0.9 && full > 0.5 && full < 0.75 && c.len() < 9 { return ("heart", ends.0, ends.1) }
+    if c.len() >= 8 && full < 0.58 { return ("star5", ends.0, ends.1) }
+    let name = match c.len() {
+        3 => "triangle"
+        4 => if full > 0.74 { "square" } else if full < 0.6 { "diamond" } else { "" }
+        5 => if full > 0.76 { "square" } else { "pentagon" }
+        6 => "hexagon"
+        _ => if round < 0.14 && full > 0.66 { "circle" } else { "" }
+    }
+    (name, ends.0, ends.1)
+}
+
+/// A drawing as a neat layer, or the drawing itself when nobody could tell what it was.
+fn neat(l: Layer) -> Layer {
+    let (name, a, b) = meant(l.path)
+    if name == "" { return l.clone() }
+    if name == "line" || name == "arrow" {
+        let long = apart(a, b)
+        let turn = (b.1 - a.1).atan2(b.0 - a.0) * 57.29577951
+        // Nearly straight is meant to be straight.
+        let snapped = (turn / 45.0).round() * 45.0
+        let (mx, my) = ((a.0 + b.0) / 2.0, (a.1 + b.1) / 2.0)
+        return Layer { kind: "line", shape: if name == "arrow" { "arrow" } else { "" }, x: l.x + mx - l.box_mid(true), y: l.y + my - l.box_mid(false), w: long, h: std.num.max(l.stroke_w * 5.0, 20.0), rot: if (turn - snapped).abs() < 7.0 { snapped } else { turn }, fill: l.stroke, stroke_w: l.stroke_w }
+    }
+    // Nearly as wide as tall is meant to be even.
+    let ratio = l.w / std.num.max(l.h, 1.0)
+    let (w, h) = if ratio > 0.84 && ratio < 1.19 { ((l.w + l.h) / 2.0, (l.w + l.h) / 2.0) } else { (l.w, l.h) }
+    Layer { kind: "shape", shape: name, x: l.x, y: l.y, w, h, fill: 0, stroke: l.stroke, stroke_w: l.stroke_w }
+}
+
+/// The middle of the numbers in the path of a drawing.
+priv fn Layer.box_mid(l: Layer, across: bool) -> f64 {
+    let (lo, hi): (f64, f64) = (1000000.0, -1000000.0)
+    for p in numbers(l.path) {
+        let v = if across { p.0 } else { p.1 }
+        lo = std.num.min(lo, v)
+        hi = std.num.max(hi, v)
+    }
+    (lo + hi) / 2.0
+}
+
+// ---- messages
+
+/// The text that is most likely to change from copy to copy: one that says it's a name, or else the biggest.
+fn Page.slot(p: Page) -> i64 {
+    let (best, most): (i64, f64) = (0, 0.0)
+    for l in p.layers { if l.kind == "text" && !l.hidden {
+        let low = l.text.lower()
+        let points = l.size + if low.contains("name") { 100000.0 } else { 0.0 }
+        if points > most {
+            most = points
+            best = l.id
+        }
+    } }
+    best
+}
+
+fn studio_msg(mut s: State, move msg: Msg, mut cmds: native.Cmds<Msg>) {
+    match move msg {
+        .Wonder(key) => {
+            s.tab = if s.tab == key { "" } else { move key }
+            cmds.haptic(.Select)
+        }
+        .Goal(name) => { if s.goals.contains(name) { s.goals.retain { g => g != name } } else { s.goals.push(move name) } }
+        .EverySize => {
+            if s.goals.is_empty() || s.busy("branch") { return }
+            let all: Vec<Design> = []
+            for (name, w, h) in GOALS { if s.goals.contains(name) && !(w == s.doc.width && h == s.doc.height) {
+                let d = s.doc.fitted(w, h)
+                d.name = "${s.doc.name} $name"
+                all.push(d)
+            } }
+            if all.is_empty() { return }
+            s.ask("branch", std.json.encode(all), "sizes")
+        }
+        .Remix(what) => {
+            s.step()
+            s.turns += 1
+            s.doc.pages[s.page] = s.doc.pages[s.page].remixed(s.doc.width, s.doc.height, s.turns, what)
+            s.push(mut cmds)
+            cmds.haptic(.Success)
+        }
+        .FixIt => { if !s.busy("seen") { s.ask("seen", "[${s.page}]", "") } }
+        .Unpack => {
+            let p = s.doc.pages[s.page].clone()
+            if p.main() is .Some(i) && p.layers[i].clip == "" {
+                if s.busy("unpack") { return }
+                s.progress = 0.0
+                s.ask("unpack", "[${p.layers[i].id}]", "${p.layers[i].id}")
+            } else { s.say("Add a photo of a flyer or a poster first") }
+        }
+        .Alive(how) => {
+            s.step()
+            s.doc.pages[s.page].live = how.clone()
+            if s.doc.pages[s.page].photo != "" && how != "" { s.doc.pages[s.page].photo = "" }
+            s.push(mut cmds)
+            if how != "" { cmds.call("stage", "taste", "[0]") }
+        }
+        .Mock(how) => { if !s.busy("mock") {
+            let tone = s.doc.pages[s.page].color
+            for l in s.doc.pages[s.page].layers { if l.kind == "shape" && l.fill != 0 { tone = l.fill } }
+            s.ask("mock", "[${s.page},\"$how\",$tone]", "")
+        } }
+        .Tidy(on) => {
+            s.tidy = on
+            if on { s.panel = .Draw }
+        }
+        .WatchMade(long) => { if !s.busy("made") {
+            s.progress = 0.0
+            s.ask("made", "[$long]", "")
+        } }
+        .Wrote(body) => { s.sheet = std.json.decode<Sheet>(body) catch { _ => return } }
+        .Letter(how) => cmds.call("stage", "quill", "[\"$how\"]")
+        .Handwrite => { if s.sheet.done < 5 { s.say("Write a few letters first") } else if !s.busy("handwrite") { s.ask("handwrite", "[]", "") } }
+        .Names(t) => { s.names = move t }
+        .Slot(id) => { if s.slots.contains(id) { s.slots.retain { x => x != id } } else { s.slots.push(id) } }
+        .MakeMany => {
+            if s.slots.is_empty() {
+                s.say("Choose the text that changes")
+                return
+            }
+            let pages = s.doc.pages[s.page].many(s.slots, s.names)
+            if pages.is_empty() {
+                s.say("Write your list first, one name on each line")
+                return
+            }
+            if s.busy("branch") { return }
+            cmds.blur()
+            s.ask("branch", "[${std.json.encode(Design { name: "${s.doc.name} for everyone", width: s.doc.width, height: s.doc.height, pages })}]", "many:${rows_of(s.names).len()}")
+        }
+        other => idea_msg(mut s, move other, mut cmds)
+    }
+}
+
+fn studio_answer(mut s: State, ask: Ask, body: str, mut cmds: native.Cmds<Msg>) {
+    match ask.method {
+        "branch" => {
+            cmds.haptic(.Success)
+            s.panel = .None
+            let made = std.json.decode<Vec<str>>(body) catch { _ => [] }
+            if ask.about == "sizes" {
+                s.goals = []
+                s.say(if made.len() == 1 { "Your new design is with the others" } else { "${made.len()} new designs are with the others" })
+            } else if !made.is_empty() {
+                // This one is what was asked for, so it opens.
+                let slug = made[0].clone()
+                s.names = ""
+                leave(mut s, mut cmds)
+                s.ask("open", "[${native.quoted(slug)}]", "")
+                s.say("All done. Save them as pictures or as one PDF")
+            }
+        }
+        "mock" => {
+            let got = std.json.decode<Photo>(body) catch { _ => return }
+            s.step_all()
+            let id: i64 = 0
+            for p in s.doc.pages { if p.id > id { id = p.id } }
+            let crop = cover(s.doc.width, s.doc.height, got.w, got.h)
+            let l = Layer { id: 1, kind: "image", src: got.src.clone(), x: s.doc.width / 2.0, y: s.doc.height / 2.0, w: s.doc.width, h: s.doc.height, crop }
+            s.doc.pages.insert(s.page + 1, Page { id: id + 1, layers: [l] }) catch { _ => return }
+            s.page += 1
+            s.picked = []
+            s.push_all(mut cmds)
+            cmds.haptic(.Success)
+            s.say("It's on a new page")
+        }
+        "seen" => {
+            let seen = std.json.decode<Vec<Under>>(body) catch { _ => return }
+            let (page, did) = s.doc.pages[s.page].fixed(s.doc.width, s.doc.height, seen)
+            if did.is_empty() {
+                s.say("Nothing to fix. It looks lovely")
+                return
+            }
+            s.step()
+            s.doc.pages[s.page] = page
+            s.push(mut cmds)
+            cmds.haptic(.Success)
+            let list = ""
+            for i in 0..did.len() { list = if i == 0 { did[i].clone() } else if i + 1 == did.len() { "$list and ${did[i]}" } else { "$list, ${did[i]}" } }
+            s.say("Fixed $list")
+        }
+        "unpack" => {
+            let got = std.json.decode<Unpacked>(body) catch { _ => return }
+            let id = std.num.parse_i64(ask.about) catch { _ => return }
+            let .Some(i) = s.doc.pages[s.page].find(id) else { return }
+            s.step()
+            let l = s.doc.pages[s.page].layers[i].clone()
+            s.doc.pages[s.page].layers[i].src = got.src.clone()
+            let (pw, ph) = (l.w / l.crop.w, l.h / l.crop.h)
+            let next = s.doc.pages[s.page].next_id()
+            for r in got.rows {
+                let x = l.x + (r.x - l.crop.x) * pw - l.w / 2.0
+                let y = l.y + (r.y - l.crop.y) * ph - l.h / 2.0
+                s.doc.pages[s.page].layers.push(Layer { id: next, kind: "text", text: r.text.clone(), x, y, w: r.w * pw * 1.12, h: r.h * ph * 1.3, size: r.size * pw, bold: r.bold, fill: r.color, font: "inter" })
+                next += 1
+            }
+            s.picked = []
+            s.panel = .None
+            s.push(mut cmds)
+            cmds.haptic(.Success)
+            s.say(if got.rows.len() == 1 { "One text is free now. Tap it to change it" } else { "${got.rows.len()} texts are free now. Tap one to change it" })
+        }
+        "made" => {
+            let got = std.json.decode<Remade>(body) catch { _ => return }
+            let l = Layer { id: 1, kind: "image", src: got.src.clone(), clip: "video", clip_to: got.long, clip_long: got.long, x: got.w / 2.0, y: got.h / 2.0, w: got.w, h: got.h }
+            s.ask("branch", "[${std.json.encode(Design { name: "Making ${s.doc.name}", width: got.w, height: got.h, pages: [Page { layers: [l] }] })}]", "made")
+        }
+        "handwrite" => {
+            s.ask("brand", "[]", "")
+            s.panel = .None
+            cmds.haptic(.Success)
+            s.say("Your handwriting is with the fonts now")
+        }
+        _ => ()
+    }
+}
+
+fn studio_refused(mut s: State, ask: Ask, body: str) {
+    if body == "stopped" {
+        s.say("Stopped. Your design hasn't changed")
+        return
+    }
+    match ask.method {
+        "branch" => s.say("Couldn't make them. Your design hasn't changed")
+        "mock" => s.say("Couldn't make the mockup")
+        "seen" => s.say("Couldn't look at this page")
+        "unpack" => s.say(if body == "nothing" { "Couldn't find any words in this photo" } else { "Couldn't free the words. Your photo hasn't changed" })
+        "made" => s.say(if body.contains("short") { "Make a few more changes first, then there's something to watch" } else { "Couldn't make the film" })
+        "handwrite" => s.say(if body == "few" { "Write a few letters first" } else { "Couldn't make the font" })
+        _ => ()
+    }
+}

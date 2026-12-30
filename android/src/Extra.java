@@ -16,6 +16,7 @@ final class Extra {
             case "Picture": return new Picture(context);
             case "Slide": return new Slide(context, send);
             case "Hue": return new Hue(context, send);
+            case "Quill": return new Quill(context, send);
             case "Tape": return new Tape(context, send);
             case "Cutter": return new Tape.Cutter(context, send);
             case "Lens": return new Lens(context, send);
@@ -32,6 +33,7 @@ final class Extra {
         else if (v instanceof Hue) ((Hue) v).configure(props);
         else if (v instanceof Tape) ((Tape) v).configure(props);
         else if (v instanceof Tape.Cutter) ((Tape.Cutter) v).configure(props);
+        else if (v instanceof Quill) ((Quill) v).configure(props);
         else if (v instanceof Lens) ((Lens) v).configure(props);
         else if (v instanceof Glass) ((Glass) v).configure(props);
         else if (v instanceof Glass.Edge) ((Glass.Edge) v).configure(props);

@@ -275,6 +275,10 @@ fn spell_msg(mut s: State, move msg: Msg, mut cmds: native.Cmds<Msg>) {
             cmds.haptic(.Light)
         }
         .Cast(body) => {
+            if s.panel is .Studio {
+                on(mut s, .Remix("all"), mut cmds)
+                return
+            }
             let got = std.json.decode<Places>(body) catch { _ => return }
             s.step()
             let kind = s.tab.clone()

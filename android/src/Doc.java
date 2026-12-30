@@ -112,6 +112,8 @@ final class Doc {
 
     final float width, height;
     int color, color2;
+    /** How the background moves, or nothing. */
+    final String live;
     float angle;
     final Layer photo;
     final List<Layer> layers = new ArrayList<>();
@@ -119,7 +121,7 @@ final class Doc {
     /** Keeps the old Layer objects, and what was recorded for them, wherever nothing changed. */
     Doc(JSONObject o, float width, float height, Doc old) {
         this.width = width; this.height = height;
-        color = color(o, "color", 0xffffffff); color2 = color(o, "color2", 0); angle = f(o, "angle", 0);
+        color = color(o, "color", 0xffffffff); color2 = color(o, "color2", 0); angle = f(o, "angle", 0); live = o.optString("live");
         String src = o.optString("photo");
         Layer back = null;
         if (!src.isEmpty()) {

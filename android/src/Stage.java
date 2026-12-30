@@ -54,7 +54,20 @@ final class Stage extends View {
         }
         public void onAccuracyChanged(android.hardware.Sensor s, int a) { }
     };
+    // Shaking the phone mixes the design up, but only while it was asked for.
+    private boolean shaky, shaking; private long hit; private int hits; private float way;
+    private final android.hardware.SensorEventListener shake = new android.hardware.SensorEventListener() {
+        public void onSensorChanged(android.hardware.SensorEvent e) {
+            float x = e.values[0], y = e.values[1], z = e.values[2]; float a = Math.abs(x) > Math.abs(y) ? x : y; if (Math.sqrt(x * x + y * y + z * z) < 19 || a * way > 0) return; long now = android.os.SystemClock.uptimeMillis(); if (now - hit < 60) return; if (now - hit > 500) hits = 0; hit = now; way = a; if (++hits < 3) return; hits = -4; tick(); send.send("topCast", "shake", 1);
+        }
+        public void onAccuracyChanged(android.hardware.Sensor s, int a) { }
+    };
+    private void shakes() {
+        boolean want = shaky && isAttachedToWindow() && getWindowVisibility() == VISIBLE; if (want == shaking) return; if (sensors == null) sensors = getContext().getSystemService(android.hardware.SensorManager.class); if (sensors == null) return; shaking = want;
+        if (!want) { sensors.unregisterListener(shake); return; } android.hardware.Sensor s = sensors.getDefaultSensor(android.hardware.Sensor.TYPE_ACCELEROMETER); if (s != null) sensors.registerListener(shake, s, android.hardware.SensorManager.SENSOR_DELAY_GAME);
+    }
     void tilts() {
+        shakes();
         boolean want = isAttachedToWindow() && getWindowVisibility() == VISIBLE; if (want) { want = false; if (doc != null) for (Doc.Layer l : doc.layers) if (!l.hidden && l.spell("foil") != null) want = true; } if (want == tilting) return; tilting = want;
         if (sensors == null) sensors = getContext().getSystemService(android.hardware.SensorManager.class); if (sensors == null) return; if (!want) { sensors.unregisterListener(tilt); return; }
         android.hardware.Sensor s = sensors.getDefaultSensor(android.hardware.Sensor.TYPE_GRAVITY); if (s == null) s = sensors.getDefaultSensor(android.hardware.Sensor.TYPE_ACCELEROMETER); rested = false; if (s != null) sensors.registerListener(tilt, s, android.hardware.SensorManager.SENSOR_DELAY_UI);
@@ -69,6 +82,7 @@ final class Stage extends View {
         float t = real(p, "above", 0) * dp, b = real(p, "below", 0) * dp;
         boolean moved = t != insetTop || b != insetBottom;
         insetTop = t; insetBottom = b;
+        shaky = Boolean.TRUE.equals(p.get("shaky")); shakes();
         Object ids = p.get("picked");
         if (ids instanceof JSONArray && drag == null) {
             Set<Long> now = new LinkedHashSet<>();
@@ -237,7 +251,7 @@ final class Stage extends View {
         try { Bitmap b = Bitmap.createBitmap(Math.max(1, Math.round(doc.width * k)), Math.max(1, Math.round(doc.height * k)), Bitmap.Config.ARGB_8888); Canvas c = new Canvas(b); c.scale(b.getWidth() / doc.width, b.getHeight() / doc.height); painter.time = end; painter.page(c, doc, false); before = b; } catch (OutOfMemoryError e) { before = null; }
     }
     private void page(Canvas c) {
-        if (Build.VERSION.SDK_INT >= 29 && c.isHardwareAccelerated()) {
+        if (Build.VERSION.SDK_INT >= 29 && c.isHardwareAccelerated() && (doc.live.isEmpty() || painter.time < 0)) {
             if (back == null || !((RenderNode) back).hasDisplayList()) {
                 RenderNode n = new RenderNode("back");
                 n.setPosition(0, 0, (int) Math.ceil(doc.width), (int) Math.ceil(doc.height));

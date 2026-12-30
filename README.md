@@ -20,6 +20,8 @@ Written in [Blood](https://blood-lang.org) with [Blood Native](https://github.co
 - **Sharpen** small photos, clean up a voice, turn one photo into a sticker pack, or make a photo explode into layers.
 - **Magic**: drag lamps through a photo, change the sky, let water flow, let it rain behind people, steal the look of another photo, pull and stretch it, print words onto folds, make things shine and turn in 3D, and find and hide faces and numbers.
 - **Magic for videos**: ghost trails, time slices, one color that stays, copies of whoever is in it, slow motion with new frames, words pinned to things, loops, match cuts, wide to tall, cutting by tapping words, and a reel that cuts itself to the beat.
+- **Magic for sounds**: eight voices that read your words aloud, songs taken apart into vocals, drums, bass and the rest, a hummed tune played on a real instrument, and sounds for everything that moves.
+- **Magic for the whole page**: one design in every size, remixing by shaking the phone, fixing contrast, margins and alignment, words in a photo made editable, backgrounds that move, mockups, rough sketches made neat, your handwriting as a font, a page for every name on a list, and a film of how it was made.
 - **Ideas and a camera**: write down scenes, start the video from them, and film with a timer and words that roll by.
 - **Doodles that draw themselves**, photo frames and text styles of your own.
 - **Uploads, folders and a brand kit** with your colours, fonts and logos.

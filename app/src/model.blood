@@ -132,6 +132,8 @@ pub struct Page {
     photo_w: f64 = 1.0
     photo_h: f64 = 1.0
     photo_dim: f64 = 0.0
+    /// How the background moves by itself.
+    @std.Json(omit_empty) live: str = ""
     /// How long the page stays in a film. Zero lets its longest clip decide.
     seconds: f64 = 0.0
     /// How it comes in after the page before.
@@ -191,6 +193,7 @@ pub fn Design.long(d: Design) -> f64 {
 pub fn Layer.alive(l: Layer) -> bool { !l.hidden && (l.clip != "" || l.enter != "" || l.sway != "" || l.starts > 0.0 || l.ends > 0.0 || !l.keys.is_empty() || l.stirs()) }
 
 pub fn Page.moves(p: Page) -> bool {
+    if p.live != "" && p.photo == "" { return true }
     for l in p.layers { if l.alive() { return true } }
     false
 }

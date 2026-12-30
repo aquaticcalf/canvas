@@ -59,7 +59,7 @@ final class Reel {
     }
 
     boolean moves() { for (Doc d : pages) if (moves(d)) return true; return false; }
-    static boolean moves(Doc d) { for (Doc.Layer l : d.layers) if (!l.hidden && l.alive()) return true; return false; }
+    static boolean moves(Doc d) { if (!d.live.isEmpty() && d.photo == null) return true; for (Doc.Layer l : d.layers) if (!l.hidden && l.alive()) return true; return false; }
     boolean sounds() { return !tracks(false).isEmpty(); }
 
     List<Sounds.Track> tracks(boolean wait) {

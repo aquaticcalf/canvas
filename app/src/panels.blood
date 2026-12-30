@@ -29,6 +29,9 @@ fn panel_height(s: State, env: native.Env) -> f32 {
         .Spells => spells_height(s, env)
         .Words => 360.0
         .Speak => tile_height(env) + S + PICKS + TARGET
+        .Studio => studio_height(s, env)
+        .Hand => SHEET + TARGET + S + TARGET
+        .Bulk => PICKS + 132.0 + S + TARGET
         .Pages => PAGE + S + TARGET
         .Draw => TOOL + S + TARGET
         .Brush => PICKS + SLIDER + EDGES
@@ -46,6 +49,7 @@ fn panel_height(s: State, env: native.Env) -> f32 {
 /// A row of chips and the space below it.
 const PICKS: f32 = 48.0
 const HUE: f32 = 208.0
+const SHEET: f32 = 260.0
 const PAGE: f32 = 120.0
 
 priv fn name_of(p: Panel) -> str {
@@ -64,6 +68,9 @@ priv fn name_of(p: Panel) -> str {
         .Spells => "Magic"
         .Words => "Edit by words"
         .Speak => "Read aloud"
+        .Studio => "Magic"
+        .Hand => "My handwriting"
+        .Bulk => "Make many"
         .Motion => "Animate"
         .Stickers => "WhatsApp stickers"
         .Draw => "Draw"
@@ -152,6 +159,9 @@ fn panel(s: State, mut v: native.View<Msg>, look: Look, tall: f32) {
                 .Spells => spells(s, l, mut v, look)
                 .Words => words_of(s, mut v, look)
                 .Speak => speak(s, mut v, look)
+                .Studio => wonders(s, mut v, look)
+                .Hand => hand(s, mut v, look)
+                .Bulk => bulk(s, mut v, look)
                 .Motion => motion(s, l, mut v, look)
                 .Brush => brush(s, mut v, look)
                 .Export => export(s, mut v, look)
@@ -450,6 +460,8 @@ priv fn drawing(s: State, mut v: native.View<Msg>, look: Look) {
         v.col("thick", native.Style { flex: 1.0, padding_x: S }) { mut v => slide(mut v, "thick", "Size", s.thick, 2.0, 80.0, 14.0, 1.0, "", look) }
     } }
     v.strip("inks", native.Style { padding_x: M, height: TARGET + S, padding_top: S }, BARE) { mut v => {
+        chip(mut v, "tidy", "Neat shapes", s.tidy, look, .Tidy(!s.tidy))
+        v.space("then", native.Style { width: S })
         for i in 0..COLORS.len() { swatch(mut v, "i$i", "#${hex(wide(COLORS[i]))}", tone(wide(COLORS[i])), wide(COLORS[i]) == s.ink, look, .Ink(wide(COLORS[i]))) }
     } }
 }

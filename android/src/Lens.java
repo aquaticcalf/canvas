@@ -143,7 +143,7 @@ final class Lens extends FrameLayout implements TextureView.SurfaceTextureListen
     /** Words that roll by close to the camera, so the eyes stay on it. Drag to go back or ahead. Also the big numbers of the timer. */
     private final class Reader extends View {
         private final TextPaint ink = new TextPaint(Paint.ANTI_ALIAS_FLAG); private final Paint shade = new Paint(); private StaticLayout words; private String text = ""; private int pace = 150, count; private float at, held; private long last; private boolean rolls;
-        Reader(Context c) { super(c); ink.setColor(0xffffffff); ink.setTextSize(27 * dp); ink.setTypeface(Art.face("figtree", 700, false)); }
+        Reader(Context c) { super(c); ink.setColor(0xffffffff); ink.setTextSize(27 * dp); ink.setTypeface(Art.face("inter", 700, false)); }
         void set(String t, int p) { pace = p; if (t.equals(text)) return; text = t; words = null; at = 0; setContentDescription(t.isEmpty() ? null : "Words to read: " + t); setImportantForAccessibility(t.isEmpty() ? IMPORTANT_FOR_ACCESSIBILITY_NO : IMPORTANT_FOR_ACCESSIBILITY_YES); invalidate(); }
         void count(int n) { count = n; invalidate(); if (n > 0) announceForAccessibility(String.valueOf(n)); }
         void roll() { rolls = true; last = SystemClock.uptimeMillis(); invalidate(); }

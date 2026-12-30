@@ -1,5 +1,5 @@
 diff --git a/standalone/android/src/dev/bloodnative/tour/MainActivity.java b/standalone/android/src/dev/bloodnative/tour/MainActivity.java
-index 96a10f1..bd649af 100644
+index 96a10f1..9cbdbed 100644
 --- a/standalone/android/src/dev/bloodnative/tour/MainActivity.java
 +++ b/standalone/android/src/dev/bloodnative/tour/MainActivity.java
 @@ -38,6 +38,7 @@ public final class MainActivity extends Activity {
@@ -28,7 +28,7 @@ index 96a10f1..bd649af 100644
 +    @SuppressWarnings("deprecation")
 +    private void dress() {
 +        boolean dark = (getResources().getConfiguration().uiMode & android.content.res.Configuration.UI_MODE_NIGHT_MASK) == android.content.res.Configuration.UI_MODE_NIGHT_YES;
-+        root.setBackgroundColor(dark ? 0xff0a1319 : 0xfff5f8fa);
++        root.setBackgroundColor(dark ? 0xff000000 : 0xfff2f2f7);
 +        getWindow().setStatusBarColor(0);
 +        getWindow().setNavigationBarColor(0);
 +        if (Build.VERSION.SDK_INT >= 29) getWindow().setNavigationBarContrastEnforced(false);
@@ -76,7 +76,7 @@ index 96a10f1..bd649af 100644
                      if (imageOps.call(token,name,method,args)) return;
                      if (audio.call(token,name,method,args)) return;
 diff --git a/standalone/android/src/dev/bloodnative/tour/Renderer.java b/standalone/android/src/dev/bloodnative/tour/Renderer.java
-index ed716b4..7ec2e82 100644
+index ed716b4..c88cc8c 100644
 --- a/standalone/android/src/dev/bloodnative/tour/Renderer.java
 +++ b/standalone/android/src/dev/bloodnative/tour/Renderer.java
 @@ -84,6 +84,37 @@ final class Renderer {
@@ -148,7 +148,7 @@ index ed716b4..7ec2e82 100644
          void set(String text,int start,int end) {
              internal = true;
              if (!text.contentEquals(getText())) setText(text);
-@@ -177,11 +220,50 @@ final class Renderer {
+@@ -177,11 +220,44 @@ final class Renderer {
          }
      }
  
@@ -184,14 +184,8 @@ index ed716b4..7ec2e82 100644
          if (n.kind.equals("ScrollView")) return new ScrollView(context) {
 +            @Override protected void measureChild(View child,int w,int h) { exactly(child); }
 +            @Override protected void measureChildWithMargins(View child,int w,int usedW,int h,int usedH) { exactly(child); }
-+            private final Paint edge = new Paint();
 +            @Override protected void dispatchDraw(Canvas c) {
 +                window(this,c,() -> super.dispatchDraw(c));
-+                // A thin line grows in as soon as something has gone under the edge above.
-+                float under = Math.min(1,getScrollY()/(12*density));
-+                if (under <= 0) return;
-+                edge.setColor(Math.round(under*0x38)<<24|0x7f95a3);
-+                c.drawRect(0,getScrollY(),getWidth(),getScrollY()+Math.max(1,density),edge);
 +            }
              @Override public boolean onInterceptTouchEvent(MotionEvent e) {
 -                boolean handled = super.onInterceptTouchEvent(e);
@@ -200,13 +194,19 @@ index ed716b4..7ec2e82 100644
                  if (handled || e.getActionMasked() == MotionEvent.ACTION_DOWN) drag.track(e,e.getY(),true);
                  return handled;
              }
-@@ -191,8 +273,12 @@ final class Renderer {
+@@ -191,8 +267,18 @@ final class Renderer {
              }
          };
          return new HorizontalScrollView(context) {
 +            @Override protected void measureChild(View child,int w,int h) { exactly(child); }
 +            @Override protected void measureChildWithMargins(View child,int w,int usedW,int h,int usedH) { exactly(child); }
 +            @Override protected void dispatchDraw(Canvas c) { window(this,c,() -> super.dispatchDraw(c)); }
++            // On a bar with round ends, what rolls out of view fades away instead of being cut by the curve.
++            @Override protected void onLayout(boolean changed,int l,int t,int r,int b) {
++                super.onLayout(changed,l,t,r,b);
++                boolean soft = getParent() instanceof View && ((View)getParent()).getClipToOutline();
++                if (soft != isHorizontalFadingEdgeEnabled()) { setHorizontalFadingEdgeEnabled(soft); setFadingEdgeLength(Math.round(28*density)); }
++            }
              @Override public boolean onInterceptTouchEvent(MotionEvent e) {
 -                boolean handled = super.onInterceptTouchEvent(e);
 +                int to = way.of(e,slop);
@@ -314,8 +314,9 @@ index ed716b4..7ec2e82 100644
 +        if (Extra.update(v,props)) return;
          if (v instanceof TextureView) {
              v.setClipToOutline(false);
-         } else if (props.containsKey("backgroundColor") || props.containsKey("borderWidth") || props.containsKey("experimental_backgroundImage")) {
+-        } else if (props.containsKey("backgroundColor") || props.containsKey("borderWidth") || props.containsKey("experimental_backgroundImage")) {
 -            GradientDrawable bg = new GradientDrawable();
++        } else if (props.containsKey("backgroundColor") || props.containsKey("borderWidth") || props.containsKey("experimental_backgroundImage") || (props.containsKey("borderRadius") || props.containsKey("borderTopLeftRadius")) && "hidden".equals(props.get("overflow"))) {
 +            Shade bg = new Shade();
              bg.setColor(num(n,"backgroundColor",Color.TRANSPARENT));
              bg.setStroke(px(dp(n,"borderWidth",0)),num(n,"borderColor",Color.TRANSPARENT));
@@ -348,7 +349,7 @@ index ed716b4..7ec2e82 100644
              String font = str(n,"fontFamily");
              Typeface face = font.contains("Anton") ? anton : font.contains("mono") ? Typeface.MONOSPACE : Typeface.DEFAULT;
 +            String tone = str(n,"fontWeight");
-+            if (face == Typeface.DEFAULT) face = Art.face(font.isEmpty() ? "figtree" : font,tone.matches("[1-9]00") ? Integer.parseInt(tone) : 400,"italic".equals(props.get("fontStyle")));
++            if (face == Typeface.DEFAULT) face = Art.face(font.isEmpty() ? "inter" : font,tone.matches("[1-9]00") ? Integer.parseInt(tone) : 400,"italic".equals(props.get("fontStyle")));
              String weight = str(n,"fontWeight");
 -            if (weight.matches("[1-9]00") && face != anton) face = Typeface.create(face,Integer.parseInt(weight),false);
 +            if (weight.matches("[1-9]00") && face == Typeface.MONOSPACE) face = Typeface.create(face,Integer.parseInt(weight),false);
@@ -382,7 +383,7 @@ index ed716b4..7ec2e82 100644
          live.remove(id);
          frames.remove(id);
 diff --git a/standalone/host/package.blood b/standalone/host/package.blood
-index 7b34727..b131fcc 100644
+index 7b34727..73ad96c 100644
 --- a/standalone/host/package.blood
 +++ b/standalone/host/package.blood
 @@ -4,5 +4,5 @@ Package {

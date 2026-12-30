@@ -1,6 +1,7 @@
 namespace app
 
-const TOOLS: f32 = 72.0
+/// Room between the bars that float over the page.
+const AIR: f32 = M
 
 priv fn mode(s: State) -> str {
     match s.panel {
@@ -15,10 +16,10 @@ priv fn mode(s: State) -> str {
 fn editor(s: State, mut v: native.View<Msg>, look: Look) {
     let top = v.env.top + BAR
     let open = s.panel != .None
-    let tall = if open { panel_height(s, v.env) } else { TOOLS + v.env.bottom }
+    let tall = if open { panel_height(s, v.env) + S } else { dock(v.env) + AIR + TARGET + S }
     let ids = std.json.encode(s.picked)
     let pen = if s.panel is .Brush { s.brush.clone() } else { s.pen.clone() }
-    v.native("stage", "Stage", "{\"mode\":\"${mode(s)}\",\"picked\":$ids,\"pen\":\"$pen\",\"ink\":${s.ink},\"thick\":${s.real_thick()},\"above\":${top + if !open && noting(s) { ROW + S } else { 0.0 }},\"below\":${tall + if open { 0.0 } else { TARGET + S }},\"backdrop\":${look.desk.argb},\"accent\":${look.act.argb}}", native.Style { flex: 1.0 }) { mut v => {
+    v.native("stage", "Stage", "{\"mode\":\"${mode(s)}\",\"picked\":$ids,\"pen\":\"$pen\",\"ink\":${s.ink},\"thick\":${s.real_thick()},\"above\":${top + if !open && noting(s) { ROW + S + XS } else { 0.0 }},\"below\":$tall,\"backdrop\":${look.desk.argb},\"accent\":${look.act.argb}}", native.Style { flex: 1.0 }) { mut v => {
         v.label("Page ${s.page + 1}")
         v.on_event("onPicked") { move e => .Pick(ids_of(e.body)) }
         v.on_event("onMoved") { move e => .Moved(e.body.clone()) }
@@ -33,34 +34,38 @@ fn editor(s: State, mut v: native.View<Msg>, look: Look) {
         v.on_event("onProgress") { move e => .Progress(part_of(e.body)) }
         v.on_event("onBrushed") { move e => .Brushed(e.body.clone()) }
     } }
-    v.row("top", native.Style { position: .Absolute, left: 0.0, right: 0.0, top: 0.0, height: top, padding_top: v.env.top, padding_right: S, align: .Center, background: look.surface }) { mut v => {
-        v.space("edge", native.Style { position: .Absolute, left: 0.0, right: 0.0, bottom: 0.0, height: 1.0, background: look.line })
-        let cropping = s.panel is .Crop
-        round(mut v, "home", "arrow-left", if cropping { "Done cropping" } else { "Back to your designs" }, look.ink, if cropping { .Cropped } else { .Leave })
-        maybe(mut v, "undo", "undo-2", "Undo", !s.undo.is_empty(), look, .Undo)
-        maybe(mut v, "redo", "redo-2", "Redo", !s.redo.is_empty(), look, .Redo)
-        v.col("name", native.Style { flex: 1.0, height: TARGET, justify: .Center, align: .Center, padding_x: XS, press_opacity: 0.5 }) { mut v => {
+    // What slides under the bar fades away, so that the bar can be read.
+    // The crop view is dark, and has nothing under the bar.
+    let cropping = s.panel is .Crop
+    if !cropping { v.space("fade", native.Style { position: .Absolute, left: 0.0, right: 0.0, top: 0.0, height: top + L, background: look.desk, gradient_to: look.desk.fade(0.0), gradient_angle: 180.0 }) }
+    v.row("top", native.Style { position: .Absolute, left: 0.0, right: 0.0, top: v.env.top, height: BAR, padding_x: M, gap: S, align: .Center }) { mut v => {
+        drop_of(mut v, "home", "chevron-left", if cropping { "Done cropping" } else { "Back to your designs" }, look.ink, look, if cropping { .Cropped } else { .Leave })
+        pane(mut v, "past", look) { mut v => {
+            maybe(mut v, "undo", "undo-2", "Undo", !s.undo.is_empty(), look, .Undo)
+            maybe(mut v, "redo", "redo-2", "Redo", !s.redo.is_empty(), look, .Redo)
+        } }
+        if cropping { v.space("name", native.Style { flex: 1.0 }) }
+        else { v.row("name", native.Style { flex: 1.0, height: BAR, align: .Center, justify: .Center, gap: 2.0, press_opacity: 0.5 }) { mut v => {
             v.on_press(.Show(.Rename))
             v.label("Rename ${s.doc.name}")
-            say(mut v, "text", s.doc.name, .Label, look.soft)
-        } }
-        round(mut v, "layers", "layers", "Layers", if s.panel is .Layers { look.act } else { look.ink }, .Show(.Layers))
-        v.col("share", native.Style { width: TARGET, height: 40.0, radius: R_CONTROL, align: .Center, justify: .Center, background: look.act, press_scale: 0.94, press_area: XS }) { mut v => {
-            v.on_press(.Show(.Export))
-            v.label("Save or share")
-            icon(mut v, "icon", "share", 20.0, look.on_act)
-        } }
+            // On a narrow phone the name takes two smaller lines.
+            let narrow = v.env.width < 380.0
+            v.lines("text", s.doc.name, if narrow { 2 } else { 1 }, native.Style { shrink: 1.0, text_align: .Center, ..words(mut v, if narrow { .Label } else { .Heading }, look.ink) })
+            if !narrow { icon(mut v, "go", "chevron-down", 16.0, look.soft) }
+        } } }
+        prime(mut v, "share", "share", "Save or share", look, .Show(.Export))
     } }
     if !open {
         noted(s, mut v, top, look)
         pill(s, mut v, look)
         toolbar(s, mut v, look)
     } else {
-        panel(s, mut v, look, tall)
+        panel(s, mut v, look.raised(), tall - S)
     }
     for what in ["cutout", "export", "auto", "sticker", "use", "sound", "talk", "beats", "key", "captions", "clean", "sharpen", "depth", "behind", "pack_from", "follow", "filmed"] {
         if s.busy(what) {
-            v.col("busy", native.Style { position: .Absolute, left: 0.0, right: 0.0, top: top + M, align: .Center }) { mut v => v.row("pill", native.Style { padding_left: L, padding_right: if films(s, what) { 0.0 } else { L }, gap: S, ..float_of(look) }) { mut v => {
+            v.col("busy", native.Style { position: .Absolute, left: 0.0, right: 0.0, top: top + S, align: .Center }) { mut v => v.row("pill", native.Style { height: TARGET, padding_left: L, padding_right: if films(s, what) { 0.0 } else { L + XS }, gap: S, align: .Center }) { mut v => {
+                glass(mut v, TARGET / 2.0, look)
                 v.spinner("spin", look.act)
                 say(mut v, "text", doing(s, what), .Label, look.ink)
                 if films(s, what) { round(mut v, "stop", "x", "Stop", look.ink, .StopFilm) }
@@ -107,11 +112,11 @@ priv fn id_of(body: str) -> i64 {
 
 /// What floats above the tools: quick actions for what is chosen, or which page this is.
 priv fn pill(s: State, mut v: native.View<Msg>, look: Look) {
-    v.row("float", native.Style { position: .Absolute, left: 0.0, right: 0.0, bottom: TOOLS + v.env.bottom + S, justify: .Center }) { mut v => {
-        v.row("pill", float_of(look)) { mut v => {
+    v.row("float", native.Style { position: .Absolute, left: 0.0, right: 0.0, bottom: dock(v.env) + AIR, padding_x: L, gap: S, justify: .Center }) { mut v => {
+        pane(mut v, "pill", look) { mut v => {
             if s.playing {
                 round(mut v, "play", "pause", "Pause", look.act, .Play)
-                v.col("now", native.Style { padding_right: L }) { mut v => say(mut v, "text", "Page ${s.page + 1} of ${s.doc.pages.len()}", .Label, look.ink) }
+                v.col("now", native.Style { padding_right: L + XS }) { mut v => say(mut v, "text", "Page ${s.page + 1} of ${s.doc.pages.len()}", .Label, look.ink) }
             } else if s.picked.is_empty() {
                 if s.doc.moves() || !s.doc.sounds.is_empty() { round(mut v, "play", "play", "Play", look.ink, .Play) }
                 if s.page > 0 { round(mut v, "before", "chevron-left", "Page before", look.ink, .PageTo(s.page - 1)) }
@@ -125,17 +130,23 @@ priv fn pill(s: State, mut v: native.View<Msg>, look: Look) {
                 round(mut v, "more", "ellipsis", "More", look.ink, .Show(.More))
             }
         } }
+        if !s.playing { drop_of(mut v, "layers", "layers", "Layers", look.ink, look, .Show(.Layers)) }
     } }
 }
 
 priv fn toolbar(s: State, mut v: native.View<Msg>, look: Look) {
     let kind = s.kind()
-    foot(mut v, "tools", TOOLS, look) { mut v => {
-        if kind != "" {
-            round(mut v, "done", "chevron-down", "Done with this layer", look.ink, .Pick([]))
-            v.space("part", native.Style { width: 1.0, height: XXL, background: look.line })
-        }
-        v.col("room", native.Style { flex: 1.0 }) { mut v => v.strip("strip-$kind", native.Style { height: TOOLS, padding_x: XS, align: .Center }, BARE) { mut v => {
+    let side = std.num.max((v.env.width - COLUMN) / 2.0, M)
+    v.row("tools", native.Style { position: .Absolute, left: side, right: side, bottom: std.num.max(v.env.bottom, M), height: DOCK, gap: S, align: .Center }) { mut v => {
+        if kind != "" { v.col("done", native.Style { width: DOCK, height: DOCK, align: .Center, justify: .Center, press_scale: 0.94 }) { mut v => {
+            v.on_press(.Pick([]))
+            v.label("Done with this layer")
+            glass(mut v, DOCK / 2.0, look)
+            icon(mut v, "icon", "check", 25.0, look.act)
+        } } }
+        v.col("room", native.Style { flex: 1.0, height: DOCK }) { mut v => {
+            glass(mut v, DOCK / 2.0, look)
+            v.col("clip", native.Style { height: DOCK, radius: DOCK / 2.0, overflow: .Hidden }) { mut v => v.strip("strip-$kind", native.Style { height: DOCK, margin_x: S, padding_x: XS, align: .Center }, BARE) { mut v => {
             let l = s.layer()
             match kind {
                 "" => {
@@ -197,7 +208,8 @@ priv fn toolbar(s: State, mut v: native.View<Msg>, look: Look) {
                     after(l, mut v, look)
                 }
             }
-        } } }
+            } } }
+        } }
     } }
 }
 

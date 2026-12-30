@@ -58,7 +58,7 @@ final class Tape extends View {
         double now = Player.time(), left = now - w / 2 / scale, right = now + w / 2 / scale;
         // The ruler takes the first step that leaves room for its words.
         double step = 1; for (double s : new double[]{.5, 1, 2, 5, 10, 15, 30, 60, 120, 300}) { step = s; if (s * scale > 52 * dp) break; }
-        paint.setTypeface(Art.face("figtree", 500, false)); paint.setTextSize(11 * dp); paint.setTextAlign(Paint.Align.CENTER); paint.setStyle(Paint.Style.FILL);
+        paint.setTypeface(Art.face("inter", 500, false)); paint.setTextSize(11 * dp); paint.setTextAlign(Paint.Align.CENTER); paint.setStyle(Paint.Style.FILL);
         for (double t = Math.max(0, Math.floor(left / step) * step); t <= right; t += step) { paint.setColor(soft); c.drawText(time(t, step < 1), x(t), 14 * dp, paint); }
         for (int i = 0; i < r.pages.size(); i++) {
             double end = r.starts[i + 1]; if (pageLong >= 0 && chosen.equals("page") && chosenId == i) end = r.starts[i] + pageLong;
@@ -110,7 +110,7 @@ final class Tape extends View {
             }
         }
         JSONArray beats = b.o.optJSONArray("beats"); if (beats != null) { paint.setColor(night); for (int i = 0; i < beats.length(); i++) { double t = beats.optDouble(i); if (t < b.from || t >= b.to) continue; float x = a - dp + (float) ((t - b.from) * scale); if (x > -4 * dp && x < getWidth()) c.drawCircle(x, y + tall - 4 * dp, 1.8f * dp, paint); } }
-        paint.setColor(night); paint.setTypeface(Art.face("figtree", 600, false)); paint.setTextSize(11 * dp); paint.setTextAlign(Paint.Align.LEFT);
+        paint.setColor(night); paint.setTypeface(Art.face("inter", 600, false)); paint.setTextSize(11 * dp); paint.setTextAlign(Paint.Align.LEFT);
         c.drawText(b.name, Math.max(a + 8 * dp, Math.min(8 * dp, e - 40 * dp)), y + 12.5f * dp, paint);
         c.restore();
     }
@@ -217,7 +217,7 @@ final class Tape extends View {
             if (m != null) { c.save(); c.clipPath(path); c.drawBitmap(m, null, box, paint); paint.setColor(0x99000000); c.drawRect(0, top, a, top + h, paint); c.drawRect(b, top, getWidth(), top + h, paint); c.restore(); }
             paint.setStyle(Paint.Style.STROKE); paint.setStrokeWidth(3 * dp); paint.setColor(act); box.set(a, top + 1.5f * dp, b, top + h - 1.5f * dp); c.drawRoundRect(box, 8 * dp, 8 * dp, paint); paint.setStyle(Paint.Style.FILL);
             for (float x : new float[]{a, b}) { paint.setColor(act); box.set(x - 7 * dp, top, x + 7 * dp, top + h); c.drawRoundRect(box, 6 * dp, 6 * dp, paint); paint.setColor(onAct); box.set(x - dp, top + h * .3f, x + dp, top + h * .7f); c.drawRoundRect(box, dp, dp, paint); }
-            paint.setTypeface(Art.face("figtree", 600, false)); paint.setTextSize(12 * dp); paint.setColor(ink); paint.setTextAlign(Paint.Align.LEFT);
+            paint.setTypeface(Art.face("inter", 600, false)); paint.setTextSize(12 * dp); paint.setColor(ink); paint.setTextAlign(Paint.Align.LEFT);
             String words = seconds(to - from) + " of " + seconds(full); c.drawText(words, 16 * dp, 12 * dp, paint);
         }
         static String seconds(double t) { return t >= 60 ? time(t, false) : String.format(Locale.getDefault(), "%.1f s", t); }

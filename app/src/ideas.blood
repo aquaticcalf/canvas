@@ -29,23 +29,23 @@ priv fn State.wrote(mut s: State) {
 
 fn ideas(s: State, mut v: native.View<Msg>, look: Look) {
     v.col("ideas", native.Style { flex: 1.0, background: look.ground }) { mut v => {
-        under(mut v, "Ideas", "Back to your designs", look) { mut v => () }
-        v.row("new", native.Style { padding_x: L, padding_bottom: M }) { mut v => button(mut v, "add", "lightbulb", "New idea", .Main, look, .IdeaOpen("")) }
-        v.scroll("list", native.Style { flex: 1.0, padding_bottom: v.env.bottom + XL }) { mut v => {
-            if s.ideas.is_empty() { nothing(mut v, "calf", "What will you make?", "Write down an idea, list its scenes, then film them one by one.", look) }
-            for i in s.ideas {
-                v.row("i-${i.id}", native.Style { min_height: ROW, padding_left: L, padding_right: XS, gap: L, align: .Center, press_background: look.well }) { mut v => {
+        v.scroll("list", native.Style { flex: 1.0, padding_top: below(v.env, true), padding_bottom: v.env.bottom + XL }) { mut v => {
+            if s.ideas.is_empty() { nothing(mut v, "lightbulb", "What will you make?", "Write down an idea, list its scenes, then film them one by one.", look) }
+            else { group(mut v, "all", look) { mut v => { for i in s.ideas {
+                v.row("i-${i.id}", native.Style { min_height: ROW + S, padding_left: L, padding_right: XS, gap: M, align: .Center, press_background: look.well }) { mut v => {
                     v.on_press(.IdeaOpen(i.id.clone()))
                     v.label("${i.name}, idea")
+                    hair(mut v, L + 24.0 + M, look)
                     icon(mut v, "icon", if i.scenes.is_empty() { "lightbulb" } else { "clapperboard" }, 24.0, look.act)
                     v.col("words", native.Style { flex: 1.0, padding_y: S }) { mut v => {
-                        say(mut v, "name", i.name, .Strong, look.ink)
+                        say(mut v, "name", i.name, .Body, look.ink)
                         say(mut v, "note", about(i), .Note, look.soft)
                     } }
                     round(mut v, "drop", "trash", "Delete ${i.name}", look.soft, .IdeaDrop(i.id.clone()))
                 } }
-            }
+            } } } }
         } }
+        top_of(mut v, "Ideas", true, look, { mut v => back(mut v, "Back to your designs", look) }) { mut v => prime(mut v, "add", "plus", "New idea", look, .IdeaOpen("")) }
     } }
 }
 
@@ -61,8 +61,7 @@ fn secs(t: f64) -> str { if t == t.to_i64().to_f64() { "${t.to_i64()} s" } else 
 fn idea(s: State, mut v: native.View<Msg>, look: Look) {
     v.after("keep-${s.idea_turn}", 900.0, .IdeaKeep)
     v.col("idea", native.Style { flex: 1.0, background: look.ground }) { mut v => {
-        under(mut v, "Idea", "Back to your ideas", look) { mut v => () }
-        v.scroll("page", native.Style { flex: 1.0, padding_bottom: L }) { mut v => {
+        v.scroll("page", native.Style { flex: 1.0, padding_top: below(v.env, false) + S, padding_bottom: L }) { mut v => {
             let one = native.Style { margin_x: L, ..typed(mut v, look) }
             v.field("name", s.idea.name, native.Field { placeholder: "What is it called?", return_key: .Next, tint: look.act, max_length: 60, placeholder_color: look.soft }, one) { move t => .IdeaName(t) }
             v.space("gap", native.Style { height: M })
@@ -71,8 +70,9 @@ fn idea(s: State, mut v: native.View<Msg>, look: Look) {
             v.space("gap2", native.Style { height: XL })
             legend(mut v, "scenes", if s.idea.scenes.is_empty() { "Scenes" } else { "Scenes, ${secs(s.idea.long())} in all" }, look)
             for k in 0..s.idea.scenes.len() { scene(mut v, k, s.idea.scenes.len(), s.idea.scenes[k], look) }
-            entry(mut v, "more", "plus", "Add a scene", look, .SceneAdd)
+            group(mut v, "more", look) { mut v => entry(mut v, "more", "plus", "Add a scene", look, .SceneAdd) }
         } }
+        top_of(mut v, "Idea", false, look, { mut v => back(mut v, "Back to your ideas", look) }) { _ => () }
         v.row("go", native.Style { padding_x: L, padding_top: S, padding_bottom: std.num.max(v.env.bottom, v.env.keyboard) + M }) { mut v => {
             button(mut v, "make", "clapperboard", "Start the video", if s.idea.empty() { .Off } else { .Main }, look, if s.idea.empty() { .Toast("Write something down first") } else { .Story })
         } }
@@ -80,16 +80,16 @@ fn idea(s: State, mut v: native.View<Msg>, look: Look) {
 }
 
 priv fn scene(mut v: native.View<Msg>, k: u64, many: u64, x: Scene, look: Look) {
-    v.col("s$k", native.Style { padding_left: L, padding_right: XS, padding_bottom: M }) { mut v => {
+    v.col("s$k", native.Style { margin_x: L, margin_bottom: M, padding_left: M, padding_right: XS, padding_top: S, radius: R_GROUP, background: look.surface }) { mut v => {
         v.row("words", native.Style { gap: S, align: .Center }) { mut v => {
             v.col("number", native.Style { width: XXL, height: XXL, radius: R_SMALL, background: look.tint, align: .Center, justify: .Center }) { mut v => say(mut v, "text", "${k + 1}", .Label, look.act) }
-            let how = native.Style { flex: 1.0, ..typed(mut v, look) }
+            let how = native.Style { flex: 1.0, height: TARGET, padding_x: S, ..words(mut v, .Body, look.ink) }
             v.field("text", x.text, native.Field { placeholder: "What happens?", return_key: .Done, tint: look.act, max_length: 300, placeholder_color: look.soft }, how) { move t => .SceneText(k, t) }
             round(mut v, "drop", "x", "Remove scene ${k + 1}", look.soft, .SceneDrop(k))
         } }
         v.row("time", native.Style { height: TARGET, padding_left: XXL + S, align: .Center }) { mut v => {
             round(mut v, "less", "minus", "Scene ${k + 1} shorter", look.ink, .SceneTime(k, -1.0))
-            v.col("long", native.Style { width: XXL + S, align: .Center }) { mut v => say(mut v, "text", secs(x.seconds), .Label, look.ink) }
+            v.col("long", native.Style { width: TARGET * std.num.max(grown(v.env), 1.0), align: .Center }) { mut v => say(mut v, "text", secs(x.seconds), .Label, look.ink) }
             round(mut v, "longer", "plus", "Scene ${k + 1} longer", look.ink, .SceneTime(k, 1.0))
             v.space("rest", native.Style { flex: 1.0 })
             if k > 0 { round(mut v, "up", "arrow-up", "Scene ${k + 1} earlier", look.ink, .SceneMove(k, k - 1)) }
@@ -104,7 +104,8 @@ fn noting(s: State) -> bool { s.doc.pages[s.page].note != "" }
 fn noted(s: State, mut v: native.View<Msg>, y: f32, look: Look) {
     if !noting(s) { return }
     let note = s.doc.pages[s.page].note.clone()
-    v.row("noted", native.Style { position: .Absolute, left: L, right: L, top: y + S, height: ROW, padding_left: L, padding_right: XS, gap: S, radius: R_CARD, background: look.surface, align: .Center }) { mut v => {
+    v.row("noted", native.Style { position: .Absolute, left: L, right: L, top: y + S, height: ROW, padding_left: L + XS, padding_right: XS, gap: S, align: .Center }) { mut v => {
+        glass(mut v, ROW / 2.0, look)
         v.col("words", native.Style { flex: 1.0 }) { mut v => {
             say(mut v, "scene", "Scene ${s.page + 1}", .Note, look.soft)
             say(mut v, "note", note, .Label, look.ink)
@@ -124,10 +125,10 @@ fn studio(s: State, mut v: native.View<Msg>) {
     let busy = s.lens == "counting" || s.lens == "filming"
     v.col("studio", native.Style { position: .Absolute, left: 0.0, right: 0.0, top: 0.0, bottom: 0.0, background: NIGHT }) { mut v => {
         v.native("lens", "Lens", "{\"front\":${if s.selfie { 1i64 } else { 0i64 }},\"wait\":${s.wait},\"pace\":${s.pace},\"script\":${native.quoted(script)}}", native.Style { flex: 1.0 }) { mut v => v.on_event("onLens") { move e => .Lens(e.body.clone()) } }
-        v.row("top", native.Style { position: .Absolute, left: 0.0, right: 0.0, top: v.env.top, height: BAR, padding_x: XS, gap: S, align: .Center }) { mut v => {
-            if !busy { round(mut v, "close", "x", "Close the camera", MILK, .FilmEnd) }
+        v.row("top", native.Style { position: .Absolute, left: 0.0, right: 0.0, top: v.env.top, height: BAR, padding_x: M, gap: S, align: .Center }) { mut v => {
+            if !busy { drop_of(mut v, "close", "x", "Close the camera", MILK, look, .FilmEnd) }
             v.space("mid", native.Style { flex: 1.0 })
-            if s.lens == "ready" && !s.scripting {
+            if s.lens == "ready" && !s.scripting { pane(mut v, "ways", look) { mut v => {
                 round(mut v, "words", "scroll-text", "What you want to say", if script == "" { MILK } else { TAG }, .Script)
                 v.row("timer", native.Style { height: TARGET, padding_x: M, gap: XS, align: .Center, press_opacity: 0.5 }) { mut v => {
                     v.on_press(.Wait)
@@ -136,15 +137,15 @@ fn studio(s: State, mut v: native.View<Msg>) {
                     say(mut v, "text", if s.wait == 0 { "Off" } else { "${s.wait} s" }, .Label, if s.wait == 0 { MILK } else { TAG })
                 } }
                 round(mut v, "turn", "switch-camera", "Other camera", MILK, .Selfie)
-            }
+            } } }
             if s.lens == "filming" {
                 v.after("tick-${s.filmed}", 1000.0, .Tick)
                 v.row("clock", native.Style { height: CHIP, padding_x: M, gap: S, radius: CHIP / 2.0, background: look.danger, align: .Center }) { mut v => say(mut v, "text", "${s.filmed / 60}:${if s.filmed % 60 < 10 { "0" } else { "" }}${s.filmed % 60}", .Strong, look.on_danger) }
                 v.space("end", native.Style { flex: 1.0 })
             }
         } }
-        if s.lens == "failed" { v.col("sorry", native.Style { position: .Absolute, left: L, right: L, top: v.env.height * 0.3 }) { mut v => nothing(mut v, "calf", "The camera isn't working", "Another app may be using it. Close that app and try again.", look) } }
-        if s.scripting { script_of(s, mut v, look) }
+        if s.lens == "failed" { v.col("sorry", native.Style { position: .Absolute, left: L, right: L, top: v.env.height * 0.3 }) { mut v => nothing(mut v, "video", "The camera isn't working", "Another app may be using it. Close that app and try again.", look) } }
+        if s.scripting { script_of(s, mut v, look.raised()) }
         else { v.col("bottom", native.Style { position: .Absolute, left: 0.0, right: 0.0, bottom: v.env.bottom + XL, gap: L }) { mut v => {
             if s.lens == "ready" && script != "" { v.row("paces", native.Style { gap: S, justify: .Center }) { mut v => { for (n, label) in PACES { chip(mut v, "p$n", label, s.pace == n, look, .Pace(n)) } } } }
             if s.lens == "filmed" { v.row("choose", native.Style { padding_x: L, gap: S }) { mut v => {
@@ -156,7 +157,7 @@ fn studio(s: State, mut v: native.View<Msg>) {
                     v.on_press(.Shutter)
                     v.label(if s.lens == "filming" { "Stop filming" } else if s.lens == "counting" { "Stop the timer" } else { "Start filming" })
                     let size = v.spring("size", if busy { 32.0 } else { 64.0 }, native.SNAPPY)
-                    v.space("dot", native.Style { width: size, height: size, radius: if busy { R_SMALL } else { 32.0 }, background: look.danger })
+                    v.space("dot", native.Style { width: size, height: size, radius: if busy { R_SMALL } else { 32.0 }, background: RECORD })
                 } }
             }
         } } }
@@ -165,8 +166,8 @@ fn studio(s: State, mut v: native.View<Msg>) {
 
 /// Where the words for the camera are written.
 priv fn script_of(s: State, mut v: native.View<Msg>, look: Look) {
-    v.col("script", native.Style { position: .Absolute, left: 0.0, right: 0.0, bottom: 0.0, padding_top: L, padding_bottom: std.num.max(v.env.bottom, v.env.keyboard) + L, gap: M, radius_top_left: R_SHEET, radius_top_right: R_SHEET, background: look.surface }) { mut v => {
-        v.col("title", native.Style { padding_x: L }) { mut v => say(mut v, "text", "What you want to say", .Heading, look.ink) }
+    v.col("script", native.Style { position: .Absolute, left: S, right: S, bottom: S, padding_top: XL, padding_bottom: rest_of(v.env), gap: L, radius: R_SHEET, background: look.ground }) { mut v => {
+        v.col("title", native.Style { align: .Center }) { mut v => say(mut v, "text", "What you want to say", .Heading, look.ink) }
         let how = native.Style { margin_x: L, padding_y: M, height: 144.0, ..typed(mut v, look) }
         v.field("say", s.doc.pages[s.page].note, native.Field { placeholder: "It rolls by next to the camera while you film", multiline: true, autofocus: true, tint: look.act, placeholder_color: look.soft }, how) { move t => .Note(t) }
         v.row("go", native.Style { padding_x: L }) { mut v => button(mut v, "done", "check", "Done", .Main, look, .Script) }

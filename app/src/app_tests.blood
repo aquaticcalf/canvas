@@ -51,9 +51,9 @@ test "moving a layer is one step, and undo and redo walk over it" {
     assert t.app.state.doc.pages[0].layers[0].x == 40.5
     assert t.app.state.doc.pages[0].layers[0].rot == 15.0
     assert t.app.state.undo.len() == 1
-    t.tap("nav/main/top/undo")
+    t.tap("nav/main/top/past/undo")
     assert t.app.state.doc.pages[0].layers[0].x == 200.0
-    t.tap("nav/main/top/redo")
+    t.tap("nav/main/top/past/redo")
     assert t.app.state.doc.pages[0].layers[0].x == 40.5
     assert t.app.state.undo.len() == 1 && t.app.state.redo.is_empty()
 }
@@ -62,22 +62,22 @@ test "a photo offers photo tools and filters can be undone" {
     let t = editing()
     pick(mut t, "[2]")
     t.settle()
-    assert t.has("nav/main/tools/room/strip-image/cutout")
-    t.tap("nav/main/tools/room/strip-image/filters")
-    t.tap("nav/main/panel/body-Filters/filters/f-ember")
+    assert t.has("nav/main/tools/room/clip/strip-image/cutout")
+    t.tap("nav/main/tools/room/clip/strip-image/filters")
+    t.tap("nav/main/panel/inside/body-Filters/filters/f-ember")
     assert t.app.state.doc.pages[0].layers[1].filter == "ember"
     t.back()
     assert t.app.state.panel is .None
     assert t.app.state.picked == [2]
-    t.tap("nav/main/top/undo")
+    t.tap("nav/main/top/past/undo")
     assert t.app.state.doc.pages[0].layers[1].filter == ""
 }
 
 test "a slider changes one number when the finger lifts" {
     let t = editing()
     pick(mut t, "[2]")
-    t.tap("nav/main/tools/room/strip-image/adjust")
-    t.view_event("nav/main/panel/body-Adjust/amount/slide-fx.brightness", "onSlid", "{\"value\":0.4}")
+    t.tap("nav/main/tools/room/clip/strip-image/adjust")
+    t.view_event("nav/main/panel/inside/body-Adjust/room/slide-fx.brightness", "onSlid", "{\"value\":0.4}")
     assert t.app.state.doc.pages[0].layers[1].fx.brightness == 0.4
     assert t.app.state.undo.len() == 1
 }
@@ -85,10 +85,10 @@ test "a slider changes one number when the finger lifts" {
 test "a lifted piece becomes its own layer right above the photo" {
     let t = editing()
     pick(mut t, "[2]")
-    t.tap("nav/main/tools/room/strip-image/magic")
+    t.tap("nav/main/tools/room/clip/strip-image/magic")
     assert t.prop(STAGE, "mode") == "magic"
     t.view_event(STAGE, "onMagic", "{\"state\":\"found\",\"count\":1,\"sizes\":3,\"size\":1}")
-    t.tap("nav/main/panel/body-Lift a piece out/go/lift")
+    t.tap("nav/main/panel/inside/body-Lift a piece out/go/lift")
     assert t.called("stage", "magic") == "[\"lift\",0]"
     t.view_event(STAGE, "onLifted", "{\"id\":2,\"src\":\"b.jpg\",\"pieces\":[{\"mask\":\"m.png\",\"x\":480,\"y\":510,\"w\":90,\"h\":80,\"crop\":{\"x\":0.2,\"y\":0.1,\"w\":0.3,\"h\":0.4}}]}")
     let s = t.app.state
@@ -102,7 +102,7 @@ test "a lifted piece becomes its own layer right above the photo" {
 test "the background remover keeps the photo and adds a mask" {
     let t = editing()
     pick(mut t, "[2]")
-    t.tap("nav/main/tools/room/strip-image/cutout")
+    t.tap("nav/main/tools/room/clip/strip-image/cutout")
     t.reply("store", 200, "cut-1.png")
     assert t.app.state.doc.pages[0].layers[1].mask == "cut-1.png"
     assert t.app.state.doc.pages[0].layers[1].src == "a.jpg"
@@ -112,11 +112,11 @@ test "ordering moves layers and never past the ends" {
     let t = editing()
     pick(mut t, "[1]")
     t.tap("nav/main/float/pill/more")
-    t.tap("nav/main/panel/body-More/more/front")
+    t.tap("nav/main/panel/inside/body-More/more/places/card/rows/front")
     assert ids(t.app.state) == [2, 3, 1]
-    t.tap("nav/main/panel/body-More/more/front")
+    t.tap("nav/main/panel/inside/body-More/more/places/card/rows/front")
     assert ids(t.app.state) == [2, 3, 1]
-    t.tap("nav/main/panel/body-More/more/last")
+    t.tap("nav/main/panel/inside/body-More/more/places/card/rows/last")
     assert ids(t.app.state) == [1, 2, 3]
 }
 
@@ -134,7 +134,7 @@ test "forward and backward are one place each" {
 test "duplicate, group and delete" {
     let t = editing()
     pick(mut t, "[1,3]")
-    t.tap("nav/main/tools/room/strip-many/group")
+    t.tap("nav/main/tools/room/clip/strip-many/group")
     assert t.app.state.doc.pages[0].layers[0].group == 1 && t.app.state.doc.pages[0].layers[2].group == 1
     t.tap("nav/main/float/pill/twin")
     assert ids(t.app.state) == [1, 2, 3, 4, 5]
@@ -147,10 +147,10 @@ test "duplicate, group and delete" {
 test "typing is one step back" {
     let t = editing()
     t.view_event(STAGE, "onOpened", "{\"id\":3}")
-    t.type_text("nav/main/panel/body-Edit text/write", "hey you")
+    t.type_text("nav/main/panel/inside/body-Edit text/write", "hey you")
     assert t.app.state.doc.pages[0].layers[2].text == "hey you"
     t.back()
-    t.tap("nav/main/top/undo")
+    t.tap("nav/main/top/past/undo")
     assert t.app.state.doc.pages[0].layers[2].text == "hey"
 }
 
@@ -160,12 +160,12 @@ test "pages are added, copied, moved and taken away" {
     assert t.app.state.doc.pages.len() == 2 && t.app.state.page == 1
     assert t.app.state.doc.pages[1].layers.is_empty()
     t.tap("nav/main/float/pill/page")
-    t.tap("nav/main/panel/body-Pages/do/left")
+    t.tap("nav/main/panel/inside/body-Pages/do/left")
     assert t.app.state.page == 0 && t.app.state.doc.pages[1].layers.len() == 3
-    t.tap("nav/main/panel/body-Pages/do/remove")
+    t.tap("nav/main/panel/inside/body-Pages/do/remove")
     assert t.app.state.doc.pages.len() == 1
     t.back()
-    t.tap("nav/main/top/undo")
+    t.tap("nav/main/top/past/undo")
     assert t.app.state.doc.pages.len() == 2
 }
 
@@ -230,12 +230,12 @@ test "every panel opens on every kind of layer" {
 test "a crop is one step, and a crop that changes nothing is none" {
     let t = editing()
     pick(mut t, "[2]")
-    t.tap("nav/main/tools/room/strip-image/crop")
+    t.tap("nav/main/tools/room/clip/strip-image/crop")
     t.tap("nav/main/panel/head/done")
     assert t.app.state.panel is .Crop
     t.view_event(STAGE, "onMoved", "{\"items\":[{\"id\":2,\"x\":500,\"y\":500,\"w\":400,\"h\":200,\"rot\":0,\"size\":48,\"crop\":{\"x\":0,\"y\":0,\"w\":1,\"h\":1}}]}")
     assert t.app.state.panel is .None && t.app.state.undo.is_empty()
-    t.tap("nav/main/tools/room/strip-image/crop")
+    t.tap("nav/main/tools/room/clip/strip-image/crop")
     t.tap("nav/main/panel/head/done")
     t.view_event(STAGE, "onMoved", "{\"items\":[{\"id\":2,\"x\":500,\"y\":500,\"w\":200,\"h\":200,\"rot\":0,\"size\":48,\"crop\":{\"x\":0.25,\"y\":0,\"w\":0.5,\"h\":1}}]}")
     assert t.app.state.undo.len() == 1 && t.app.state.doc.pages[0].layers[1].crop.w == 0.5
@@ -269,9 +269,9 @@ test "a save that finishes leaves the panel that is open now alone" {
     let t = editing()
     t.tap("nav/main/top/share")
     assert t.app.state.panel is .Export
-    t.tap("nav/main/panel/body-Save or share/go/save")
+    t.tap("nav/main/panel/inside/body-Save or share/go/save")
     assert t.app.state.panel is .None && t.app.state.busy("export")
-    t.tap("nav/main/top/layers")
+    t.tap("nav/main/float/pane-layers/layers")
     t.reply("store", 200, "1")
     assert t.app.state.panel is .Layers
     assert t.app.state.toast == "Saved to your gallery"
@@ -287,10 +287,10 @@ test "the size shown before saving is the size of the file" {
 
 test "a cancelled photo is silent, a broken one is not" {
     let t = editing()
-    t.tap("nav/main/tools/room/strip-/photos")
+    t.tap("nav/main/tools/room/clip/strip-/photos")
     t.reply("store", 200, "{}")
     t.reply("store", 200, "[]")
-    t.tap("nav/main/panel/body-Uploads/from/gallery")
+    t.tap("nav/main/panel/inside/body-Uploads/from/gallery")
     t.reply("store", 500, "Not a picture")
     assert t.app.state.toast == "Couldn't add that file. Try a different one"
 }
@@ -301,8 +301,8 @@ priv fn thrown_away() -> native.Test<State, Msg> {
 
 test "a design comes back from the trash" {
     let t = thrown_away()
-    t.tap("nav/main/trash/list/0/row/t-a")
-    t.tap("nav/main/bin/back")
+    t.tap("nav/main/trash/list/1/row/t-a")
+    t.tap("nav/main/bin/inside/do/card/rows/back")
     assert t.called("store", "restore") == "[\"a\"]"
     t.reply("store", 200, "a")
     assert t.app.state.toast == "Restored to your designs"
@@ -312,12 +312,12 @@ test "a design comes back from the trash" {
 
 test "nothing is deleted forever without a yes" {
     let t = thrown_away()
-    t.tap("nav/main/trash/head/empty")
+    t.tap("nav/main/trash/bar/pane-empty/empty")
     assert t.app.state.erasing == ["a", "b"]
-    t.tap("nav/main/sure/go/keep")
+    t.tap("nav/main/alert-room/alert/go/keep")
     assert t.app.state.erasing.is_empty() && t.app.state.asks.is_empty()
-    t.tap("nav/main/trash/head/empty")
-    t.tap("nav/main/sure/go/erase")
+    t.tap("nav/main/trash/bar/pane-empty/empty")
+    t.tap("nav/main/alert-room/alert/go/erase")
     assert t.called("store", "erase") == "[[\"a\",\"b\"]]"
     t.reply("store", 200, "2")
     assert t.app.state.toast == "2 designs deleted forever"
@@ -326,8 +326,8 @@ test "nothing is deleted forever without a yes" {
 test "the arrow goes home in one tap" {
     let t = editing()
     pick(mut t, "[2]")
-    t.tap("nav/main/tools/room/strip-image/filters")
-    t.tap("nav/main/top/home")
+    t.tap("nav/main/tools/room/clip/strip-image/filters")
+    t.tap("nav/main/top/pane-home/home")
     assert t.app.state.place is .Home && t.app.state.panel is .None && t.app.state.picked.is_empty()
 }
 
@@ -335,16 +335,16 @@ test "file access is offered once, on the way home" {
     let t = editing()
     t.app.state.access = false
     t.app.state.offered = false
-    t.tap("nav/main/top/home")
+    t.tap("nav/main/top/pane-home/home")
     assert t.app.state.offering && t.app.state.offered
-    t.tap("nav/main/offer/go/later")
+    t.tap("nav/main/alert-room/alert/go/later")
     assert !t.app.state.offering && t.app.state.toast == "You can turn it on later in Settings"
     t.app.state.place = .Editor
     t.settle()
-    t.tap("nav/main/top/home")
+    t.tap("nav/main/top/pane-home/home")
     assert !t.app.state.offering
-    t.tap("nav/main/page/head/settings")
-    t.tap("nav/main/settings/list/go/access")
+    t.tap("nav/main/page/bar/pane-settings/settings")
+    t.tap("nav/main/settings/list/where/card/rows/access")
     assert t.called("store", "manage") == "[]"
     t.back()
     assert t.app.state.place is .Home
@@ -352,26 +352,26 @@ test "file access is offered once, on the way home" {
 
 test "a tune fills the film from where the playhead is, and undo takes it out" {
     let t = editing()
-    t.tap("nav/main/tools/room/strip-/music")
+    t.tap("nav/main/tools/room/clip/strip-/music")
     t.reply("store", 200, "{\"items\":[],\"folders\":[]}")
-    t.tap("nav/main/panel/body-Music and sounds/list-music/s-tune:sunny/add")
+    t.tap("nav/main/panel/inside/body-Music and sounds/list-music/songs/card/rows/s-tune:sunny/add")
     t.reply("store", 200, "{\"src\":\"assets/sound-1.ogg\",\"name\":\"Sunny side\",\"long\":2,\"at\":0}")
     let d = t.app.state.doc.clone()
     assert d.sounds.len() == 3 && d.sounds[1].at == 2.0
     // The page is five seconds long, so the last round is cut short and fades.
     assert d.sounds[2].to == 1.0 && d.sounds[2].fade_out == 0.5
     assert t.app.state.panel is .Film && t.app.state.chose == "sound"
-    t.tap("nav/main/top/undo")
+    t.tap("nav/main/top/past/undo")
     assert t.app.state.doc.sounds.is_empty()
 }
 
 test "a page waits for the end of a voice-over" {
     let t = editing()
-    t.tap("nav/main/tools/room/strip-/film")
-    t.tap("nav/main/panel/body-Timeline/add/voice")
+    t.tap("nav/main/tools/room/clip/strip-/film")
+    t.tap("nav/main/panel/inside/body-Timeline/add/voice")
     t.reply("store", 200, "on")
     assert t.app.state.voicing
-    t.tap("nav/main/panel/body-Timeline/voicing/stop/stop")
+    t.tap("nav/main/panel/inside/body-Timeline/voicing/stop/stop")
     t.reply("store", 200, "{\"src\":\"assets/voice-1.m4a\",\"name\":\"Voice\",\"long\":4,\"at\":3}")
     assert t.app.state.doc.sounds.len() == 1 && t.app.state.doc.long() == 7.0
 }
@@ -484,7 +484,7 @@ test "a text style is kept as a part of the page, so it fits every size" {
     let t = editing()
     pick(mut t, "[3]")
     t.tap("nav/main/float/pill/more")
-    t.tap("nav/main/panel/body-More/more/keep")
+    t.tap("nav/main/panel/inside/body-More/more/copies/card/rows/keep")
     assert t.called("store", "brand_styles") == "" || t.app.state.brand.styles.len() == 1
     let s = t.app.state.clone()
     let c = native.Cmds<Msg> {}

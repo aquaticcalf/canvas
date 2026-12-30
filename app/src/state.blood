@@ -1,7 +1,7 @@
 namespace app
 
 @derive(Copy, Eq, std.Json)
-pub enum Place { Home, Designs, Templates, Editor, Trash, Settings, Uploads, Brand, Ideas, Idea }
+pub enum Place { Home, Designs, Templates, Search, Editor, Trash, Settings, Uploads, Brand, Ideas, Idea }
 
 @derive(Copy, Eq, std.Json)
 pub enum Panel {
@@ -546,6 +546,7 @@ pub fn on(mut s: State, move msg: Msg, mut cmds: native.Cmds<Msg>) {
             if place is .Brand { s.ask("brand", "[]", "") }
             if place is .Ideas { s.ask("ideas", "[]", "") }
             if place is .Designs { s.folder = "" }
+            if place is .Search { s.search = "" }
         }
         .Search(t) => { s.search = move t }
         .Group(t) => { s.group = move t }
@@ -628,7 +629,7 @@ pub fn on(mut s: State, move msg: Msg, mut cmds: native.Cmds<Msg>) {
             else if s.place is .Settings { s.place = .Home }
             else if s.sizing { s.sizing = false }
             else if s.place is .Designs && s.folder != "" { s.folder = up(s.folder) }
-            else if s.place is .Templates || s.place is .Designs {
+            else if s.place is .Templates || s.place is .Designs || s.place is .Search {
                 s.search = ""
                 s.place = .Home
             }

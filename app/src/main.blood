@@ -2,6 +2,7 @@ namespace app
 
 pub fn draw(s: State, mut v: native.View<Msg>) {
     let look = Look.of(v.env.dark)
+    let up = look.raised()
     v.on_open(.Start)
     v.on_return(.Return)
     v.stack("nav") { mut v => v.screen("main", native.Screen { header: false, background: if s.place is .Editor { look.desk } else { look.ground } }) { mut v => {
@@ -10,6 +11,7 @@ pub fn draw(s: State, mut v: native.View<Msg>) {
             .Home => home(s, mut v, look)
             .Designs => designs(s, mut v, look)
             .Templates => templates(s, mut v, look)
+            .Search => search(s, mut v, look)
             .Trash => trash(s, mut v, look)
             .Settings => settings(s, mut v, look)
             .Uploads => uploads(s, mut v, look)
@@ -18,18 +20,18 @@ pub fn draw(s: State, mut v: native.View<Msg>) {
             .Ideas => ideas(s, mut v, look)
             .Idea => idea(s, mut v, look)
         }
-        if s.sizing { size_sheet(s, mut v, look) }
-        if s.menu != "" { menu_sheet(s, mut v, look) }
-        if s.folder_menu { folder_sheet(s, mut v, look) }
-        if s.upload != "" { upload_sheet(s, mut v, look) }
-        if s.moving != "" { move_sheet(s, mut v, look) }
-        if s.mixing >= 0 { mix_sheet(s, mut v, look) }
-        if s.naming != "" { name_sheet(s, mut v, look) }
-        if s.bin != "" { bin_sheet(s, mut v, look) }
-        if !s.erasing.is_empty() { erase_sheet(s, mut v, look) }
-        if s.offering { offer_sheet(s, mut v, look) }
+        if s.sizing { size_sheet(s, mut v, up) }
+        if s.menu != "" { menu_sheet(s, mut v, up) }
+        if s.folder_menu { folder_sheet(s, mut v, up) }
+        if s.upload != "" { upload_sheet(s, mut v, up) }
+        if s.moving != "" { move_sheet(s, mut v, up) }
+        if s.mixing >= 0 { mix_sheet(s, mut v, up) }
+        if s.naming != "" { name_alert(s, mut v, up) }
+        if s.bin != "" { bin_sheet(s, mut v, up) }
+        if !s.erasing.is_empty() { erase_alert(s, mut v, up) }
+        if s.offering { offer_alert(s, mut v, up) }
         if s.filming { studio(s, mut v) }
-        if s.toast != "" { toast(s, mut v) }
+        if s.toast != "" { toast(s, mut v, up) }
     } } }
     for a in s.asks {
         let id = a.id
@@ -39,20 +41,22 @@ pub fn draw(s: State, mut v: native.View<Msg>) {
     if s.toast != "" { v.after("quiet-${s.toast_turn}", if s.toast.len > 90 { 12000.0 } else { 3200.0 }, .Quiet(s.toast_turn)) }
 }
 
-priv fn toast(s: State, mut v: native.View<Msg>) {
+/// A few words about what just happened, above the bar. It goes by itself.
+priv fn toast(s: State, mut v: native.View<Msg>, look: Look) {
     let y = v.spring_from("toast-${s.toast_turn}", 32.0, 0.0, native.SNAPPY)
-    v.col("toast", native.Style { position: .Absolute, left: L, right: L, bottom: std.num.max(v.env.bottom, v.env.keyboard) + 80.0 + if s.place is .Editor { ROW } else { 0.0 }, align: .Center, move_y: y }) { mut v => {
-        v.row("pill", native.Style { background: NIGHT, border_width: 1.0, border_color: MILK.fade(0.14), radius: R_CONTROL, padding_x: L, min_height: TARGET, gap: L, align: .Center }) { mut v => {
-            v.text("text", s.toast, native.Style { shrink: 1.0, padding_y: M, ..words(mut v, .Body, MILK) })
-            if s.toast == "Idea deleted" { v.button("undo", "Undo", .IdeaBack, native.Style { height: TARGET, press_opacity: 0.5, ..words(mut v, .Strong, TAG) }) }
-            if s.trashed != "" && s.toast == "Moved to trash" { v.button("undo", "Undo", .Restore, native.Style { height: TARGET, press_opacity: 0.5, ..words(mut v, .Strong, TAG) }) }
+    v.col("toast", native.Style { position: .Absolute, left: L, right: L, bottom: std.num.max(dock(v.env), v.env.keyboard) + M + if s.place is .Editor { TARGET + M } else { 0.0 }, align: .Center, move_y: y }) { mut v => {
+        v.row("pill", native.Style { padding_x: L + XS, min_height: TARGET, gap: L, align: .Center }) { mut v => {
+            glass(mut v, TARGET / 2.0, look)
+            v.text("text", s.toast, native.Style { shrink: 1.0, padding_y: M, ..words(mut v, .Label, look.ink) })
+            if s.toast == "Idea deleted" { v.button("undo", "Undo", .IdeaBack, native.Style { height: TARGET, press_opacity: 0.5, ..words(mut v, .Label, look.act) }) }
+            if s.trashed != "" && s.toast == "Moved to trash" { v.button("undo", "Undo", .Restore, native.Style { height: TARGET, press_opacity: 0.5, ..words(mut v, .Label, look.act) }) }
         } }
     } }
 }
 
 /// Two numbers and a button, for a size of your own.
 pub fn custom(s: State, mut v: native.View<Msg>, label: str, look: Look, msg: Msg) {
-    v.row("custom", native.Style { padding_x: L, gap: S, align: .Center, padding_bottom: S }) { mut v => {
+    v.row("custom", native.Style { padding_x: L, gap: S, align: .Center, padding_bottom: L }) { mut v => {
         number(mut v, "wide", s.custom_w, "Width", look, true)
         icon(mut v, "by", "x", 16.0, look.soft)
         number(mut v, "high", s.custom_h, "Height", look, false)
@@ -66,66 +70,70 @@ pub fn size_row(mut v: native.View<Msg>, z: Size, on: bool, look: Look, msg: Msg
         v.on_press(msg.clone())
         v.label("${z.name}, ${z.note}")
         v.selected(on)
-        v.col("tile", native.Style { width: 40.0, height: 40.0, radius: R_SMALL, background: look.tint, align: .Center, justify: .Center }) { mut v => paper(mut v, "paper", z.w, z.h, 22.0, look) }
-        fill(mut v, "name", z.name, .Strong, if on { look.act } else { look.ink })
-        if on { icon(mut v, "on", "check", 20.0, look.act) } else { say(mut v, "note", z.note, .Note, look.soft) }
+        hair(mut v, L + 30.0 + M, look)
+        v.col("tile", native.Style { width: 30.0, height: 30.0, align: .Center, justify: .Center }) { mut v => paper(mut v, "paper", z.w, z.h, 26.0, look) }
+        v.col("words", native.Style { flex: 1.0 }) { mut v => {
+            say(mut v, "name", z.name, .Body, look.ink)
+            if large(v.env) { say(mut v, "note", z.note, .Note, look.soft) }
+        } }
+        if on { icon(mut v, "on", "check", 20.0, look.act) } else if !large(v.env) { say(mut v, "note", z.note, .Label, look.soft) }
     } }
 }
+
+priv fn no_extra(mut v: native.View<Msg>) { v.space("none", native.Style { width: 0.0 }) }
 
 priv fn size_sheet(s: State, mut v: native.View<Msg>, look: Look) {
     veil(mut v, .Sizing(false))
     // The keyboard may cover the list, never the two numbers.
     let tall = std.num.min(std.num.min(v.env.height * 0.8, 640.0) + v.env.keyboard, v.env.height - v.env.top - XL)
-    sheet(mut v, "sizes", tall, s.pull, look, { mut v => {
-        fill(mut v, "title", "Create a design", .Heading, look.ink)
-        round(mut v, "close", "x", "Close", look.ink, .Sizing(false))
-    } }) { mut v => {
+    sheet(mut v, "sizes", tall, s.pull, "Create a design", .Close, .Sizing(false), look, { mut v => no_extra(mut v) }) { mut v => {
         custom(s, mut v, "Create", look, .MakeCustom)
-        v.scroll("list", native.Style { flex: 1.0, padding_bottom: std.num.max(v.env.bottom, v.env.keyboard) + S }) { mut v => {
+        v.scroll("list", native.Style { flex: 1.0, padding_bottom: rest_of(v.env) }) { mut v => group(mut v, "sizes", look) { mut v => {
             for z in SIZES { size_row(mut v, z, false, look, .Make { name: z.name.clone(), width: z.w, height: z.h, from: "" }) }
-        } }
+        } } }
     } }
 }
+
+/// How tall words under a group get.
+priv fn foot_of(env: native.Env, lines: f32) -> f32 { S + 18.0 * grown(env) * lines }
 
 priv fn menu_sheet(s: State, mut v: native.View<Msg>, look: Look) {
     veil(mut v, .Menu(""))
     let name = ""
     for item in s.items { if item.slug == s.menu { name = item.name.clone() } }
-    sheet(mut v, "menu", BAR + 28.0 + 4.0 * ROW + 40.0 * grown(v.env) + S + v.env.bottom, s.pull, look, { mut v => {
-        fill(mut v, "name", name, .Heading, look.ink)
-        round(mut v, "close", "x", "Close", look.ink, .Menu(""))
-    } }) { mut v => {
-        v.col("at", native.Style { height: 28.0, padding_x: L }) { mut v => say(mut v, "text", if s.access { "~/.aquaticcalf/canvas/${s.menu}" } else { "Only inside the app" }, .Note, look.soft) }
-        entry(mut v, "open", "pencil", "Open", look, .Open(s.menu.clone()))
-        entry(mut v, "copy", "copy", "Make a copy", look, .Copy(s.menu.clone()))
-        entry(mut v, "move", "folder-input", "Move to a folder", look, .Moving(s.menu.clone()))
-        loss(mut v, "remove", "trash", "Move to trash", look, .Remove(s.menu.clone()))
-        v.col("trash", native.Style { padding_x: L }) { mut v => tell(mut v, "text", "You can restore it from the trash for 30 days.", .Note, look.soft) }
+    sheet(mut v, "menu", HEAD + 4.0 * ROW + L + foot_of(v.env, 2.0) + rest_of(v.env), s.pull, name, .Close, .Menu(""), look, { mut v => no_extra(mut v) }) { mut v => {
+        group(mut v, "do", look) { mut v => {
+            entry(mut v, "open", "pencil", "Open", look, .Open(s.menu.clone()))
+            entry(mut v, "copy", "copy", "Make a copy", look, .Copy(s.menu.clone()))
+            entry(mut v, "move", "folder-input", "Move to a folder", look, .Moving(s.menu.clone()))
+        } }
+        v.space("gap", native.Style { height: L })
+        group(mut v, "away", look) { mut v => loss(mut v, "remove", "trash", "Move to trash", look, .Remove(s.menu.clone())) }
+        foot(mut v, "at", if s.access { "Kept in ~/.aquaticcalf/canvas/${s.menu}" } else { "Kept only inside the app" }, look)
     } }
 }
 
-/// One field and a button, for the name of a folder.
-priv fn name_sheet(s: State, mut v: native.View<Msg>, look: Look) {
+/// One word is all it takes: the name of a folder.
+priv fn name_alert(s: State, mut v: native.View<Msg>, look: Look) {
     veil(mut v, .Naming(""))
-    sheet(mut v, "naming", BAR + TARGET * 2.0 + L * 2.0 + std.num.max(v.env.bottom, v.env.keyboard), s.pull, look, { mut v => {
-        fill(mut v, "title", if s.naming == "folder name" { "Rename folder" } else { "New folder" }, .Heading, look.ink)
-        round(mut v, "close", "x", "Close", look.ink, .Naming(""))
-    } }) { mut v => {
-        let how = native.Style { margin_x: L, ..typed(mut v, look) }
+    let old = s.naming == "folder name"
+    alert(mut v, if old { "Rename folder" } else { "New folder" }, "", look, { mut v => {
+        let how = native.Style { margin_bottom: L, ..typed(mut v, look) }
         v.field("name", s.typed, native.Field { placeholder: "Name of the folder", autofocus: true, return_key: .Done, tint: look.act, max_length: 60, placeholder_color: look.soft }, how) { move t => .Typed(t) }
-        v.row("go", native.Style { padding_x: L, padding_top: L }) { mut v => button(mut v, "save", "", if s.naming == "folder name" { "Rename" } else { "Create folder" }, if s.typed.trim() == "" { .Off } else { .Main }, look, .Named) }
+    } }) { mut v => {
+        button(mut v, "no", "", "Cancel", .Quiet, look, .Naming(""))
+        button(mut v, "save", "", if old { "Rename" } else { "Create" }, if s.typed.trim() == "" { .Off } else { .Main }, look, .Named)
     } }
 }
 
 priv fn folder_sheet(s: State, mut v: native.View<Msg>, look: Look) {
     veil(mut v, .FolderMenu(false))
-    sheet(mut v, "folder", BAR + 2.0 * ROW + 40.0 * grown(v.env) + v.env.bottom, s.pull, look, { mut v => {
-        fill(mut v, "name", leaf(s.folder), .Heading, look.ink)
-        round(mut v, "close", "x", "Close", look.ink, .FolderMenu(false))
-    } }) { mut v => {
-        entry(mut v, "name", "pencil", "Rename", look, .Naming("folder name"))
-        loss(mut v, "drop", "trash", "Delete folder", look, .FolderDrop)
-        v.col("note", native.Style { padding_x: L }) { mut v => tell(mut v, "text", "The designs in it are kept. They move out of the folder.", .Note, look.soft) }
+    sheet(mut v, "folder", HEAD + 2.0 * ROW + foot_of(v.env, 2.0) + rest_of(v.env), s.pull, leaf(s.folder), .Close, .FolderMenu(false), look, { mut v => no_extra(mut v) }) { mut v => {
+        group(mut v, "do", look) { mut v => {
+            entry(mut v, "name", "pencil", "Rename", look, .Naming("folder name"))
+            loss(mut v, "drop", "trash", "Delete folder", look, .FolderDrop)
+        } }
+        foot(mut v, "note", "The designs in it are kept. They move out of the folder.", look)
     } }
 }
 
@@ -133,14 +141,11 @@ priv fn folder_sheet(s: State, mut v: native.View<Msg>, look: Look) {
 priv fn move_sheet(s: State, mut v: native.View<Msg>, look: Look) {
     veil(mut v, .Moving(""))
     let at = up(s.moving)
-    sheet(mut v, "move", std.num.min(BAR + ROW * (s.folders.len() + 2).to_f32() + L + v.env.bottom, v.env.height * 0.7), s.pull, look, { mut v => {
-        fill(mut v, "title", "Move to", .Heading, look.ink)
-        round(mut v, "close", "x", "Close", look.ink, .Moving(""))
-    } }) { mut v => v.scroll("list", native.Style { flex: 1.0, padding_bottom: v.env.bottom + S }) { mut v => {
+    sheet(mut v, "move", std.num.min(HEAD + ROW * (s.folders.len() + 2).to_f32() + rest_of(v.env), v.env.height * 0.7), s.pull, "Move to", .Close, .Moving(""), look, { mut v => no_extra(mut v) }) { mut v => v.scroll("list", native.Style { flex: 1.0, padding_bottom: rest_of(v.env) }) { mut v => group(mut v, "all", look) { mut v => {
         entry(mut v, "new", "folder-plus", "New folder", look, .Naming("folder"))
         if at != "" { entry(mut v, "out", "house", "Your designs", look, .MoveTo("")) }
         for f in s.folders { if f != at { entry(mut v, "f-$f", "folder", f.replace("/", " / "), look, .MoveTo(f.clone())) } }
-    } } }
+    } } } }
 }
 
 priv fn upload_sheet(s: State, mut v: native.View<Msg>, look: Look) {
@@ -151,32 +156,28 @@ priv fn upload_sheet(s: State, mut v: native.View<Msg>, look: Look) {
     for f in s.shelves { if f != p.folder { to.push(f.clone()) } }
     let rows = to.len() + 2 + if p.folder != "" { 1u64 } else { 0u64 } + if p.clip == "sound" { 1u64 } else { 0u64 }
     let art: f32 = if p.clip == "sound" { 0.0 } else { 160.0 }
-    sheet(mut v, "upload", std.num.min(BAR + art + ROW * rows.to_f32() + 40.0 * grown(v.env) + S + v.env.bottom, v.env.height * 0.8), s.pull, look, { mut v => {
-        fill(mut v, "name", p.name, .Heading, look.ink)
-        round(mut v, "close", "x", "Close", look.ink, .Upload(""))
-    } }) { mut v => v.scroll("list", native.Style { flex: 1.0, padding_bottom: v.env.bottom + S }) { mut v => {
-        if art > 0.0 { show(mut v, "art", "whole", p.src, "", native.CLEAR, 0.0, native.Style { height: art, margin_x: L }) }
-        else { entry(mut v, "hear", if s.hearing == p.src { "pause" } else { "play" }, if s.hearing == p.src { "Stop" } else { "Listen" }, look, .Hear(p.src.clone())) }
-        entry(mut v, "new", "folder-plus", "Move to a new folder", look, .Naming("shelf"))
-        for f in to { entry(mut v, "f-$f", "folder-input", "Move to $f", look, .UploadTo(f.clone())) }
-        if p.folder != "" { entry(mut v, "out", "folder", "Move out of ${p.folder}", look, .UploadTo("")) }
-        loss(mut v, "drop", "trash", "Delete from uploads", look, .UploadDrop)
-        v.col("note", native.Style { padding_x: L }) { mut v => tell(mut v, "text", "Designs that use it keep their own copy.", .Note, look.soft) }
+    sheet(mut v, "upload", std.num.min(HEAD + if art > 0.0 { art + L } else { 0.0 } + ROW * rows.to_f32() + L + foot_of(v.env, 1.0) + rest_of(v.env), v.env.height * 0.8), s.pull, p.name, .Close, .Upload(""), look, { mut v => no_extra(mut v) }) { mut v => v.scroll("list", native.Style { flex: 1.0, padding_bottom: rest_of(v.env) }) { mut v => {
+        if art > 0.0 { show(mut v, "art", "whole", p.src, "", native.CLEAR, 0.0, native.Style { height: art, margin_x: L, margin_bottom: L }) }
+        group(mut v, "do", look) { mut v => {
+            if art == 0.0 { entry(mut v, "hear", if s.hearing == p.src { "pause" } else { "play" }, if s.hearing == p.src { "Stop" } else { "Listen" }, look, .Hear(p.src.clone())) }
+            entry(mut v, "new", "folder-plus", "Move to a new folder", look, .Naming("shelf"))
+            for f in to { entry(mut v, "f-$f", "folder-input", "Move to $f", look, .UploadTo(f.clone())) }
+            if p.folder != "" { entry(mut v, "out", "folder", "Move out of ${p.folder}", look, .UploadTo("")) }
+        } }
+        v.space("gap", native.Style { height: L })
+        group(mut v, "away", look) { mut v => loss(mut v, "drop", "trash", "Delete from uploads", look, .UploadDrop) }
+        foot(mut v, "note", "Designs that use it keep their own copy.", look)
     } } }
 }
 
 priv fn mix_sheet(s: State, mut v: native.View<Msg>, look: Look) {
     veil(mut v, .Mixing(-1))
     let old = s.mixing.to_u64() < s.brand.colors.len()
-    sheet(mut v, "mix", BAR + 208.0 + TARGET + L * 2.0 + v.env.bottom, s.pull, look, { mut v => {
-        dot(mut v, "dot", tone(s.mix), XL, false, look)
-        fill(mut v, "title", if old { "Change color" } else { "Add a color" }, .Heading, look.ink)
-        round(mut v, "close", "x", "Close", look.ink, .Mixing(-1))
-    } }) { mut v => {
+    sheet(mut v, "mix", HEAD + 208.0 + L + TARGET + rest_of(v.env), s.pull, if old { "Change color" } else { "Add a color" }, .Close, .Mixing(-1), look, { mut v => v.col("now", native.Style { padding_x: XS }) { mut v => dot(mut v, "dot", tone(s.mix), 28.0, false, look) } }) { mut v => {
         v.native("hue-${s.mixing}", "Hue", "{\"key\":\"mix\",\"tone\":${s.mix}}", native.Style { height: 208.0, margin_x: L }) { mut v => v.on_event("onChosen") { move e => .Mix(chosen_hex(e.body)) } }
         v.row("go", native.Style { padding_x: L, padding_top: L, gap: S }) { mut v => {
-            if old { button(mut v, "drop", "trash", "Remove", .Quiet, look, .MixDrop) }
-            button(mut v, "keep", "check", "Save", .Main, look, .MixKeep)
+            if old { button(mut v, "drop", "", "Remove", .Quiet, look, .MixDrop) }
+            button(mut v, "keep", "", "Save", .Main, look, .MixKeep)
         } }
     } }
 }
@@ -185,50 +186,33 @@ priv fn bin_sheet(s: State, mut v: native.View<Msg>, look: Look) {
     veil(mut v, .Bin(""))
     let item = Item {}
     for i in s.trash { if i.slug == s.bin { item = i.clone() } }
-    sheet(mut v, "bin", BAR + 28.0 + 2.0 * ROW + S + v.env.bottom, s.pull, look, { mut v => {
-        fill(mut v, "name", item.name, .Heading, look.ink)
-        round(mut v, "close", "x", "Close", look.ink, .Bin(""))
-    } }) { mut v => {
-        v.col("left", native.Style { height: 28.0, padding_x: L }) { mut v => say(mut v, "text", days(item.left), .Note, look.soft) }
-        entry(mut v, "back", "rotate-ccw", "Restore", look, .PutBack(s.bin.clone()))
-        loss(mut v, "erase", "trash", "Delete forever", look, .Erasing([s.bin.clone()]))
+    sheet(mut v, "bin", HEAD + 2.0 * ROW + foot_of(v.env, 1.0) + rest_of(v.env), s.pull, item.name, .Close, .Bin(""), look, { mut v => no_extra(mut v) }) { mut v => {
+        group(mut v, "do", look) { mut v => {
+            entry(mut v, "back", "rotate-ccw", "Restore", look, .PutBack(s.bin.clone()))
+            loss(mut v, "erase", "trash", "Delete forever", look, .Erasing([s.bin.clone()]))
+        } }
+        foot(mut v, "left", days(item.left), look)
     } }
 }
 
 /// The last question before something is gone for good.
-priv fn erase_sheet(s: State, mut v: native.View<Msg>, look: Look) {
+priv fn erase_alert(s: State, mut v: native.View<Msg>, look: Look) {
     veil(mut v, .Erasing([]))
     let n = s.erasing.len()
     let name = ""
     if n == 1 { for i in s.trash { if i.slug == s.erasing[0] { name = i.name.clone() } } }
     let why = if n == 1 { "“$name” and the photos inside it will be gone. You can't undo this." } else { "All $n designs in the trash and the photos inside them will be gone. You can't undo this." }
-    sheet(mut v, "sure", BAR + 88.0 * grown(v.env) + TARGET + L + v.env.bottom, s.pull, look, { mut v => {
-        fill(mut v, "title", if n == 1 { "Delete forever?" } else { "Empty trash?" }, .Heading, look.ink)
-        round(mut v, "close", "x", "Close", look.ink, .Erasing([]))
-    } }) { mut v => {
-        v.col("words", native.Style { flex: 1.0, padding_x: L }) { mut v => tell(mut v, "text", why, .Body, look.soft) }
-        v.row("go", native.Style { padding_x: L, gap: S, padding_bottom: v.env.bottom + L }) { mut v => {
-            button(mut v, "keep", "", "Cancel", .Quiet, look, .Erasing([]))
-            button(mut v, "erase", "", if n == 1 { "Delete forever" } else { "Delete $n" }, .Danger, look, .Erase)
-        } }
+    alert(mut v, if n == 1 { "Delete forever?" } else { "Empty trash?" }, why, look, { mut v => no_extra(mut v) }) { mut v => {
+        button(mut v, "keep", "", "Cancel", .Quiet, look, .Erasing([]))
+        button(mut v, "erase", "", if n == 1 { "Delete" } else { "Delete $n" }, .Danger, look, .Erase)
     } }
 }
 
 /// Asked once, on the way home from the first design. After that it lives in Settings.
-priv fn offer_sheet(s: State, mut v: native.View<Msg>, look: Look) {
+priv fn offer_alert(s: State, mut v: native.View<Msg>, look: Look) {
     veil(mut v, .NotNow)
-    sheet(mut v, "offer", BAR + if v.env.width < 380.0 { 160.0 } else { 136.0 } * grown(v.env) + TARGET + XL + v.env.bottom, s.pull, look, { mut v => {
-        fill(mut v, "title", "Keep your designs safe", .Heading, look.ink)
-        round(mut v, "close", "x", "Close", look.ink, .NotNow)
-    } }) { mut v => {
-        v.scroll("words", native.Style { flex: 1.0, padding_x: L }) { mut v => {
-            tell(mut v, "why", "Your designs are only inside the app, and uninstalling can delete them. Turn on file access to move them to your own folder, ~/.aquaticcalf/canvas.", .Body, look.ink)
-            v.space("gap", native.Style { height: M })
-            tell(mut v, "note", "Android calls this access to all files. Calf Canvas keeps to its own folder.", .Note, look.soft)
-        } }
-        v.row("go", native.Style { padding_x: L, padding_top: M, gap: S, padding_bottom: v.env.bottom + L }) { mut v => {
-            button(mut v, "later", "", "Not now", .Quiet, look, .NotNow)
-            button(mut v, "allow", "", "Turn on", .Main, look, .Access)
-        } }
+    alert(mut v, "Keep your designs safe", "Your designs are only inside the app, and uninstalling can delete them. Turn on file access to move them to your own folder, ~/.aquaticcalf/canvas.\n\nAndroid calls this access to all files. Calf Canvas keeps to its own folder.", look, { mut v => no_extra(mut v) }) { mut v => {
+        button(mut v, "later", "", "Not now", .Quiet, look, .NotNow)
+        button(mut v, "allow", "", "Turn on", .Main, look, .Access)
     } }
 }

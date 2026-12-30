@@ -561,8 +561,11 @@ pub fn sheet(mut v: native.View<Msg>, key: str, tall: f32, pull: native.Hand, ti
     let y = v.spring_from("rise-$key", tall + S, 0.0, RISE)
     let held = v.spring_held("pull-$key", pull, 0.0, RISE)
     let side = std.num.max((v.env.width - COLUMN) / 2.0, S)
-    v.col(key, native.Style { position: .Absolute, left: side, right: side, bottom: S, height: tall, background: look.ground, radius: R_SHEET, shadow_y: 0.0, shadow_blur: 24.0, shadow_color: NIGHT.fade(if look.dark { 0.6 } else { 0.16 }), move_y: y + std.num.max(held, 0.0) }) { mut v => {
-        v.row("head", native.Style { height: HEAD, padding_x: S, padding_top: S, align: .Center }) { mut v => {
+    v.col(key, native.Style { position: .Absolute, left: side, right: side, bottom: S, height: tall, padding_top: HEAD, background: look.ground, radius: R_SHEET, shadow_y: 0.0, shadow_blur: 24.0, shadow_color: NIGHT.fade(if look.dark { 0.6 } else { 0.16 }), move_y: y + std.num.max(held, 0.0) }) { mut v => {
+        // Its own layer, so that what scrolls keeps to the round corners and the shadow doesn't.
+        // Android only cuts along four equal corners, so the upper two reach up behind the head.
+        v.col("inside", native.Style { flex: 1.0, margin_top: -R_SHEET, padding_top: R_SHEET, radius: R_SHEET, overflow: .Hidden }, body)
+        v.row("head", native.Style { position: .Absolute, left: 0.0, right: 0.0, top: 0.0, height: HEAD, padding_x: S, padding_top: S, align: .Center }) { mut v => {
             v.on_drag { d => .Pull(d) }
             v.space("grip", native.Style { position: .Absolute, left: (v.env.width - side * 2.0 - 36.0) / 2.0, top: 5.0, width: 36.0, height: 5.0, radius: 2.5, background: look.faint })
             v.col("title", native.Style { position: .Absolute, left: TARGET + S, right: TARGET + S, top: S, height: BAR, justify: .Center, align: .Center }) { mut v => v.lines("text", title, 2, native.Style { text_align: .Center, ..words(mut v, .Heading, look.ink) }) }
@@ -571,9 +574,6 @@ pub fn sheet(mut v: native.View<Msg>, key: str, tall: f32, pull: native.Hand, ti
             v.space("mid", native.Style { flex: 1.0 })
             if shut == .Done { seal(mut v, "done", "check", "Done", look.prime, look.on_prime, end.clone()) }
         } }
-        // Its own layer, so that what scrolls keeps to the round corners and the shadow doesn't.
-        // Android only cuts along four equal corners, so the upper two reach up behind the head.
-        v.col("inside", native.Style { flex: 1.0, margin_top: -R_SHEET, padding_top: R_SHEET, radius: R_SHEET, overflow: .Hidden }, body)
     } }
 }
 

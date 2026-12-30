@@ -1,8 +1,8 @@
 <resources>
   <!-- The same values as Look.of in app/src/system.blood. -->
-  <color name="ground">#FFF5F8FA</color>
+  <color name="ground">#FFF2F2F7</color>
   <color name="deep">#FF0B4DDB</color>
-  <color name="act">#FF0B4DDB</color>
+  <color name="act">#FF0A60E8</color>
   <style name="App" parent="@android:style/Theme.Material.Light.NoActionBar">
     <item name="android:windowBackground">@color/ground</item>
     <item name="android:colorAccent">@color/act</item>

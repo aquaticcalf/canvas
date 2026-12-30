@@ -10,9 +10,9 @@ pub struct Look {
     pub dark: bool
     /// Behind everything.
     pub ground: native.Color
-    /// Bars, sheets, cards.
+    /// Cards, groups of rows, fields.
     pub surface: native.Color
-    /// Fields, quiet buttons, places for a picture.
+    /// Quiet buttons, the empty part of a slider, places for a picture.
     pub well: native.Color
     /// Around the page in the editor.
     pub desk: native.Color
@@ -21,60 +21,81 @@ pub struct Look {
     /// Only for what can't be used right now.
     pub faint: native.Color
     pub line: native.Color
-    /// What you can do, and what is chosen.
+    /// Words and icons you can tap, and what is chosen.
     pub act: native.Color
     pub on_act: native.Color
     pub tint: native.Color
+    /// The one button that matters most.
+    pub prime: native.Color
+    pub on_prime: native.Color
+    /// A switch that is on.
+    pub good: native.Color
     pub danger: native.Color
     pub on_danger: native.Color
 }
 
-// The brand's own colors. They are the same by day and by night.
+// The brand's own colors, for the icon and for artwork. They are the same by day and by night.
 pub const DEEP: native.Color = native.rgb(0x0B4DDB)
-pub const NIGHT: native.Color = native.rgb(0x0B1720)
+pub const NIGHT: native.Color = native.rgb(0x000000)
 pub const MILK: native.Color = native.rgb(0xFFFFFF)
 pub const NOSE: native.Color = native.rgb(0xFF9DB4)
-pub const TAG: native.Color = native.rgb(0xFFC91F)
+/// The shutter of the camera.
+pub const RECORD: native.Color = native.rgb(0xFF3B30)
+pub const TAG: native.Color = native.rgb(0xFFD60A)
 pub const FOAM: native.Color = native.rgb(0x8FD0FF)
+/// The button that takes something away for good.
+const LOSS: native.Color = native.rgb(0xD70015)
 /// Under a preview, which is always drawn for light paper.
-pub const PAPER: native.Color = native.rgb(0xF0F4F7)
+pub const PAPER: native.Color = native.rgb(0xFFFFFF)
 
 pub fn Look.of(dark: bool) -> Look {
     if dark {
         Look {
             dark
-            ground: native.rgb(0x0A1319)
-            surface: native.rgb(0x13202A)
-            well: native.rgb(0x1F2F3B)
-            desk: native.rgb(0x060D12)
-            ink: native.rgb(0xF2F7FA)
-            soft: native.rgb(0x9DB0BD)
-            faint: native.rgb(0x526470)
-            line: native.rgb(0x253642)
-            act: native.rgb(0x7DB2FF)
-            on_act: native.rgb(0x06245F)
-            tint: native.rgb(0x17335F)
-            danger: native.rgb(0xFF8A9A)
+            ground: NIGHT
+            surface: native.rgb(0x1C1C1E)
+            well: native.rgb(0x2C2C2E)
+            desk: native.rgb(0x161618)
+            ink: MILK
+            soft: native.rgb(0xAEAEB2)
+            faint: native.rgb(0x5A5A5E)
+            line: native.rgb(0x38383A)
+            act: native.rgb(0x5CB0FF)
+            on_act: NIGHT
+            tint: native.rgb(0x10294D)
+            prime: native.rgb(0x1E6EF4)
+            on_prime: MILK
+            good: native.rgb(0x30D158)
+            danger: native.rgb(0xFF7A72)
             on_danger: NIGHT
         }
     } else {
         Look {
             dark
-            ground: native.rgb(0xF5F8FA)
+            ground: native.rgb(0xF2F2F7)
             surface: MILK
-            well: native.rgb(0xE9EFF3)
-            desk: native.rgb(0xDFE7EC)
+            well: native.rgb(0xE5E5EA)
+            desk: native.rgb(0xE5E5EA)
             ink: NIGHT
-            soft: native.rgb(0x52636F)
-            faint: native.rgb(0xA3B1BB)
-            line: native.rgb(0xDCE5EA)
-            act: DEEP
+            soft: native.rgb(0x636366)
+            faint: native.rgb(0xAEAEB2)
+            line: native.rgb(0xD1D1D6)
+            act: native.rgb(0x0A60E8)
             on_act: MILK
-            tint: native.rgb(0xE3EDFF)
-            danger: native.rgb(0xC62840)
+            tint: native.rgb(0xE1ECFE)
+            prime: native.rgb(0x0A60E8)
+            on_prime: MILK
+            good: native.rgb(0x34C759)
+            danger: native.rgb(0xD70015)
             on_danger: MILK
         }
     }
+}
+
+/// The colors inside a sheet. In the dark, what is closer is lighter.
+pub fn Look.raised(l: Look) -> Look {
+    if !l.dark { return l }
+    Look { ground: native.rgb(0x1C1C1E), surface: native.rgb(0x2C2C2E), well: native.rgb(0x3A3A3C), line: native.rgb(0x48484A), ..l }
 }
 
 // ---- space, corners, sizes
@@ -87,21 +108,29 @@ pub const XL: f32 = 24.0
 pub const XXL: f32 = 32.0
 
 pub const R_SMALL: f32 = 8.0
-pub const R_CONTROL: f32 = 12.0
-pub const R_CARD: f32 = 16.0
-pub const R_SHEET: f32 = 24.0
+pub const R_CONTROL: f32 = 14.0
+pub const R_CARD: f32 = 18.0
+/// A group of rows.
+pub const R_GROUP: f32 = 24.0
+pub const R_SHEET: f32 = 34.0
 
 /// The smallest thing a finger is asked to hit.
 pub const TARGET: f32 = 48.0
 pub const CHIP: f32 = 36.0
 pub const ROW: f32 = 56.0
 pub const BAR: f32 = 56.0
-pub const TOOL: f32 = 64.0
-pub const SLIDER: f32 = 52.0
+pub const TOOL: f32 = 60.0
+pub const SLIDER: f32 = 56.0
 pub const TILE: f32 = 72.0
+/// Room for the big title of a screen, under its bar.
+pub const TITLE: f32 = 52.0
+/// What floats at the bottom: the tabs and the tools.
+pub const DOCK: f32 = 64.0
 
 /// Sheets stop growing here, on tablets and phones on their side.
 pub const COLUMN: f32 = 640.0
+/// Room around glass for its shadow. The same as in Glass.java.
+const GLOW: f32 = 24.0
 
 const RISE: native.Motion = native.Motion { stiffness: 380.0, damping: 34.0 }
 pub const BARE: native.ScrollOptions = native.ScrollOptions { bars: false }
@@ -109,24 +138,30 @@ pub const BARE: native.ScrollOptions = native.ScrollOptions { bars: false }
 // ---- words
 
 @derive(Copy, Eq)
-pub enum Role { Display, Title, Heading, Strong, Body, Label, Note }
+pub enum Role { Title, Heading, Strong, Body, Label, Note, Tiny }
 
 /// How much bigger the person has made all text. The app follows until its bars would burst.
 pub fn grown(env: native.Env) -> f32 { std.num.clamp(env.font_scale, 0.9, 1.3) }
 
+/// Text so large that names need a second line and buttons go without their icon.
+pub fn large(env: native.Env) -> bool { grown(env) > 1.15 }
+
+/// The height of a hint above some buttons.
+pub fn hint(env: native.Env) -> f32 { if large(env) { 40.0 * grown(env) } else { XL } }
+
 pub fn words(mut v: native.View<Msg>, role: Role, c: native.Color) -> native.Style {
-    let k = grown(v.env)
-    let (size, line, weight) = match role {
-        .Display => (32.0f32, 36.0f32, native.Weight.Heavy)
-        .Title => (24.0f32, 30.0f32, native.Weight.Bold)
-        .Heading => (18.0f32, 24.0f32, native.Weight.Bold)
-        .Strong => (15.0f32, 20.0f32, native.Weight.Semibold)
-        .Body => (15.0f32, 22.0f32, native.Weight.Regular)
-        .Label => (13.0f32, 18.0f32, native.Weight.Semibold)
-        .Note => (12.0f32, 16.0f32, native.Weight.Medium)
+    // Size, line, weight and how far the letters stand apart.
+    let (size, line, weight, apart) = match role {
+        .Title => (22.0f32, 28.0f32, native.Weight.Bold, -0.4f32)
+        .Heading => (17.0f32, 22.0f32, native.Weight.Semibold, -0.3f32)
+        .Strong => (17.0f32, 22.0f32, native.Weight.Semibold, -0.3f32)
+        .Body => (17.0f32, 22.0f32, native.Weight.Regular, -0.3f32)
+        .Label => (15.0f32, 20.0f32, native.Weight.Medium, -0.2f32)
+        .Note => (13.0f32, 18.0f32, native.Weight.Regular, -0.05f32)
+        .Tiny => (11.0f32, 13.0f32, native.Weight.Medium, 0.0f32)
     }
-    let s = native.Style { font_size: size * k, line_height: line * k, weight, color: c }
-    if role is .Display || role is .Title || role is .Heading { native.Style { font: v.font("gabarito"), ..s } } else { s }
+    let k = grown(v.env)
+    native.Style { font_size: size * k, line_height: line * k, letter_spacing: apart * k, weight, color: c }
 }
 
 /// One line, which ends in dots when it doesn't fit.
@@ -149,56 +184,117 @@ pub fn icon(mut v: native.View<Msg>, key: str, name: str, size: f32, c: native.C
 
 /// A picture with a fine edge, so that white paper is seen on a white screen.
 pub fn framed(mut v: native.View<Msg>, key: str, what: str, of: str, extra: str, wide: f32, tall: f32, look: Look) {
-    v.col(key, native.Style { width: wide, height: tall, radius: R_CONTROL, border_width: 1.0, border_color: look.line, background: look.well }) { mut v => {
-        show(mut v, "art", what, of, extra, native.CLEAR, R_CONTROL - 1.0, native.Style { flex: 1.0 })
+    v.col(key, native.Style { width: wide, height: tall, radius: R_CARD, border_width: 1.0, border_color: look.ink.fade(if look.dark { 0.16 } else { 0.08 }), background: look.surface }) { mut v => {
+        show(mut v, "art", what, of, extra, native.CLEAR, R_CARD - 1.0, native.Style { flex: 1.0 })
     } }
 }
 
 /// A small sheet of paper with the right proportions.
 pub fn paper(mut v: native.View<Msg>, key: str, w: f64, h: f64, side: f32, look: Look) {
     let k = side.to_f64() / std.num.max(w, h)
-    v.space(key, native.Style { width: std.num.max((w * k).to_f32(), 8.0), height: std.num.max((h * k).to_f32(), 8.0), radius: 3.0, background: if look.dark { look.tint } else { MILK }, border_width: 1.5, border_color: look.act })
+    v.space(key, native.Style { width: std.num.max((w * k).to_f32(), 10.0), height: std.num.max((h * k).to_f32(), 10.0), radius: 4.0, border_width: 1.7, border_color: look.act })
+}
+
+// ---- glass
+
+/// Frosted glass behind a bar or a button that floats. It is the first child, and the bar has no background of its own.
+pub fn glass(mut v: native.View<Msg>, round: f32, look: Look) { glass_in(mut v, round, look.surface.fade(if look.dark { 0.66 } else { 0.72 }), look.surface, look.dark) }
+
+priv fn glass_in(mut v: native.View<Msg>, round: f32, tint: native.Color, solid: native.Color, dark: bool) {
+    v.native("glass", "Glass", "{\"tint\":${tint.argb},\"solid\":${solid.argb},\"round\":$round,\"dark\":${if dark { 1i64 } else { 0i64 }}}", native.Style { position: .Absolute, left: -GLOW, right: -GLOW, top: -GLOW, bottom: -GLOW }) { _ => () }
+}
+
+/// A few buttons that belong together, on one piece of glass.
+pub fn pane(mut v: native.View<Msg>, key: str, look: Look, body: |mut native.View<Msg>| -> ()) {
+    v.row(key, native.Style { height: TARGET, align: .Center }) { mut v => {
+        glass(mut v, TARGET / 2.0, look)
+        body(mut v)
+    } }
+}
+
+/// One button on its own piece of glass.
+pub fn drop_of(mut v: native.View<Msg>, key: str, name: str, label: str, c: native.Color, look: Look, msg: Msg) { pane(mut v, "pane-$key", look) { mut v => round(mut v, key, name, label, c, msg.clone()) } }
+
+/// The one round button that matters most on a screen.
+pub fn prime(mut v: native.View<Msg>, key: str, name: str, label: str, look: Look, msg: Msg) {
+    v.col(key, native.Style { width: TARGET, height: TARGET, radius: TARGET / 2.0, align: .Center, justify: .Center, background: look.prime, shadow_y: 2.0, shadow_blur: 10.0, shadow_color: NIGHT.fade(0.16), press_scale: 0.92, press_opacity: 0.85 }) { mut v => {
+        v.on_press(msg.clone())
+        v.label(label)
+        icon(mut v, "icon", name, 22.0, look.on_prime)
+    } }
 }
 
 // ---- controls
 
 /// A button with only an icon. The label is for screen readers.
 pub fn round(mut v: native.View<Msg>, key: str, name: str, label: str, c: native.Color, msg: Msg) {
-    v.col(key, native.Style { width: TARGET, height: TARGET, radius: TARGET / 2.0, align: .Center, justify: .Center, press_scale: 0.9, press_opacity: 0.5 }) { mut v => {
+    v.col(key, native.Style { width: TARGET, height: TARGET, radius: TARGET / 2.0, align: .Center, justify: .Center, press_scale: 0.9, press_opacity: 0.4 }) { mut v => {
         v.on_press(msg.clone())
         v.label(label)
-        icon(mut v, "icon", name, 24.0, c)
+        icon(mut v, "icon", name, 23.0, c)
     } }
 }
 
 /// The same, for something that may have nothing to do right now.
 pub fn maybe(mut v: native.View<Msg>, key: str, name: str, label: str, can: bool, look: Look, msg: Msg) {
-    v.col(key, native.Style { width: TARGET, height: TARGET, radius: TARGET / 2.0, align: .Center, justify: .Center, press_scale: 0.9, press_opacity: 0.5 }) { mut v => {
+    v.col(key, native.Style { width: TARGET, height: TARGET, radius: TARGET / 2.0, align: .Center, justify: .Center, press_scale: 0.9, press_opacity: 0.4 }) { mut v => {
         if can { v.on_press(msg.clone()) } else { v.disabled(true) }
         v.label(label)
-        icon(mut v, "icon", name, 24.0, if can { look.ink } else { look.faint })
+        icon(mut v, "icon", name, 23.0, if can { look.ink } else { look.faint })
     } }
 }
 
 /// An icon over its name. The bars and tool rows are made of these.
 pub fn tool(mut v: native.View<Msg>, key: str, name: str, label: str, on: bool, look: Look, msg: Msg) {
     let c = if on { look.act } else { look.ink }
-    v.col(key, native.Style { min_width: TOOL, height: TOOL, padding_x: XS, gap: XS, radius: R_CONTROL, align: .Center, justify: .Center, press_scale: 0.94, press_opacity: 0.6 }) { mut v => {
+    v.col(key, native.Style { min_width: TOOL, height: TOOL - S, padding_x: S, gap: XS, radius: R_CARD, align: .Center, justify: .Center, background: if on { look.tint } else { native.CLEAR }, press_scale: 0.94, press_opacity: 0.5 }) { mut v => {
         v.on_press(msg.clone())
         v.label(label)
         v.selected(on)
-        icon(mut v, "icon", name, 24.0, c)
-        say(mut v, "name", label, .Note, if on { look.act } else { look.soft })
+        icon(mut v, "icon", name, 23.0, c)
+        say(mut v, "name", label, .Tiny, c)
     } }
 }
 
 pub fn chip(mut v: native.View<Msg>, key: str, label: str, on: bool, look: Look, msg: Msg) {
-    v.col(key, native.Style { height: CHIP, padding_x: M, radius: CHIP / 2.0, align: .Center, justify: .Center, background: if on { look.act } else { look.well }, press_scale: 0.95, press_area: 6.0 }) { mut v => {
+    v.col(key, native.Style { height: CHIP, padding_x: L, radius: CHIP / 2.0, align: .Center, justify: .Center, background: if on { look.ink } else { look.well }, press_scale: 0.95, press_opacity: 0.6, press_area: 6.0 }) { mut v => {
         v.on_press(msg.clone())
         v.label(label)
         v.selected(on)
-        say(mut v, "name", label, .Label, if on { look.on_act } else { look.ink })
+        say(mut v, "name", label, .Label, if on { look.ground } else { look.ink })
     } }
+}
+
+/// One of a few things that are next to each other. The white part slides to what is chosen.
+pub fn segments(mut v: native.View<Msg>, key: str, list: [(str, str)], on: str, look: Look, send: |str| -> Msg) {
+    let n = list.len().to_f32()
+    let at: f32 = 0.0
+    let i: f32 = 0.0
+    for (k, _) in list {
+        if k == on { at = i }
+        i += 1.0
+    }
+    let wide = (std.num.min(v.env.width - S * 2.0, COLUMN) - L * 2.0 - XS) / n
+    v.row(key, native.Style { margin_x: L, height: CHIP, radius: CHIP / 2.0, padding: 2.0, background: look.well }) { mut v => {
+        let x = v.spring("thumb", at * wide, native.SNAPPY)
+        v.space("thumb", native.Style { position: .Absolute, left: 2.0, top: 2.0, width: wide, height: CHIP - XS, radius: CHIP / 2.0 - 2.0, background: if look.dark { look.faint } else { MILK }, shadow_y: 1.0, shadow_blur: 4.0, shadow_color: NIGHT.fade(0.14), move_x: x })
+        for (k, label) in list {
+            v.col("t-$k", native.Style { width: wide, height: CHIP - XS, align: .Center, justify: .Center, press_opacity: 0.5, press_area: 6.0 }) { mut v => {
+                v.on_press(send(k.clone()))
+                v.label(label)
+                v.selected(k == on)
+                say(mut v, "name", label, .Label, look.ink)
+            } }
+        }
+    } }
+}
+
+/// Whether a few words fit next to each other in one row of segments.
+pub fn fits(env: native.Env, list: [(str, str)]) -> bool {
+    let long: u64 = 0
+    for (_, label) in list { long = std.num.max(long, label.len()) }
+    let wide = (std.num.min(env.width - S * 2.0, COLUMN) - L * 2.0) / list.len().to_f32()
+    list.len() <= 5 && long.to_f32() * 8.4 * grown(env) + M < wide
 }
 
 @derive(Copy, Eq)
@@ -207,77 +303,106 @@ pub enum Kind { Main, Quiet, Off, Danger }
 /// A wide button. Two in a row share the row.
 pub fn button(mut v: native.View<Msg>, key: str, name: str, label: str, kind: Kind, look: Look, msg: Msg) {
     let (back, c) = match kind {
-        .Main => (look.act, look.on_act)
+        .Main => (look.prime, look.on_prime)
         .Quiet => (look.well, look.ink)
         .Off => (look.well, look.faint)
-        .Danger => (look.danger, look.on_danger)
+        .Danger => (LOSS, MILK)
     }
-    v.row(key, native.Style { flex: 1.0, height: TARGET, radius: R_CONTROL, padding_x: L, gap: S, align: .Center, justify: .Center, background: back, press_scale: 0.97, press_opacity: 0.85 }) { mut v => {
+    v.row(key, native.Style { flex: 1.0, height: TARGET, radius: TARGET / 2.0, padding_x: M, gap: S, align: .Center, justify: .Center, background: back, press_scale: 0.97, press_opacity: 0.75 }) { mut v => {
         v.on_press(msg.clone())
         v.label(label)
-        if name != "" { icon(mut v, "icon", name, 20.0, c) }
+        if name != "" && !large(v.env) { icon(mut v, "icon", name, 20.0, c) }
         v.lines("name", label, 1, native.Style { shrink: 1.0, ..words(mut v, .Strong, c) })
     } }
 }
 
 /// One of a few that belong together, like bold and italic.
 pub fn toggle(mut v: native.View<Msg>, key: str, name: str, label: str, on: bool, look: Look, msg: Msg) {
-    v.col(key, native.Style { flex: 1.0, height: TARGET, radius: R_CONTROL, align: .Center, justify: .Center, background: if on { look.tint } else { look.well }, press_scale: 0.95 }) { mut v => {
+    v.col(key, native.Style { flex: 1.0, height: TARGET, radius: R_CONTROL, align: .Center, justify: .Center, background: if on { look.prime } else { look.surface }, press_scale: 0.95, press_opacity: 0.6 }) { mut v => {
         v.on_press(msg.clone())
         v.label(label)
         v.selected(on)
-        icon(mut v, "icon", name, 22.0, if on { look.act } else { look.ink })
+        icon(mut v, "icon", name, 22.0, if on { look.on_prime } else { look.ink })
     } }
 }
 
+// ---- groups of rows
+
+/// Rows on one card. The line above the first one is hidden.
+pub fn group(mut v: native.View<Msg>, key: str, look: Look, body: |mut native.View<Msg>| -> ()) {
+    v.col(key, native.Style { margin_x: L, overflow: .Hidden }) { mut v => v.col("card", native.Style { radius: R_GROUP, background: look.surface, overflow: .Hidden }) { mut v => v.col("rows", native.Style { margin_top: -1.0 }, body) } }
+}
+
+/// The thin line between two rows.
+pub fn hair(mut v: native.View<Msg>, from: f32, look: Look) { v.space("hair", native.Style { position: .Absolute, left: from, right: L, top: 0.0, height: 1.0, background: look.line }) }
+
+/// Sliders and the like, below a switch on the same card.
+pub fn inset(mut v: native.View<Msg>, body: |mut native.View<Msg>| -> ()) { v.col("inset", native.Style { padding_x: L, padding_bottom: S }, body) }
+
+/// What the edges of that card add.
+pub const EDGES: f32 = 12.0
+
+/// Controls on one card.
+pub fn room(mut v: native.View<Msg>, look: Look, body: |mut native.View<Msg>| -> ()) { v.col("room", native.Style { margin_x: L, padding_x: L, padding_top: S, padding_bottom: XS, radius: R_GROUP, background: look.surface }, body) }
+
 pub fn flip(mut v: native.View<Msg>, key: str, label: str, note: str, on: bool, look: Look, msg: Msg) {
-    v.row(key, native.Style { min_height: ROW, gap: M, align: .Center, press_opacity: 0.6 }) { mut v => {
+    v.row(key, native.Style { min_height: ROW, padding_x: L, padding_y: S, gap: M, align: .Center, press_background: look.well }) { mut v => {
         v.on_press(msg.clone())
         v.label(label)
         v.role(.Switch)
         v.checked(on)
+        hair(mut v, L, look)
         v.col("words", native.Style { flex: 1.0 }) { mut v => {
-            say(mut v, "label", label, .Strong, look.ink)
-            if note != "" { say(mut v, "note", note, .Note, look.soft) }
+            tell(mut v, "label", label, .Body, look.ink)
+            if note != "" { tell(mut v, "note", note, .Note, look.soft) }
         } }
-        let x = v.spring("knob", if on { 20.0 } else { 0.0 }, native.SNAPPY)
-        v.col("track", native.Style { width: 48.0, height: 28.0, radius: 14.0, padding: 3.0, background: if on { look.act } else { look.faint } }) { mut v => {
-            v.space("knob", native.Style { width: 22.0, height: 22.0, radius: 11.0, background: if on { look.on_act } else { MILK }, move_x: x })
+        let x = v.spring("knob", if on { 22.0 } else { 0.0 }, native.SNAPPY)
+        v.col("track", native.Style { width: 62.0, height: 28.0, radius: 14.0, padding: 2.0, background: if on { look.good } else { look.line } }) { mut v => {
+            v.space("knob", native.Style { width: 36.0, height: 24.0, radius: 12.0, background: MILK, move_x: x })
         } }
     } }
 }
 
 /// A row of a menu.
-pub fn entry(mut v: native.View<Msg>, key: str, name: str, label: str, look: Look, msg: Msg) { line(mut v, key, name, label, look.ink, look, msg) }
+pub fn entry(mut v: native.View<Msg>, key: str, name: str, label: str, look: Look, msg: Msg) { line(mut v, key, name, label, "", look.act, look.ink, false, look, msg) }
+
+/// A row that opens another screen.
+pub fn leads(mut v: native.View<Msg>, key: str, name: str, label: str, note: str, look: Look, msg: Msg) { line(mut v, key, name, label, note, look.act, look.ink, true, look, msg) }
 
 /// A row that takes something away.
-pub fn loss(mut v: native.View<Msg>, key: str, name: str, label: str, look: Look, msg: Msg) { line(mut v, key, name, label, look.danger, look, msg) }
+pub fn loss(mut v: native.View<Msg>, key: str, name: str, label: str, look: Look, msg: Msg) { line(mut v, key, name, label, "", look.danger, look.danger, false, look, msg) }
 
-priv fn line(mut v: native.View<Msg>, key: str, name: str, label: str, c: native.Color, look: Look, msg: Msg) {
-    v.row(key, native.Style { height: ROW, gap: L, padding_x: L, align: .Center, press_background: look.well }) { mut v => {
+priv fn line(mut v: native.View<Msg>, key: str, name: str, label: str, note: str, tone: native.Color, c: native.Color, on: bool, look: Look, msg: Msg) {
+    v.row(key, native.Style { height: ROW, gap: M, padding_x: L, align: .Center, press_background: look.well }) { mut v => {
         v.on_press(msg.clone())
         v.label(label)
-        icon(mut v, "icon", name, 24.0, c)
-        fill(mut v, "name", label, .Strong, c)
+        hair(mut v, L + 24.0 + M, look)
+        icon(mut v, "icon", name, 24.0, tone)
+        v.lines("name", label, 2, native.Style { flex: 1.0, ..words(mut v, .Body, c) })
+        if note != "" { say(mut v, "note", note, .Body, look.soft) }
+        if on { icon(mut v, "go", "chevron-right", 18.0, look.faint) }
     } }
 }
 
+/// Small words under a group.
+pub fn foot(mut v: native.View<Msg>, key: str, text: str, look: Look) { v.col(key, native.Style { padding_x: XXL, padding_top: S }) { mut v => tell(mut v, "text", text, .Note, look.soft) } }
+
 /// A row that opens the color panel for one of the layer's colors.
 pub fn tint(mut v: native.View<Msg>, key: str, label: str, c: native.Color, look: Look, msg: Msg) {
-    v.row(key, native.Style { height: TARGET, gap: S, align: .Center, press_opacity: 0.6 }) { mut v => {
+    v.row(key, native.Style { height: TARGET, gap: S, align: .Center, press_opacity: 0.5 }) { mut v => {
         v.on_press(msg.clone())
         v.label(label)
-        fill(mut v, "name", label, .Strong, look.ink)
+        fill(mut v, "name", label, .Label, look.ink)
         dot(mut v, "dot", c, 28.0, false, look)
-        icon(mut v, "go", "chevron-right", 20.0, look.soft)
+        icon(mut v, "go", "chevron-right", 18.0, look.faint)
     } }
 }
 
 /// A round drop of color. When it is chosen a ring stands around it, so light colors show it too.
 pub fn dot(mut v: native.View<Msg>, key: str, c: native.Color, size: f32, on: bool, look: Look) {
-    v.col(key, native.Style { width: size, height: size, radius: size / 2.0, padding: if on { XS } else { 0.0 }, border_width: if on { 2.0 } else { 0.0 }, border_color: look.act }) { mut v => {
-        let inner = if on { size - 12.0 } else { size }
-        v.space("fill", native.Style { width: inner, height: inner, radius: inner / 2.0, background: c, border_width: 1.0, border_color: look.ink.fade(0.14) })
+    v.col(key, native.Style { width: size, height: size, radius: size / 2.0, padding: if on { XS } else { 0.0 }, border_width: if on { 2.5 } else { 0.0 }, border_color: look.act }) { mut v => {
+        let inner = if on { size - 13.0 } else { size }
+        v.space("fill", native.Style { width: inner, height: inner, radius: inner / 2.0, background: c, border_width: 1.0, border_color: look.ink.fade(0.12) })
     } }
 }
 
@@ -286,7 +411,7 @@ pub fn swatch(mut v: native.View<Msg>, key: str, label: str, c: native.Color, on
         v.on_press(msg.clone())
         v.label(label)
         v.selected(on)
-        dot(mut v, "dot", c, 40.0, on, look)
+        dot(mut v, "dot", c, 38.0, on, look)
     } }
 }
 
@@ -295,26 +420,26 @@ pub fn bare(mut v: native.View<Msg>, key: str, label: str, look: Look, msg: Msg)
     v.col(key, native.Style { width: TARGET, height: TARGET, align: .Center, justify: .Center, press_scale: 0.88 }) { mut v => {
         v.on_press(msg.clone())
         v.label(label)
-        v.col("ring", native.Style { width: 40.0, height: 40.0, radius: 20.0, align: .Center, justify: .Center, border_width: 1.0, border_color: look.faint }) { mut v => icon(mut v, "icon", "x", 20.0, look.soft) }
+        v.col("ring", native.Style { width: 38.0, height: 38.0, radius: 19.0, align: .Center, justify: .Center, background: look.well }) { mut v => icon(mut v, "icon", "ban", 20.0, look.soft) }
     } }
 }
 
 /// A small picture with its name below, one of many to choose from.
 pub fn tile(mut v: native.View<Msg>, key: str, label: str, on: bool, back: native.Color, look: Look, msg: Msg, body: |mut native.View<Msg>| -> ()) {
-    v.col(key, native.Style { width: TILE * std.num.max(grown(v.env), 1.0), gap: XS, align: .Center, press_scale: 0.95 }) { mut v => {
+    v.col(key, native.Style { width: TILE * std.num.max(grown(v.env), 1.0) + XS, gap: S - 2.0, align: .Center, press_scale: 0.95 }) { mut v => {
         v.on_press(msg.clone())
         v.label(label)
         v.selected(on)
-        v.col("edge", native.Style { width: TILE, height: TILE, radius: R_CARD, padding: 2.0, background: back, border_width: 2.0, border_color: if on { look.act } else { native.CLEAR } }, body)
-        say(mut v, "name", label, .Note, if on { look.act } else { look.soft })
+        v.col("edge", native.Style { width: TILE, height: TILE, radius: R_CARD, padding: 3.0, background: back, border_width: 2.5, border_color: if on { look.act } else { native.CLEAR } }, body)
+        say(mut v, "name", label, .Tiny, if on { look.act } else { look.soft })
     } }
 }
 
-pub fn tile_height(env: native.Env) -> f32 { TILE + XS + 16.0 * grown(env) }
+pub fn tile_height(env: native.Env) -> f32 { TILE + S + 13.0 * grown(env) }
 
 pub fn slide(mut v: native.View<Msg>, key: str, name: str, at: f64, from: f64, to: f64, rest: f64, times: f64, tail: str, look: Look) {
     let id = key.clone()
-    v.native("slide-$key", "Slide", "{\"key\":\"$key\",\"name\":\"$name\",\"at\":$at,\"from\":$from,\"to\":$to,\"rest\":$rest,\"times\":$times,\"tail\":\"$tail\",\"tone\":${look.act.argb},\"track\":${look.line.argb},\"ink\":${look.ink.argb},\"grown\":${grown(v.env)}}", native.Style { height: SLIDER }) { mut v => {
+    v.native("slide-$key", "Slide", "{\"key\":\"$key\",\"name\":\"$name\",\"at\":$at,\"from\":$from,\"to\":$to,\"rest\":$rest,\"times\":$times,\"tail\":\"$tail\",\"tone\":${look.act.argb},\"track\":${look.well.argb},\"ink\":${look.ink.argb},\"soft\":${look.soft.argb},\"grown\":${grown(v.env)}}", native.Style { height: SLIDER }) { mut v => {
         v.on_event("onSlid") { move e => slid(id, e.body) }
     } }
 }
@@ -343,7 +468,7 @@ pub fn chosen_hex(body: str) -> str { said(body).hex.clone() }
 
 /// What every place to type looks like.
 pub fn typed(mut v: native.View<Msg>, look: Look) -> native.Style {
-    native.Style { height: TARGET, radius: R_CONTROL, padding_x: L, background: look.well, ..words(mut v, .Body, look.ink) }
+    native.Style { height: TARGET, radius: R_CONTROL, padding_x: L, background: look.surface, ..words(mut v, .Body, look.ink) }
 }
 
 pub fn number(mut v: native.View<Msg>, key: str, value: str, hint: str, look: Look, wide: bool) {
@@ -352,80 +477,127 @@ pub fn number(mut v: native.View<Msg>, key: str, value: str, hint: str, look: Lo
 }
 
 pub fn seek(mut v: native.View<Msg>, value: str, hint: str, look: Look) {
-    v.row("search", native.Style { margin_x: L, height: TARGET, radius: R_CONTROL, background: look.well, padding_left: M, gap: S, align: .Center }) { mut v => {
+    v.row("search", native.Style { flex: 1.0, height: TARGET, padding_left: L, gap: S, align: .Center }) { mut v => {
+        glass(mut v, TARGET / 2.0, look)
         icon(mut v, "icon", "search", 20.0, look.soft)
-        let s = native.Style { flex: 1.0, height: TARGET, ..words(mut v, .Body, look.ink) }
-        v.field("field", value, native.Field { placeholder: hint.clone(), keyboard: .Search, return_key: .Search, tint: look.act, placeholder_color: look.soft }, s) { move t => .Search(t) }
+        let s = native.Style { flex: 1.0, height: TARGET, padding_right: S, ..words(mut v, .Body, look.ink) }
+        v.field("field", value, native.Field { placeholder: hint.clone(), keyboard: .Search, return_key: .Search, autofocus: true, tint: look.act, placeholder_color: look.soft }, s) { move t => .Search(t) }
         if value != "" { round(mut v, "clear", "x", "Clear search", look.soft, .Search("")) }
     } }
 }
 
 // ---- parts of a screen
 
-/// The bar on top of a screen. It stays while the rest scrolls, so nothing ever slides under the clock.
-pub fn head(mut v: native.View<Msg>, look: Look, body: |mut native.View<Msg>| -> ()) {
-    v.row("head", native.Style { height: BAR + v.env.top, padding_top: v.env.top, padding_left: L, padding_right: XS, gap: S, align: .Center, background: look.ground }, body)
-}
+/// Where the first thing of a screen starts, below its bar and its big title.
+pub fn below(env: native.Env, big: bool) -> f32 { env.top + BAR + if big { TITLE * grown(env) + S } else { XS } }
 
-/// The name of a part of a screen, and a way to see all of it.
-pub fn section(mut v: native.View<Msg>, key: str, text: str, more: str, look: Look, msg: Msg) {
-    v.row(key, native.Style { padding_left: L, padding_right: S, padding_top: L, min_height: ROW, align: .Center }) { mut v => {
-        fill(mut v, "text", text, .Heading, look.ink)
-        if more != "" { v.col("more", native.Style { height: CHIP, padding_x: S, justify: .Center, press_opacity: 0.5, press_area: 6.0 }) { mut v => {
-            v.on_press(msg.clone())
-            v.label("$more, $text")
-            say(mut v, "text", more, .Label, look.act)
-        } } }
+/// The top of a screen, after what scrolls: a title, and buttons that float left and right of it.
+pub fn top_of(mut v: native.View<Msg>, title: str, big: bool, look: Look, left: |mut native.View<Msg>| -> (), right: |mut native.View<Msg>| -> ()) {
+    let k = grown(v.env)
+    v.native("edge", "Edge", "{\"title\":${native.quoted(title)},\"ground\":${look.ground.argb},\"ink\":${look.ink.argb},\"top\":${v.env.top},\"bar\":$BAR,\"side\":$L,\"grown\":$k,\"big\":${if big { TITLE * k } else { 0.0 }}}", native.Style { position: .Absolute, left: 0.0, right: 0.0, top: 0.0, height: v.env.top + BAR + TITLE * k }) { _ => () }
+    v.row("bar", native.Style { position: .Absolute, left: 0.0, right: 0.0, top: v.env.top, height: BAR, padding_x: L, gap: S, align: .Center }) { mut v => {
+        left(mut v)
+        // Without a title, what is on the left may take the whole bar.
+        if title != "" { v.space("mid", native.Style { flex: 1.0 }) }
+        right(mut v)
     } }
 }
 
-/// The name of a few controls in a panel.
+/// The name of a part of a screen, which may lead to all of it.
+pub fn section(mut v: native.View<Msg>, key: str, text: str, more: str, look: Look, msg: Msg) {
+    v.row(key, native.Style { padding_x: L, padding_top: L, min_height: ROW + S, gap: XS, align: .Center, press_opacity: if more != "" { 0.5 } else { 1.0 } }) { mut v => {
+        if more != "" {
+            v.on_press(msg.clone())
+            v.label("$more, $text")
+        }
+        say(mut v, "text", text, .Title, look.ink)
+        if more != "" { icon(mut v, "go", "chevron-right", 22.0, look.soft) }
+    } }
+}
+
+/// The name of a group.
 pub fn legend(mut v: native.View<Msg>, key: str, text: str, look: Look) {
-    v.col(key, native.Style { padding_x: L, padding_bottom: XS }) { mut v => say(mut v, "text", text, .Label, look.soft) }
+    v.col(key, native.Style { padding_x: XXL, padding_bottom: S - 2.0 }) { mut v => say(mut v, "text", text, .Label, look.soft) }
+}
+
+/// The name of a row of things in a panel.
+pub fn over(mut v: native.View<Msg>, key: str, text: str, look: Look) {
+    v.col(key, native.Style { padding_x: L, padding_bottom: S - 2.0 }) { mut v => say(mut v, "text", text, .Label, look.soft) }
 }
 
 /// Nothing to see, said kindly.
 pub fn nothing(mut v: native.View<Msg>, art: str, title: str, note: str, look: Look) {
     v.col("nothing", native.Style { align: .Center, padding_x: XXL, padding_y: XL, gap: S }) { mut v => {
-        if art != "" { show(mut v, "art", "brand", art, "", native.CLEAR, 0.0, native.Style { width: 112.0, height: 112.0, margin_bottom: S }) }
-        v.text("title", title, native.Style { text_align: .Center, ..words(mut v, .Heading, look.ink) })
-        v.text("note", note, native.Style { text_align: .Center, ..words(mut v, .Body, look.soft) })
+        if art != "" { v.col("art", native.Style { padding_bottom: S }) { mut v => icon(mut v, "icon", art, 52.0, look.faint) } }
+        v.text("title", title, native.Style { text_align: .Center, ..words(mut v, .Title, look.ink) })
+        v.text("note", note, native.Style { text_align: .Center, ..words(mut v, .Label, look.soft) })
     } }
 }
 
-/// What floats over the page.
-pub fn float_of(look: Look) -> native.Style {
-    native.Style { height: TARGET, radius: TARGET / 2.0, background: look.surface, align: .Center, shadow_y: 2.0, shadow_blur: 12.0, shadow_color: NIGHT.fade(if look.dark { 0.5 } else { 0.16 }) }
-}
+/// What a sheet leaves free below its last thing, over the edge of the screen or the keyboard.
+pub fn rest_of(env: native.Env) -> f32 { std.num.max(std.num.max(env.bottom, env.keyboard) - S, 0.0) + L }
 
-/// A bar at the bottom. A line parts it from the screen, not a shadow.
-pub fn foot(mut v: native.View<Msg>, key: str, tall: f32, look: Look, body: |mut native.View<Msg>| -> ()) {
-    v.row(key, native.Style { position: .Absolute, left: 0.0, right: 0.0, bottom: 0.0, height: tall + v.env.bottom, padding_bottom: v.env.bottom, background: look.surface, align: .Center }) { mut v => {
-        v.space("edge", native.Style { position: .Absolute, left: 0.0, right: 0.0, top: 0.0, height: 1.0, background: look.line })
-        body(mut v)
-    } }
-}
+/// The head of a sheet.
+pub const HEAD: f32 = 64.0
+
+/// How much room the bar at the bottom takes, from the edge of the screen.
+pub fn dock(env: native.Env) -> f32 { DOCK + std.num.max(env.bottom, M) }
 
 /// A dim layer that closes what is above it.
 pub fn veil(mut v: native.View<Msg>, msg: Msg) {
     let o = v.spring_from("veil", 0.0, 1.0, native.SNAPPY)
-    v.col("veil", native.Style { position: .Absolute, left: 0.0, right: 0.0, top: 0.0, bottom: 0.0, background: NIGHT.fade(0.5), opacity: o }) { mut v => {
+    v.col("veil", native.Style { position: .Absolute, left: 0.0, right: 0.0, top: 0.0, bottom: 0.0, background: NIGHT.fade(if v.env.dark { 0.48 } else { 0.26 }), opacity: o }) { mut v => {
         v.on_press(msg.clone())
         v.label("Close")
     } }
 }
 
+/// How a sheet is put away. Something that only closes has a cross on the left, something that is done has a check on the right.
+@derive(Copy, Eq)
+pub enum Shut { Close, Done }
+
 /// A sheet that springs up from the bottom. Pull its head down to put it away.
-pub fn sheet(mut v: native.View<Msg>, key: str, tall: f32, pull: native.Hand, look: Look, top: |mut native.View<Msg>| -> (), body: |mut native.View<Msg>| -> ()) {
-    let y = v.spring_from("rise-$key", tall, 0.0, RISE)
+pub fn sheet(mut v: native.View<Msg>, key: str, tall: f32, pull: native.Hand, title: str, shut: Shut, end: Msg, look: Look, extra: |mut native.View<Msg>| -> (), body: |mut native.View<Msg>| -> ()) {
+    let y = v.spring_from("rise-$key", tall + S, 0.0, RISE)
     let held = v.spring_held("pull-$key", pull, 0.0, RISE)
-    let side = std.num.max((v.env.width - COLUMN) / 2.0, 0.0)
-    v.col(key, native.Style { position: .Absolute, left: side, right: side, bottom: 0.0, height: tall, background: look.surface, radius_top_left: R_SHEET, radius_top_right: R_SHEET, shadow_y: -2.0, shadow_blur: 16.0, shadow_color: NIGHT.fade(if look.dark { 0.5 } else { 0.12 }), move_y: y + std.num.max(held, 0.0) }) { mut v => {
-        v.row("head", native.Style { height: BAR, padding_left: L, padding_right: XS, gap: S, align: .Center }) { mut v => {
+    let side = std.num.max((v.env.width - COLUMN) / 2.0, S)
+    v.col(key, native.Style { position: .Absolute, left: side, right: side, bottom: S, height: tall, background: look.ground, radius: R_SHEET, shadow_y: 0.0, shadow_blur: 24.0, shadow_color: NIGHT.fade(if look.dark { 0.6 } else { 0.16 }), move_y: y + std.num.max(held, 0.0) }) { mut v => {
+        v.row("head", native.Style { height: HEAD, padding_x: S, padding_top: S, align: .Center }) { mut v => {
             v.on_drag { d => .Pull(d) }
-            v.space("grip", native.Style { position: .Absolute, left: (std.num.min(v.env.width, COLUMN) - 32.0) / 2.0, top: 6.0, width: 32.0, height: 4.0, radius: 2.0, background: look.line })
-            top(mut v)
+            v.space("grip", native.Style { position: .Absolute, left: (v.env.width - side * 2.0 - 36.0) / 2.0, top: 5.0, width: 36.0, height: 5.0, radius: 2.5, background: look.faint })
+            v.col("title", native.Style { position: .Absolute, left: TARGET + S, right: TARGET + S, top: S, height: BAR, justify: .Center, align: .Center }) { mut v => v.lines("text", title, 2, native.Style { text_align: .Center, ..words(mut v, .Heading, look.ink) }) }
+            if shut == .Close { seal(mut v, "close", "x", "Close", look.well, look.ink, end.clone()) }
+            extra(mut v)
+            v.space("mid", native.Style { flex: 1.0 })
+            if shut == .Done { seal(mut v, "done", "check", "Done", look.prime, look.on_prime, end.clone()) }
         } }
-        body(mut v)
+        // Its own layer, so that what scrolls keeps to the round corners and the shadow doesn't.
+        v.col("inside", native.Style { flex: 1.0, radius_bottom_left: R_SHEET, radius_bottom_right: R_SHEET, overflow: .Hidden }, body)
+    } }
+}
+
+/// The round button that ends a sheet.
+priv fn seal(mut v: native.View<Msg>, key: str, name: str, label: str, back: native.Color, c: native.Color, msg: Msg) {
+    v.col(key, native.Style { width: TARGET, height: TARGET, align: .Center, justify: .Center, press_scale: 0.9, press_opacity: 0.6 }) { mut v => {
+        v.on_press(msg.clone())
+        v.label(label)
+        v.col("disc", native.Style { width: 40.0, height: 40.0, radius: 20.0, background: back, align: .Center, justify: .Center }) { mut v => icon(mut v, "icon", name, 21.0, c) }
+    } }
+}
+
+/// A question in the middle of the screen, for what can't be taken back or needs one word.
+pub fn alert(mut v: native.View<Msg>, title: str, note: str, look: Look, field: |mut native.View<Msg>| -> (), buttons: |mut native.View<Msg>| -> ()) {
+    let k = v.spring_from("alert", 0.92, 1.0, native.SNAPPY)
+    let wide = std.num.min(v.env.width - XXL * 2.0, 340.0)
+    let room = v.env.height - v.env.keyboard
+    v.col("alert-room", native.Style { position: .Absolute, left: (v.env.width - wide) / 2.0, top: v.env.top, height: room - v.env.top, width: wide, justify: .Center }) { mut v => {
+        v.col("alert", native.Style { radius: R_SHEET, padding: M, background: look.ground, shadow_y: 8.0, shadow_blur: 32.0, shadow_color: NIGHT.fade(0.24), scale: k }) { mut v => {
+            v.col("words", native.Style { padding_x: M, padding_top: M, padding_bottom: L, gap: S }) { mut v => {
+                tell(mut v, "title", title, .Heading, look.ink)
+                if note != "" { tell(mut v, "note", note, .Label, look.soft) }
+            } }
+            field(mut v)
+            v.row("go", native.Style { gap: S }, buttons)
+        } }
     } }
 }

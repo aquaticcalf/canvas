@@ -133,12 +133,12 @@ fn captions(s: State, mut v: native.View<Msg>, look: Look) {
 
 /// What the depth of a photo can do.
 fn depth(l: Layer, mut v: native.View<Msg>, look: Look) {
-    room(mut v) { mut v => {
+    group(mut v, "card", look) { mut v => {
         flip(mut v, "soft", "Blur the background", "", l.depth != "" && l.soft > 0.0, look, .Deep("soft"))
-        if l.depth != "" && l.soft > 0.0 {
+        if l.depth != "" && l.soft > 0.0 { inset(mut v) { mut v => {
             slide(mut v, "soft", "How blurry", l.soft, 0.05, 1.0, 0.5, 100.0, "", look)
             slide(mut v, "focus", "What stays sharp, far to near", l.focus, 0.0, 1.0, 1.0, 100.0, "", look)
-        }
+        } } }
         flip(mut v, "deep", "Move in 3D", "", l.depth != "" && l.sway == "deep", look, .Deep("deep"))
     } }
 }
@@ -149,7 +149,7 @@ const HOWS: [(str, str, str); 7] = [("", "Off", "x"), ("cut", "Cut out", "scisso
 fn someone(s: State, l: Layer, mut v: native.View<Msg>, look: Look) {
     if l.matte != "" {
         v.strip("hows", native.Style { padding_x: L, gap: S, height: tile_height(v.env) }, BARE) { mut v => {
-            for (key, label, name) in HOWS { tile(mut v, "h-$key", label, l.matte_how == key, look.well, look, .MatteHow(key.clone())) { mut v => {
+            for (key, label, name) in HOWS { tile(mut v, "h-$key", label, l.matte_how == key, look.surface, look, .MatteHow(key.clone())) { mut v => {
                 v.col("mid", native.Style { flex: 1.0, align: .Center, justify: .Center }) { mut v => icon(mut v, "icon", name, 26.0, if l.matte_how == key { look.act } else { look.ink }) }
             } } }
         } }
@@ -161,9 +161,9 @@ fn someone(s: State, l: Layer, mut v: native.View<Msg>, look: Look) {
     }
     let found = s.lift.state == "found"
     let wait = s.lift.state == "looking" || s.lift.state == "thinking"
-    v.row("says", native.Style { padding_x: L, gap: S, height: XL, align: .Center }) { mut v => {
+    v.row("says", native.Style { padding_x: L, gap: S, height: hint(v.env), align: .Center }) { mut v => {
         if wait { v.spinner("spin", look.act) }
-        fill(mut v, "text", if found { "Tap more to add to it" } else if s.lift.state == "failed" { "That didn't work on this video" } else if wait { "Looking closely" } else { "Tap a person or thing in the video" }, .Label, look.soft)
+        v.lines("text", if found { "Tap more to add to it" } else if s.lift.state == "failed" { "That didn't work on this video" } else if wait { "Looking closely" } else { "Tap a person or thing in the video" }, 2, native.Style { flex: 1.0, ..words(mut v, .Label, look.soft) })
     } }
     v.space("gap", native.Style { height: S })
     v.strip("how", native.Style { padding_x: L, gap: S, height: PICKS }, BARE) { mut v => {

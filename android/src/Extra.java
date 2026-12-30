@@ -19,6 +19,8 @@ final class Extra {
             case "Tape": return new Tape(context, send);
             case "Cutter": return new Tape.Cutter(context, send);
             case "Lens": return new Lens(context, send);
+            case "Glass": return new Glass(context);
+            case "Edge": return new Glass.Edge(context);
             default: return null;
         }
     }
@@ -31,6 +33,8 @@ final class Extra {
         else if (v instanceof Tape) ((Tape) v).configure(props);
         else if (v instanceof Tape.Cutter) ((Tape.Cutter) v).configure(props);
         else if (v instanceof Lens) ((Lens) v).configure(props);
+        else if (v instanceof Glass) ((Glass) v).configure(props);
+        else if (v instanceof Glass.Edge) ((Glass.Edge) v).configure(props);
         else return false;
         return true;
     }
@@ -88,7 +92,7 @@ final class Extra {
             switch (kind) {
                 case "icon": {
                     c.translate((w - side) / 2, (h - side) / 2); c.scale(side / 24, side / 24);
-                    paint.setStyle(extra.equals("fill") ? Paint.Style.FILL_AND_STROKE : Paint.Style.STROKE); paint.setStrokeWidth(1.8f); paint.setStrokeCap(Paint.Cap.ROUND); paint.setStrokeJoin(Paint.Join.ROUND); paint.setColor(color);
+                    paint.setStyle(extra.equals("fill") ? Paint.Style.FILL_AND_STROKE : Paint.Style.STROKE); paint.setStrokeWidth(1.7f); paint.setStrokeCap(Paint.Cap.ROUND); paint.setStrokeJoin(Paint.Join.ROUND); paint.setColor(color);
                     c.drawPath(Art.icon(value), paint);
                     return;
                 }
@@ -204,34 +208,36 @@ final class Extra {
     static final class Slide extends View {
         private final Stage.Send send; private final float dp;
         private final Paint paint = new Paint(Paint.ANTI_ALIAS_FLAG);
-        private float value, from, to = 1, rest; private String key = ""; private int tint, track, ink; private boolean down, whole; private float startX; private final int slop; private float grow, times, grown = 1; private String name = "", tail = "";
+        private float value, from, to = 1, rest; private String key = ""; private int tint, track, ink, soft; private boolean down, whole; private float startX; private final int slop; private float grow, times, grown = 1; private String name = "", tail = "";
         Slide(Context c, Stage.Send send) { super(c); this.send = send; dp = getResources().getDisplayMetrics().density; slop = ViewConfiguration.get(c).getScaledTouchSlop() / 2; }
         void configure(Map<String, Object> p) {
             key = Stage.text(p, "key", ""); from = Stage.real(p, "from", 0); to = Stage.real(p, "to", 1); rest = Stage.real(p, "rest", from);
-            tint = Stage.number(p, "tone", 0xff0b4ddb); track = Stage.number(p, "track", 0x220b1720); ink = Stage.number(p, "ink", 0xff0b1720); whole = Boolean.TRUE.equals(p.get("whole"));
+            tint = Stage.number(p, "tone", 0xff0b4ddb); track = Stage.number(p, "track", 0x220b1720); ink = Stage.number(p, "ink", 0xff000000); soft = Stage.number(p, "soft", ink); whole = Boolean.TRUE.equals(p.get("whole"));
             if (!down) value = Stage.real(p, "at", 0);
             name = Stage.text(p, "name", ""); tail = Stage.text(p, "tail", ""); times = Stage.real(p, "times", 100); grown = Stage.real(p, "grown", 1);
             setContentDescription(name + " " + Math.round(value * times));
             invalidate();
         }
-        private float room() { return 13 * dp; }
+        private float room() { return 17 * dp; }
         private float x(float v) { return room() + (getWidth() - 2 * room()) * (v - from) / (to - from); }
         @Override protected void onDraw(Canvas c) {
             boolean titled = !name.isEmpty();
             float y = titled ? getHeight() - 17 * dp : getHeight() / 2f, x = x(value);
             if (titled) {
-                paint.setTextSize(13 * dp * grown); paint.setTypeface(Art.face("figtree", 600, false));
-                paint.setColor(ink); paint.setTextAlign(Paint.Align.LEFT); c.drawText(name, 0, 4 * dp + 12 * dp * grown, paint);
-                paint.setColor(down ? tint : ink); paint.setTextAlign(Paint.Align.RIGHT); c.drawText((tail.equals(" s") ? String.format(Locale.getDefault(), "%.1f", value * times) : String.valueOf(Math.round(value * times))) + tail, getWidth(), 4 * dp + 12 * dp * grown, paint);
+                float at = 3 * dp + 13 * dp * grown; String n = (tail.equals(" s") ? String.format(Locale.getDefault(), "%.1f", value * times) : String.valueOf(Math.round(value * times))) + tail;
+                paint.setTextSize(15 * dp * grown); paint.setLetterSpacing(-.01f); paint.setTypeface(Art.face("inter", 500, false));
+                paint.setColor(soft); paint.setTextAlign(Paint.Align.RIGHT); c.drawText(n, getWidth(), at, paint); float room = getWidth() - paint.measureText(n) - 6 * dp;
+                paint.setColor(ink); paint.setTextAlign(Paint.Align.LEFT); float wide = paint.measureText(name); if (wide > room) paint.setTextSize(15 * dp * grown * room / wide); c.drawText(name, 0, at, paint);
             }
-            paint.setStrokeCap(Paint.Cap.ROUND); paint.setStrokeWidth(4 * dp);
-            paint.setColor(track); c.drawLine(room(), y, getWidth() - room(), y, paint);
-            paint.setColor(tint); c.drawLine(x(rest), y, x, y, paint);
-            if (rest > from && rest < to) { paint.setColor(tint); c.drawCircle(x(rest), y, 3 * dp, paint); }
+            paint.setStrokeCap(Paint.Cap.ROUND); paint.setStrokeWidth(6 * dp);
+            float a = 3 * dp, b = getWidth() - 3 * dp; boolean middle = rest > from && rest < to; float zero = middle ? x(rest) : a;
+            paint.setColor(track); c.drawLine(a, y, b, y, paint);
+            paint.setColor(tint); c.drawLine(zero, y, x, y, paint);
+            if (middle) { paint.setColor(track); c.drawCircle(x(rest), y + 9 * dp, 2 * dp, paint); }
             grow += ((down ? 1 : 0) - grow) * .35f;
-            paint.setColor(0xffffffff); paint.setShadowLayer(5 * dp, 0, 1.5f * dp, 0x400b1720);
-            c.drawCircle(x, y, (10 + 3 * grow) * dp, paint); paint.clearShadowLayer();
-            paint.setColor(tint); c.drawCircle(x, y, (4 + grow) * dp, paint);
+            // The thumb is a capsule, and gets a little bigger under the finger.
+            float tw = (17 + 3 * grow) * dp, th = (11 + 2 * grow) * dp;
+            paint.setColor(0xffffffff); paint.setShadowLayer(6 * dp, 0, 1.5f * dp, 0x33000000); c.drawRoundRect(x - tw, y - th, x + tw, y + th, th, th, paint); paint.clearShadowLayer();
             if (Math.abs(grow - (down ? 1 : 0)) > .02f) postInvalidateOnAnimation();
         }
         @Override public boolean onTouchEvent(MotionEvent e) {

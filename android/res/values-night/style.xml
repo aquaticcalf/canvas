@@ -1,4 +1,4 @@
 <resources>
-  <color name="ground">#FF0A1319</color>
-  <color name="act">#FF7DB2FF</color>
+  <color name="ground">#FF000000</color>
+  <color name="act">#FF5CB0FF</color>
 </resources>

@@ -126,8 +126,9 @@ public class Screens {
         until("home", () -> has("New Square post")); settle(500);
         slide(size + " home", wrong); tap("Create a design"); slide(size + " sizes", wrong); tap("Close");
         tap("Templates"); slide(size + " templates", wrong); tap("Designs"); slide(size + " designs", wrong);
-        tap("Uploads"); slide(size + " uploads", wrong); tap("New folder"); slide(size + " name", wrong); tap("Close"); tap("Back to your designs");
-        tap("Brand kit"); slide(size + " brand", wrong); tap("Add a color"); slide(size + " mix", wrong); tap("Save"); Assert.assertTrue(has("Change #0B4DDB")); tap("Back to your designs");
+        tap("Uploads"); slide(size + " uploads", wrong); tap("New folder"); slide(size + " name", wrong); tap("Cancel"); tap("Back to your designs");
+        tap("Brand"); slide(size + " brand", wrong); tap("Add a color"); slide(size + " mix", wrong); tap("Save"); Assert.assertTrue(has("Change #0B4DDB")); tap("Back to your designs");
+        tap("Search"); slide(size + " search", wrong); tap("Home"); tap("Settings"); slide(size + " settings", wrong); tap("Back to Home");
         none(wrong);
     }
     /** Every panel, for each kind of layer. */
@@ -159,7 +160,7 @@ public class Screens {
         tap("Slow Sunday template"); until("the editor", () -> has("Elements"));
     }
     /** Draws the page the way a phone's screen does, from recordings, rather than straight into a picture. */
-    Bitmap likeAPhone(Stage s) {
+    Bitmap likeAPhone(View s) {
         int w = s.getWidth(), h = s.getHeight();
         android.graphics.RenderNode screen = new android.graphics.RenderNode("screen"); screen.setPosition(0, 0, w, h);
         s.draw(screen.beginRecording()); screen.endRecording();
@@ -189,6 +190,14 @@ public class Screens {
             if (ink < 200 || off > ink / 12) { wrong.add(look + text + ": " + off + " of " + ink); if (wrong.size() == 1) try (FileOutputStream out = new FileOutputStream(System.getProperty("shots", "/tmp") + "/phone-wrong.png")) { phone.compress(Bitmap.CompressFormat.PNG, 100, out); } }
         }
         none(wrong);
+    }
+    /** The glass is drawn by the graphics chip on a phone. What is behind it has to shine through, blurred, and stay in step with a scroll. */
+    @Test public void glass() {
+        until("home", () -> has("New Square post")); tap("Templates"); settle(1500); first(ScrollView.class).scrollTo(0, 700); for (int i = 0; i < 20 && !still(); i++) settle(300);
+        Bitmap one = likeAPhone(root); save("glass", one); first(ScrollView.class).scrollTo(0, 1100); for (int i = 0; i < 20 && !still(); i++) settle(300); Bitmap two = likeAPhone(root); save("glass-later", two);
+        Rect bar = box(find(root, "Home")); int hue = 0, moved = 0; float[] hsv = new float[3];
+        for (int x = bar.left; x < bar.right; x += 4) { int y = bar.top + 12, p = one.getPixel(x, y), q = two.getPixel(x, y); Color.colorToHSV(p, hsv); if (hsv[1] > .03f) hue++; if (Math.abs((p & 255) - (q & 255)) > 4) moved++; }
+        Assert.assertTrue("Nothing shines through: " + hue, hue > 5); Assert.assertTrue("It stands still", moved > 5);
     }
     /** Out of sight, Android throws away what was recorded for the screen. The page must be drawn again, not left white. */
     @Test public void recents() {
@@ -239,7 +248,7 @@ public class Screens {
         tap("Square post, 30 days left"); slide(size + " bin", wrong); tap("Restore"); until("it to be back", () -> new File(home, "square-post/design.json").exists() || new File(home, "square-post-2/design.json").exists());
         settle(400); tap("Empty trash"); slide(size + " sure", wrong); tap("Cancel");
         Assert.assertEquals(1, bin.list().length);
-        tap("Empty trash"); tap("Delete forever"); until("the trash to be empty", () -> bin.list().length == 0); settle(500); shot(size + "-empty");
+        tap("Empty trash"); tap("Delete"); until("the trash to be empty", () -> bin.list().length == 0); settle(500); shot(size + "-empty");
         tap("Back to your designs"); until("the restored one", () -> has("Square post, design"));
         none(wrong);
     }
@@ -512,7 +521,7 @@ public class Screens {
     @Test public void folders() throws Exception {
         begin(); tap("Back to your designs"); until("home", () -> has("Settings")); settle(400); if (has("Not now")) tap("Not now");
         tap("Designs"); tap("More for Square post"); shot("menu-move"); tap("Move to a folder"); shot("move"); tap("New folder");
-        ((EditText) typing(root)).setText("Moo things"); settle(200); shot("folder-name"); tap("Create folder"); settle(900); shot("folder-root");
+        ((EditText) typing(root)).setText("Moo things"); settle(200); shot("folder-name"); tap("Create"); settle(900); shot("folder-root");
         Assert.assertTrue(new File(home, "Moo things/square-post/design.json").exists());
         tap("Moo things"); settle(500); shot("folder-in"); Assert.assertTrue(has("Square post, design"));
         tap("Rename or delete this folder"); shot("folder-menu"); tap("Delete folder"); settle(900);

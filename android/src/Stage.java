@@ -324,7 +324,7 @@ final class Stage extends View {
     }
 
     void badge(Canvas c, String text, float x, float y) {
-        paint.setTypeface(Art.face("figtree", 600, false)); paint.setTextSize(12 * dp); paint.setTextAlign(Paint.Align.CENTER); paint.setStyle(Paint.Style.FILL);
+        paint.setTypeface(Art.face("inter", 600, false)); paint.setTextSize(12 * dp); paint.setTextAlign(Paint.Align.CENTER); paint.setStyle(Paint.Style.FILL);
         float w = paint.measureText(text) / 2 + 9 * dp;
         y = Math.min(y, getHeight() - insetBottom - 16 * dp);
         rect.set(x - w, y - 12 * dp, x + w, y + 12 * dp);

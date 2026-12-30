@@ -1,0 +1,449 @@
+namespace app
+
+// Cutting pages and sounds in time, paths through a page, and what follows the beat.
+
+/// Where the path is at a moment. The same sum is in Doc.java.
+pub fn pose(keys: Vec<Key>, t: f64) -> Key {
+    if keys.is_empty() { return Key {} }
+    if t <= keys[0].at || keys.len() == 1 { return Key { at: t, ..keys[0].clone() } }
+    let i: u64 = 0
+    while i + 1 < keys.len() && keys[i + 1].at <= t { i += 1 }
+    if i + 1 >= keys.len() { return Key { at: t, ..keys[i].clone() } }
+    let a = keys[i].clone()
+    let b = keys[i + 1].clone()
+    let p = (t - a.at) / std.num.max(0.001, b.at - a.at)
+    p = p * p * (3.0 - 2.0 * p)
+    Key { at: t, x: a.x + (b.x - a.x) * p, y: a.y + (b.y - a.y) * p, w: a.w + (b.w - a.w) * p, rot: a.rot + (b.rot - a.rot) * p, opacity: a.opacity + (b.opacity - a.opacity) * p }
+}
+
+/// Puts the layer where its path is at a moment, so that it can be changed there.
+pub fn Layer.stand(mut l: Layer, t: f64) {
+    if l.keys.is_empty() { return }
+    let q = pose(l.keys, t)
+    let k = q.w / std.num.max(l.w, 1.0)
+    l.x = q.x
+    l.y = q.y
+    l.w = q.w
+    l.h = l.h * k
+    l.size = l.size * k
+    l.rot = q.rot
+}
+
+/// Which stop of the path is at this moment.
+pub fn Layer.stop(l: Layer, t: f64) -> Option<u64> {
+    for i in 0..l.keys.len() { if l.keys[i].at > t - 0.06 && l.keys[i].at < t + 0.06 { return .Some(i) } }
+    .None
+}
+
+/// Makes the path pass here at this moment.
+pub fn Layer.pass(mut l: Layer, t: f64) {
+    let solid = if l.keys.is_empty() { l.opacity } else { pose(l.keys, t).opacity }
+    let key = Key { at: t, x: l.x, y: l.y, w: l.w, rot: l.rot, opacity: solid }
+    if l.stop(t) is .Some(i) {
+        l.keys[i] = Key { at: l.keys[i].at, ..key }
+        return
+    }
+    let at: u64 = 0
+    while at < l.keys.len() && l.keys[at].at < t { at += 1 }
+    l.keys.insert(at, move key) catch { _ => return }
+}
+
+/// The whole path goes along when a layer is moved, grown or turned.
+pub fn Layer.follow(mut l: Layer, x: f64, y: f64, w: f64, rot: f64) {
+    let k = l.w / std.num.max(w, 1.0)
+    for q in mut l.keys {
+        q.x = l.x + (q.x - x) * k
+        q.y = l.y + (q.y - y) * k
+        q.w = q.w * k
+        q.rot += l.rot - rot
+    }
+}
+
+/// Paths that are ready to use.
+pub fn Layer.path_of(mut l: Layer, how: str, long: f64) {
+    let a = Key { x: l.x, y: l.y, w: l.w, rot: l.rot, opacity: l.opacity }
+    let b = Key { at: long, ..a.clone() }
+    match how {
+        "closer" => { b.w = a.w * 1.22 }
+        "away" => { a.w = b.w * 1.22 }
+        "left" => {
+            a.w = a.w * 1.14
+            b.w = a.w
+            a.x += l.w * 0.06
+            b.x -= l.w * 0.06
+        }
+        "right" => {
+            a.w = a.w * 1.14
+            b.w = a.w
+            a.x -= l.w * 0.06
+            b.x += l.w * 0.06
+        }
+        _ => {
+            l.keys = []
+            return
+        }
+    }
+    l.keys = [a, b]
+    l.stand(0.0)
+}
+
+/// One page becomes two. What plays goes on in the second as if nothing had happened.
+pub fn cut_page(p: Page, t: f64) -> (Page, Page) {
+    let long = p.long()
+    let a = Page { seconds: t, layers: [], ..p.clone() }
+    let b = Page { seconds: long - t, turn: "", layers: [], ..p.clone() }
+    for l in p.layers {
+        let one = l.clone()
+        let two = l.clone()
+        if l.clip != "" && !l.frozen && t > l.starts {
+            let whole = l.clip_to - l.clip_from
+            let used = (t - l.starts) * l.speed
+            if used < whole {
+                if l.ramp != "" {
+                    one.ramp = ""
+                    two.ramp = ""
+                }
+                // A little more than is seen, so that it never starts over on the last frame.
+                one.clip_to = std.num.min(l.clip_to, l.clip_from + used + 0.05)
+                two.clip_from = l.clip_from + used
+            }
+        }
+        if l.starts < t {
+            if one.ends >= t { one.ends = 0.0 }
+            if !l.keys.is_empty() {
+                let here = pose(l.keys, t)
+                one.keys.retain { k => k.at < t - 0.05 }
+                one.keys.push(here.clone())
+                two.keys.retain { k => k.at > t + 0.05 }
+                for k in mut two.keys { k.at -= t }
+                two.keys.insert(0, Key { at: 0.0, ..here }) catch { _ => () }
+                one.stand(0.0)
+                two.stand(0.0)
+            }
+            a.layers.push(move one)
+        }
+        if l.ends <= 0.0 || l.ends > t {
+            if l.starts < t { two.enter = "" }
+            two.starts = std.num.max(l.starts - t, 0.0)
+            if l.ends > 0.0 { two.ends = l.ends - t }
+            if l.starts >= t { for k in mut two.keys { k.at = std.num.max(k.at - t, 0.0) } }
+            b.layers.push(move two)
+        }
+    }
+    (a, b)
+}
+
+fn State.top_page(s: State) -> i64 {
+    let id: i64 = 0
+    for p in s.doc.pages { if p.id > id { id = p.id } }
+    id
+}
+
+/// What is heard after a moment moves along with the pages.
+priv fn State.shift(mut s: State, after: f64, by: f64) { for x in mut s.doc.sounds { if x.at >= after - 0.01 { x.at = std.num.max(0.0, x.at + by) } } }
+
+fn State.begins(s: State, page: u64) -> f64 {
+    let t = 0.0
+    for i in 0..page { t += s.doc.pages[i].long() }
+    t
+}
+
+priv const TOO_CLOSE: f64 = 0.15
+
+/// Cuts what is chosen at the line of the timeline, or lets the picture stand still there.
+fn cut_here(mut s: State, how: str, page: u64, at: f64, film: f64, mut cmds: native.Cmds<Msg>) {
+    if how == "cut" && s.sound() is .Some(i) {
+        let x = s.doc.sounds[i].clone()
+        let used = film - x.at
+        if used < TOO_CLOSE || used > x.to - x.from - TOO_CLOSE {
+            s.say("Move the line over the sound first")
+            return
+        }
+        s.step_all()
+        let id = s.next_sound()
+        s.doc.sounds[i] = Sound { to: x.from + used, fade_out: 0.0, ..x.clone() }
+        s.doc.sounds.insert(i + 1, Sound { id, at: film, from: x.from + used, fade_in: 0.0, ..x }) catch { _ => return }
+        s.chose_id = id
+    } else {
+        if page >= s.doc.pages.len() { return }
+        let p = s.doc.pages[page].clone()
+        let long = p.long()
+        let still = how == "freeze"
+        if !still && (at < TOO_CLOSE || at > long - TOO_CLOSE) {
+            s.say("Move the line to where you want to cut")
+            return
+        }
+        s.step_all()
+        let top = s.top_page()
+        let (a, b) = cut_page(p, std.num.clamp(at, 0.05, std.num.max(long - 0.05, 0.05)))
+        if still {
+            let hold = Page { id: top + 1, seconds: 1.5, layers: [], ..b.clone() }
+            for l in b.layers {
+                if l.starts > 0.0 { continue }
+                hold.layers.push(Layer { frozen: l.clip != "", starts: 0.0, ends: 0.0, keys: [], ..l.clone() })
+            }
+            b.id = top + 2
+            s.shift(film, 1.5)
+            s.doc.pages[page] = move a
+            s.doc.pages.insert(page + 1, move hold) catch { _ => return }
+            s.doc.pages.insert(page + 2, move b) catch { _ => return }
+            s.page = page + 1
+            s.say("The picture stands still for 1.5 seconds")
+        } else {
+            b.id = top + 1
+            s.doc.pages[page] = move a
+            s.doc.pages.insert(page + 1, move b) catch { _ => return }
+            s.page = page + 1
+        }
+        s.chose = "page"
+        s.chose_id = s.page.to_i64()
+    }
+    s.push_all(mut cmds)
+    cmds.call("stage", "show", "[${s.page}]")
+    cmds.haptic(.Success)
+}
+
+/// Keeps only the parts in which someone talks.
+fn cut_pauses(mut s: State, about: str, parts: Vec<Vec<f64>>, mut cmds: native.Cmds<Msg>) {
+    let id = std.num.parse_i64(about) catch { _ => 0 }
+    if parts.is_empty() {
+        s.say("Couldn't hear anyone talking")
+        return
+    }
+    let kept = 0.0
+    for r in parts { if r.len() == 2 { kept += r[1] - r[0] } }
+    if s.panel is .Film {
+        s.chose = "sound"
+        s.chose_id = id
+        let .Some(i) = s.sound() else { return }
+        let x = s.doc.sounds[i].clone()
+        let gone = x.to - x.from - kept
+        if gone < 0.2 {
+            s.say("No long pauses in here")
+            return
+        }
+        s.step_all()
+        let _ = s.doc.sounds.remove(i) catch { _ => return }
+        let at = x.at
+        for r in parts {
+            if r.len() != 2 { continue }
+            let id = s.next_sound()
+            s.doc.sounds.push(Sound { id, at, from: r[0], to: r[1], fade_in: 0.0, fade_out: 0.0, ..x.clone() })
+            at += r[1] - r[0]
+        }
+        s.chose = ""
+        s.push_all(mut cmds)
+        s.say("${tenths(gone)} s of silence gone")
+        return
+    }
+    let .Some(i) = s.doc.pages[s.page].find(id) else { return }
+    let p = s.doc.pages[s.page].clone()
+    let l = p.layers[i].clone()
+    if (l.clip_to - l.clip_from - kept) / l.speed < 0.2 {
+        s.say("No long pauses in here")
+        return
+    }
+    s.step_all()
+    let before = p.long()
+    let ends = s.begins(s.page) + before
+    let rest = p.clone()
+    let gone = 0.0
+    let out: Vec<Page> = []
+    for r in parts {
+        if r.len() != 2 || out.len() >= 80 { continue }
+        let from = l.starts + (r[0] - l.clip_from) / l.speed - gone
+        let to = l.starts + (r[1] - l.clip_from) / l.speed - gone
+        if from > 0.05 {
+            let (_, later) = cut_page(rest, from)
+            rest = move later
+            gone += from
+            to -= from
+        }
+        if to < rest.long() - 0.05 {
+            let (keep, later) = cut_page(rest, to)
+            out.push(move keep)
+            rest = move later
+            gone += to
+        } else {
+            out.push(rest.clone())
+            break
+        }
+    }
+    if out.is_empty() { return }
+    let after = 0.0
+    let top = s.top_page()
+    let _ = s.doc.pages.remove(s.page) catch { _ => return }
+    for k in 0..out.len() {
+        after += out[k].long()
+        let next = Page { id: if k == 0 { p.id } else { top + k.to_i64() }, turn: if k == 0 { p.turn.clone() } else { "" }, ..out[k].clone() }
+        s.doc.pages.insert(s.page + k, move next) catch { _ => return }
+    }
+    s.shift(ends, after - before)
+    s.picked = []
+    s.panel = .Film
+    s.chose = ""
+    s.push_all(mut cmds)
+    cmds.call("stage", "show", "[${s.page}]")
+    cmds.haptic(.Success)
+    s.say("${tenths(before - after)} s of silence gone")
+}
+
+pub fn Design.beats(d: Design) -> bool {
+    for x in d.sounds { if !x.beats.is_empty() { return true } }
+    false
+}
+
+/// Pages change when the music does. A clip never gets longer than it is.
+fn to_beat(mut s: State, mut cmds: native.Cmds<Msg>) {
+    s.step_all()
+    let start = 0.0
+    for i in 0..s.doc.pages.len() {
+        let p = s.doc.pages[i].clone()
+        let long = p.long()
+        let clip = false
+        for l in p.layers { if l.clip == "video" && !l.frozen { clip = true } }
+        let want = start + long
+        let best = 0.0
+        let off = 2.0
+        for x in s.doc.sounds { for b in x.beats {
+            if b < x.from || b >= x.to { continue }
+            let t = x.at + b - x.from
+            if t < start + 0.4 || clip && t > want + 0.02 { continue }
+            let d = if t > want { t - want } else { want - t }
+            if d < off {
+                off = d
+                best = t
+            }
+        } }
+        if best > 0.0 { s.doc.pages[i].seconds = best - start }
+        start += s.doc.pages[i].long()
+    }
+    s.push_all(mut cmds)
+    cmds.haptic(.Success)
+    s.say("Pages now change on the beat")
+}
+
+fn cut_msg(mut s: State, move msg: Msg, mut cmds: native.Cmds<Msg>) {
+    match move msg {
+        .Cut(how) => { if !s.busy("now") { s.ask("now", "[]", how) } }
+        .Turn(how) => {
+            let i = s.chose_id.to_u64()
+            if i == 0 || i >= s.doc.pages.len() { return }
+            s.step_all()
+            s.doc.pages[i].turn = how.clone()
+            s.push_all(mut cmds)
+            cmds.haptic(.Select)
+            if how != "" { cmds.call("stage", "taste_turn", "[$i]") }
+        }
+        .TurnAll => {
+            let i = s.chose_id.to_u64()
+            if i >= s.doc.pages.len() { return }
+            s.step_all()
+            let how = s.doc.pages[i].turn.clone()
+            for k in 1..s.doc.pages.len() { s.doc.pages[k].turn = how.clone() }
+            s.push_all(mut cmds)
+            s.say(if how == "" { "No transitions now" } else { "Every page comes in like this now" })
+        }
+        .Talk => {
+            if s.busy("talk") { return }
+            if s.panel is .Film {
+                let .Some(i) = s.sound() else { return }
+                let x = s.doc.sounds[i].clone()
+                s.ask("talk", "[${native.quoted(x.src)},${x.from},${x.to}]", "${x.id}")
+            } else {
+                let l = s.layer()
+                if l.clip == "video" { s.ask("talk", "[${native.quoted(l.src)},${l.clip_from},${l.clip_to}]", "${l.id}") }
+            }
+        }
+        .Beats => {
+            let .Some(i) = s.sound() else { return }
+            let src = s.doc.sounds[i].src.clone()
+            if s.doc.sounds[i].beats.is_empty() {
+                if !s.busy("beats") { s.ask("beats", "[${native.quoted(src)}]", src) }
+                return
+            }
+            s.step_all()
+            for x in mut s.doc.sounds { if x.src == src { x.beats = [] } }
+            s.push_all(mut cmds)
+        }
+        .ToBeat => to_beat(mut s, mut cmds)
+        .SoundVoice(how) => {
+            let .Some(i) = s.sound() else { return }
+            if how == "clean" {
+                smart_msg(mut s, .Clean("sound:${s.doc.sounds[i].id}", s.doc.sounds[i].src.clone()), mut cmds)
+                return
+            }
+            s.step_all()
+            s.doc.sounds[i].voice = move how
+            s.push_all(mut cmds)
+            cmds.haptic(.Select)
+        }
+        .Duck => {
+            let .Some(i) = s.sound() else { return }
+            s.step_all()
+            let on = !s.doc.sounds[i].duck
+            let src = s.doc.sounds[i].src.clone()
+            for x in mut s.doc.sounds { if x.src == src { x.duck = on } }
+            s.push_all(mut cmds)
+            cmds.haptic(.Select)
+            s.say(if on { "Gets quieter while someone talks" } else { "Stays as loud as it is" })
+        }
+        .Key => {
+            let l = s.layer()
+            if l.key_color == 0 {
+                if !s.busy("key") { s.ask("key", "[]", "${l.id}") }
+                return
+            }
+            s.step()
+            s.each { mut l => { l.key_color = 0 } }
+            s.push(mut cmds)
+        }
+        .PathAt(t) => {
+            s.when = t
+            s.each { mut l => l.stand(t) }
+            s.push(mut cmds)
+        }
+        .Point => {
+            s.step()
+            let t = s.when
+            s.each { mut l => { if l.stop(t) is .Some(i) { let _ = l.keys.remove(i) catch { _ => return } } else { l.pass(t) } } }
+            s.push(mut cmds)
+            cmds.haptic(.Select)
+        }
+        .PathOf(how) => {
+            s.step()
+            let long = s.doc.pages[s.page].long()
+            s.when = 0.0
+            s.each { mut l => {
+                if !l.keys.is_empty() { l.stand(0.0) }
+                l.path_of(how, long)
+            } }
+            s.push(mut cmds)
+            cmds.haptic(.Select)
+            if how != "" { cmds.call("stage", "taste", "[0]") }
+        }
+        .StyleKeep => {
+            let l = s.layer()
+            if l.kind != "text" { return }
+            // Only how it looks is kept, with its size as a part of the page.
+            s.brand.styles.insert(0, Layer { id: 0, keys: [], x: 0.0, y: 0.0, rot: 0.0, starts: 0.0, ends: 0.0, group: 0, locked: false, w: l.w / s.doc.width, size: l.size / s.doc.width, ..l }) catch { _ => return }
+            s.ask("brand_styles", "[${std.json.encode(s.brand.styles)}]", "")
+            s.say("Saved. It's under Text in every design")
+        }
+        .StyleUse(i) => {
+            if i >= s.brand.styles.len() { return }
+            let w = s.doc.width
+            let l = s.brand.styles[i].clone()
+            s.put(Layer { x: w / 2.0, y: s.doc.height / 2.0, w: l.w * w, size: l.size * w, h: l.size * w * l.leading, ..l.clone() }, mut cmds)
+            if l.font.starts_with("own/") { s.ask("font_in", "[${native.quoted(l.font)}]", "") }
+            s.step()
+            s.panel = .Write
+        }
+        .StyleDrop(i) => {
+            if i >= s.brand.styles.len() { return }
+            let _ = s.brand.styles.remove(i) catch { _ => return }
+            s.ask("brand_styles", "[${std.json.encode(s.brand.styles)}]", "")
+        }
+        other => smart_msg(mut s, move other, mut cmds)
+    }
+}

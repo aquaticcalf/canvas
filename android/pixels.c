@@ -9,6 +9,7 @@ extern uint32_t bn_heal_search(const float *c, size_t cs, const float *heavy, si
 extern uint32_t bn_heal_vote(const float *c, size_t cs, float *next, size_t ns, const uint8_t *hole, size_t hs, const int32_t *todo, size_t ts, const int32_t *found, size_t fs, const float *trust, size_t rs, int32_t w, int32_t h, uint32_t from, uint32_t to);
 extern uint32_t bn_frame(const uint8_t *y, size_t ys, const uint8_t *u, size_t us, const uint8_t *v, size_t vs, uint32_t *px, size_t count, const int32_t *n, size_t numbers, uint32_t from, uint32_t to);
 extern uint32_t bn_planes(const uint32_t *px, size_t count, uint8_t *y, size_t ys, uint8_t *u, size_t us, uint8_t *v, size_t vs, const int32_t *n, size_t numbers, uint32_t from, uint32_t to);
+extern uint32_t bn_key(uint32_t *px, size_t count, const float *n, size_t numbers, uint32_t from, uint32_t to);
 
 #define NAME(n) Java_dev_bloodnative_tour_Pixels_##n
 #define SIZE(a) ((size_t)(*env)->GetArrayLength(env, a))
@@ -76,5 +77,13 @@ JNIEXPORT jboolean JNICALL NAME(planes)(JNIEnv *env, jclass cls, jintArray px, j
     void *p = GET(px), *q = GET(n);
     uint32_t ok = p && q ? bn_planes(p, sp, a, sa, b, sb, c, sc, q, sn, from, to) : 0;
     DROP(n, q); DROP(px, p);
+    return ok != 0;
+}
+
+JNIEXPORT jboolean JNICALL NAME(key)(JNIEnv *env, jclass cls, jintArray px, jfloatArray n, jint from, jint to) {
+    size_t a = SIZE(px), b = SIZE(n);
+    void *p = GET(px), *q = GET(n);
+    uint32_t ok = p && q ? bn_key(p, a, q, b, from, to) : 0;
+    DROP(n, q); KEEP(px, p);
     return ok != 0;
 }

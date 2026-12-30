@@ -149,7 +149,7 @@ final class Stage extends View {
 
     /** Android empties every recording while the app is out of sight, so one is only used while it still holds something. */
     private RenderNode record(Doc.Layer l) {
-        String key = l.look + "|" + l.w + "|" + l.h + "|" + l.size + "|" + l.cropX + "|" + l.cropY + "|" + l.cropW + "|" + l.cropH + (l.shadow ? l.rot : 0) + (painter.time >= 0 && l.moves() ? "|" + System.identityHashCode(painter.shown.get(l.id)) : "");
+        String key = l.look + "|" + l.w + "|" + l.h + "|" + l.size + "|" + l.cropX + "|" + l.cropY + "|" + l.cropW + "|" + l.cropH + (l.shadow ? l.rot : 0) + (painter.time >= 0 && l.moves() ? "|" + System.identityHashCode(painter.shown.get(l.id)) : "") + painter.hand(l, painter.time);
         if (l.node != null && key.equals(l.nodeKey) && ((RenderNode) l.node).hasDisplayList()) return (RenderNode) l.node;
         RenderNode n = l.node == null ? new RenderNode("layer") : (RenderNode) l.node;
         // Text leaves out the rows it thinks can't be seen, so the recording has to be big enough for all of them.
@@ -168,7 +168,7 @@ final class Stage extends View {
     private void drawLayer(Canvas c, Doc.Layer l) {
         if (Build.VERSION.SDK_INT < 29 || !c.isHardwareAccelerated()) { painter.layer(c, l); return; }
         boolean moving = painter.time >= 0 && l.alive();
-        if (moving && !Painter.Motion.at(l, painter.time, painter.height(l), motion)) return;
+        if (moving && !Painter.Motion.at(l, painter.time, painter.height(l), painter.since, motion)) return;
         RenderNode n = record(l);
         n.setTranslationX(l.x + (moving ? motion[1] : 0)); n.setTranslationY(l.y + (moving ? motion[2] : 0)); n.setRotationZ(l.rot + (moving ? motion[4] : 0));
         n.setAlpha(moving ? Math.max(0, Math.min(1, motion[0])) : 1); n.setScaleX(moving ? motion[3] : 1); n.setScaleY(moving ? motion[3] : 1);
@@ -183,7 +183,9 @@ final class Stage extends View {
         c.drawColor(backdrop);
         if (doc == null) return;
         boolean live = Player.live() && mode.equals("edit");
-        painter.time = live ? Player.inside(Player.beat()) : -1;
+        double film = live ? Player.beat() : 0;
+        painter.time = live ? Player.inside(film) : -1; painter.since = live ? Player.since(film) : 99;
+        float turned = live ? Player.turned(film) : 1; if (turned >= 1) before = null;
         c.save();
         c.translate(panX, panY);
         c.scale(zoom, zoom);
@@ -193,6 +195,24 @@ final class Stage extends View {
         c.drawRect(0, 0, doc.width, doc.height, paint);
         paint.clearShadowLayer();
         c.clipRect(0, 0, doc.width, doc.height);
+        if (before != null && doc != null) painter.turning(c, how, Math.max(0, turned), before, doc.width, doc.height, () -> page(c)); else page(c);
+        if (line != null) { Painter.pen(paint, pen, penColor, penWidth); c.drawPath(line, paint); paint.setAlpha(255); }
+        c.restore();
+        if (mode.equals("crop") && crop != null) drawCrop(c);
+        else if (mode.equals("magic")) magic.draw(c);
+        else if (mode.equals("brush")) drawBrush(c);
+        else if (mode.equals("edit") && !Player.playing()) drawPicked(c);
+        if (Player.playing()) postInvalidateOnAnimation();
+    }
+
+    private Bitmap before; private String how = "";
+    /** Another page is about to come in over this one, so how it looks now is kept. */
+    void leave(String how, float end) {
+        this.how = how; if (doc == null) return;
+        float k = Math.min(1.5f, Math.min(zoom, 1600 / Math.max(doc.width, doc.height)));
+        try { Bitmap b = Bitmap.createBitmap(Math.max(1, Math.round(doc.width * k)), Math.max(1, Math.round(doc.height * k)), Bitmap.Config.ARGB_8888); Canvas c = new Canvas(b); c.scale(b.getWidth() / doc.width, b.getHeight() / doc.height); painter.time = end; painter.page(c, doc, false); before = b; } catch (OutOfMemoryError e) { before = null; }
+    }
+    private void page(Canvas c) {
         if (Build.VERSION.SDK_INT >= 29 && c.isHardwareAccelerated()) {
             if (back == null || !((RenderNode) back).hasDisplayList()) {
                 RenderNode n = new RenderNode("back");
@@ -205,15 +225,8 @@ final class Stage extends View {
         } else painter.background(c, doc);
         for (int i = 0; i < doc.layers.size(); i++) {
             Doc.Layer l = doc.layers.get(i);
-            if (!l.hidden) drawLayer(c, l);
+            if (!l.hidden && (painter.time >= 0 || doc.shows(l, picked))) drawLayer(c, l);
         }
-        if (line != null) { Painter.pen(paint, pen, penColor, penWidth); c.drawPath(line, paint); paint.setAlpha(255); }
-        c.restore();
-        if (mode.equals("crop") && crop != null) drawCrop(c);
-        else if (mode.equals("magic")) magic.draw(c);
-        else if (mode.equals("brush")) drawBrush(c);
-        else if (mode.equals("edit") && !Player.playing()) drawPicked(c);
-        if (Player.playing()) postInvalidateOnAnimation();
     }
 
     void enter(Canvas c, Doc.Layer l) {
@@ -351,7 +364,7 @@ final class Stage extends View {
     private Doc.Layer at(float px, float py) {
         for (int i = doc.layers.size() - 1; i >= 0; i--) {
             Doc.Layer l = doc.layers.get(i);
-            if (l.hidden || !hits(l, px, py, 0)) continue;
+            if (l.hidden || !doc.shows(l, picked) || !hits(l, px, py, 0)) continue;
             // A tap through the empty part of a cutout or shape reaches what is behind it.
             if (l.image() && !l.mask.isEmpty()) {
                 Bitmap b = painter.last.get(l.id);

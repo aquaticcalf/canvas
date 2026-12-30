@@ -35,12 +35,26 @@ public final class Device extends ContextWrapper {
     /** args: a folder, the APK, the library, and the tests to run. */
     public static void main(String[] a) {
         Looper.prepareMainLooper();
+        // Encoders ask this service who is calling, and wait for it forever while the rest of Android sleeps.
+        try { Class<?> all = Class.forName("android.os.ServiceManager"); if (all.getMethod("checkService", String.class).invoke(null, "package_native") == null) all.getMethod("addService", String.class, android.os.IBinder.class).invoke(null, "package_native", new android.os.Binder()); } catch (ReflectiveOperationException e) { System.out.println("no stand-in " + e); }
+        // An app gets its fonts from the process it is made of. This one has to load them.
+        try { android.graphics.Typeface.class.getMethod("loadPreinstalledSystemFontMap").invoke(null); } catch (ReflectiveOperationException e) { /* Older Androids do it by themselves. */ }
         new Thread(() -> {
             int code = 1;
-            try { System.load(a[2]); Device d = new Device(new File(a[0]), a[1]); d.only = a.length > 3 ? a[3] : ""; code = d.go(); } catch (Throwable e) { e.printStackTrace(); }
+            try { System.load(a[2]); Device d = new Device(new File(a[0]), a[1]); d.pretend(); d.only = a.length > 3 ? a[3] : ""; code = d.go(); } catch (Throwable e) { e.printStackTrace(); }
             System.out.flush(); System.exit(code);
         }).start();
         Looper.loop();
+    }
+    /** Newer Androids ask the app itself before they lay out a line of text. */
+    private void pretend() {
+        try {
+            Class<?> k = Class.forName("android.app.ActivityThread"); Object t = k.getMethod("currentActivityThread").invoke(null);
+            if (t == null) { Class<?> u = Class.forName("sun.misc.Unsafe"); java.lang.reflect.Field one = u.getDeclaredField("theUnsafe"); one.setAccessible(true); t = u.getMethod("allocateInstance", Class.class).invoke(one.get(null), k); java.lang.reflect.Field f = k.getDeclaredField("sCurrentActivityThread"); f.setAccessible(true); f.set(null, t);
+                for (java.lang.reflect.Field g : k.getDeclaredFields()) if (g.getName().endsWith("Lock") && g.getType() == Object.class && !java.lang.reflect.Modifier.isStatic(g.getModifiers())) { g.setAccessible(true); g.set(t, new Object()); } }
+            android.app.Application app = new android.app.Application(); java.lang.reflect.Method m = ContextWrapper.class.getDeclaredMethod("attachBaseContext", Context.class); m.setAccessible(true); m.invoke(app, this);
+            java.lang.reflect.Field f = k.getDeclaredField("mInitialApplication"); f.setAccessible(true); f.set(t, app);
+        } catch (ReflectiveOperationException | RuntimeException e) { say("     no app " + e + " " + e.getCause()); }
     }
     private void say(String s) { System.out.println(s); }
     private void test(String name, Test t) {
@@ -74,8 +88,58 @@ public final class Device extends ContextWrapper {
             for (String f : new String[]{"grey.mp4", "tone.mp3", "talk.mp4", "ball.gif"}) copy(f, "assets/" + f);
             film[0] = new JSONObject(new String(Files.readAllBytes(new File(in, "film.json").toPath()), "UTF-8"));
         });
-        test("mp4", () -> { long t = System.nanoTime(); Film.mp4(new Reel(film[0], home), new File(in, "out.mp4"), 360, 30, x -> {}); say("     " + (System.nanoTime() - t) / 1_000_000 + " ms for " + new Reel(film[0], home).seconds() + " s"); });
+        // Transitions, green screens, paths, speeds, frozen moments, frames and lines that draw themselves.
+        test("looks", () -> {
+            for (String f : new String[]{"green.mp4", "grey.mp4", "tone.mp3", "talk.mp4"}) copy(f, "assets/" + f);
+            Reel r = new Reel(new JSONObject(new String(Files.readAllBytes(new File(in, "looks.json").toPath()), "UTF-8")), home); near(r.seconds(), 5.5, .001, "seconds");
+            Doc.Layer still = r.pages.get(2).layers.get(0), slow = r.pages.get(1).layers.get(0); near(Reel.inside(still, 1), 1.5, 0, "frozen"); near(Reel.inside(slow, 1), 1, .01, "half way"); near(Reel.inside(slow, 1.98f), 1.96, .05, "the end");
+            File to = new File(in, "looks"); to.mkdirs();
+            try (Reel.Frames f = new Reel.Frames(r, 320, 320, false)) {
+                double[] at = {.2, .6, 1.5, 2, 2.15, 2.3, 2.45, 3, 3.9, 4, 4.2, 4.4, 5, 5.4};
+                for (int i = 0; i < at.length; i++) {
+                    f.draw(at[i]); int[] px = f.pixels();
+                    if (i == 2) { int p = px[110 * 320 + 60]; if ((p >> 16 & 255) != (0xff0b4ddb >> 16 & 255) && Math.abs((p >> 8 & 255) - (r.pages.get(0).color >> 8 & 255)) > 8) throw new AssertionError("Still green: " + Integer.toHexString(p)); }
+                    try (OutputStream o = new FileOutputStream(new File(to, String.format("%02d.png", i)))) { f.out.compress(android.graphics.Bitmap.CompressFormat.PNG, 100, o); }
+                }
+            }
+            List<Sounds.Track> all = r.tracks(true); float[] gain = null; for (Sounds.Track t : all) if (t.duck) gain = t.gain;
+            near(gain[50], 1, .01, "before the voice"); near(gain[150], .22, .02, "during the voice"); near(gain[320], 1, .01, "after it");
+        });
+        test("said", () -> {
+            copy("said.wav", "assets/said.wav"); File f = new File(home, "assets/said.wav"); Sounds.Pcm p = Sounds.get(f);
+            List<Ears.Word> words = Ears.words(p, 0, p.seconds(), x -> {}, () -> false); StringBuilder all = new StringBuilder(); for (Ears.Word w : words) all.append(String.format("%s@%.1f ", w.text, w.from)); say("     " + all);
+            for (String w : new String[]{"fellow", "Americans", "country"}) if (all.indexOf(w) < 0) throw new AssertionError("Didn't hear " + w);
+            try { Ears.words(p, 0, p.seconds(), x -> {}, () -> true); throw new AssertionError("Didn't stop"); } catch (IOException e) { if (!"stopped".equals(e.getMessage())) throw e; }
+            Sounds.Pcm q = Sounds.get(f, "clean"); near(q.seconds(), p.seconds(), .05, "seconds"); int most = 0; for (byte b : q.peaks) most = Math.max(most, b); if (most < 30) throw new AssertionError("The voice is gone: " + most);
+        });
+        test("follow", () -> {
+            copy("cat.mp4", "assets/cat.mp4"); Matte m; File at = new File(home, "assets/m.bin");
+            try (Clip k = Clip.open(new File(home, "assets/cat.mp4"), "video", 720)) { m = Matte.make(k, 0, 1, Collections.singletonList(new float[]{180 / 640f, 240 / 480f, 1}), Brain.follow(), x -> {}, () -> false); } finally { Brain.letGo(); }
+            m.save(at); say("     " + m.at.length + " looks, " + at.length() + " bytes"); m = Matte.read(at);
+            for (double t : new double[]{0, .4, .75, .95}) { float[] a = m.alpha(t, 320, 240); double x = 0, y = 0, n = 0; for (int i = 0; i < a.length; i++) { x += a[i] * (i % 320); y += a[i] * (i / 320); n += a[i]; } near(x / n * 2, 180 + 80 * t, 9, "x at " + t); near(y / n * 2, 240 + 60 * Math.sin(2 * t), 9, "y at " + t); near(n * 4, Math.PI * 90 * 70, 2200, "size at " + t); }
+            File to = new File(in, "matte"); to.mkdirs();
+            for (String how : new String[]{"cut", "hide", "blur", "color", "glow", "dark"}) {
+                Reel r = new Reel(new JSONObject("{\"width\":640,\"height\":480,\"pages\":[{\"id\":1,\"color\":4294946117,\"layers\":[{\"id\":1,\"kind\":\"image\",\"src\":\"assets/cat.mp4\",\"clip\":\"video\",\"clip_to\":1,\"clip_long\":4,\"x\":320,\"y\":240,\"w\":640,\"h\":480,\"matte\":\"assets/m.bin\",\"matte_how\":\"" + how + "\"}]}]}"), home);
+                try (Reel.Frames f = new Reel.Frames(r, 640, 480, false); OutputStream o = new FileOutputStream(new File(to, how + ".png"))) { f.draw(.77); f.out.compress(android.graphics.Bitmap.CompressFormat.PNG, 100, o); }
+            }
+        });
+        test("beats", () -> { for (String t : new String[]{"sunny", "bounce", "strut"}) { double[] b = Beat.beats(Sounds.get(Library.sound(c, "tune:" + t))); double step = (b[b.length - 1] - b[0]) / (b.length - 1); say("     " + t + " " + 60 / step); near(60 / step, t.equals("sunny") ? 112 : t.equals("bounce") ? 124 : 96, 2, t); } });
+        test("voices", () -> { for (String v : new String[]{"high", "low", "robot", "echo", "phone", "hall"}) { Sounds.Pcm p = Sounds.get(new File(in, "tone.mp3"), v); near(p.frames, Sounds.get(new File(in, "tone.mp3")).frames, 0, v); int turns = 0; for (int i = 48000; i < 96000; i++) if (p.of.get(2 * i) < 0 && p.of.get(2 * i + 2) >= 0) turns++; say("     " + v + " " + turns); if (v.equals("high")) near(turns, 660, 25, v); if (v.equals("low")) near(turns, 317, 25, v); } });
+        test("mp4", () -> { long t = System.nanoTime(); if (!Film.mp4(new Reel(film[0], home), new File(in, "out.mp4"), 360, 30, x -> {})) throw new AssertionError("no sound"); say("     " + (System.nanoTime() - t) / 1_000_000 + " ms for " + new Reel(film[0], home).seconds() + " s"); });
+        test("ways", () -> {
+            JSONObject d = new JSONObject(film[0].toString()); d.put("pages", new JSONArray().put(d.getJSONArray("pages").getJSONObject(2).put("seconds", .5))).put("sounds", new JSONArray());
+            for (android.media.MediaCodecInfo e : Film.encoders("video/avc")) for (boolean chip : new boolean[]{true, false}) {
+                String name = e.getName() + (chip ? " chip" : " hand"); File f = new File(in, chip ? "chip.mp4" : "hand.mp4"); Reel r = new Reel(d, home);
+                Film.make(e, chip, r, f, 1080, 30, r.seconds(), null, x -> {}); float[] facts = Clip.facts(f); say("     " + name + " " + facts[0] + "x" + facts[1]); near(facts[2], .5, .05, "seconds");
+            }
+        });
         test("gif", () -> Film.gif(new Reel(film[0], home), new File(in, "out.gif"), 240, false, x -> {}));
+        // The phone's own reader has to see the same pictures as ours.
+        test("gifs", () -> {
+            Gif g = new Gif(Files.readAllBytes(new File(in, "out.gif").toPath())); int[] px = g.frame(0);
+            android.graphics.Bitmap b = android.graphics.BitmapFactory.decodeFile(new File(in, "out.gif").getPath()); near(b.getWidth(), g.w, 0, "width"); near(b.getHeight(), g.h, 0, "height");
+            int bad = 0; for (int i = 0; i < px.length; i++) if (px[i] != b.getPixel(i % g.w, i / g.w)) bad++; near(bad, 0, 0, "other dots");
+        });
         String[] id = {""};
         test("sticker", () -> {
             Reel r = new Reel(film[0], home); JSONObject o = Stickers.add(c, r, "", "Moo", "\uD83D\uDC2E", 0, 1, true, true, true, x -> {}); id[0] = o.getString("id");

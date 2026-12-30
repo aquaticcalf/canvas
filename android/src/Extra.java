@@ -18,6 +18,7 @@ final class Extra {
             case "Hue": return new Hue(context, send);
             case "Tape": return new Tape(context, send);
             case "Cutter": return new Tape.Cutter(context, send);
+            case "Lens": return new Lens(context, send);
             default: return null;
         }
     }
@@ -29,6 +30,7 @@ final class Extra {
         else if (v instanceof Hue) ((Hue) v).configure(props);
         else if (v instanceof Tape) ((Tape) v).configure(props);
         else if (v instanceof Tape.Cutter) ((Tape.Cutter) v).configure(props);
+        else if (v instanceof Lens) ((Lens) v).configure(props);
         else return false;
         return true;
     }
@@ -138,6 +140,16 @@ final class Extra {
                     float wide = paint.measureText(extra); if (wide > w) paint.setTextSize(size * w / wide);
                     Paint.FontMetrics m = paint.getFontMetrics();
                     c.drawText(extra, 0, h / 2f - (m.ascent + m.descent) / 2, paint);
+                    return;
+                }
+                case "doodle": case "border": {
+                    try {
+                        boolean ink = kind.equals("doodle"); float k = ink ? 1 : .6f; JSONObject o = new JSONObject().put("w", side * k).put("h", side * k);
+                        if (ink) o.put("kind", "draw").put("path", value).put("box_w", 200).put("box_h", 200).put("stroke_w", 7).put("stroke", (long) color & 0xffffffffL);
+                        else o.put("kind", "shape").put("shape", "square").put("fill", 0xffffb4a2L).put("fill2", 0xffffc145L).put("border", value);
+                        Doc.Layer l = new Doc.Layer(o); c.translate(w / 2f, h / 2f);
+                        if (!ink) Border.under(c, l, paint, rect); painter.content(c, l); if (!ink) Border.over(c, l, paint, rect);
+                    } catch (JSONException e) { throw new IllegalStateException(e); }
                     return;
                 }
                 case "words": {

@@ -351,10 +351,15 @@ pub fn frame(ys: [u8], us: [u8], vs: [u8], mut px: [u32], n: [i32], from: u32, t
     let stepx = ((if aside { h } else { w }).to_i64() << 16) / dw.to_i64()
     let stepy = ((if aside { w } else { h }).to_i64() << 16) / dh.to_i64()
     let soft = stepx > 90000 || stepy > 90000
+    let wide = ((stepx + 32768) >> 16).to_i32()
+    let tall = ((stepy + 32768) >> 16).to_i32()
+    if wide < 2 { wide = 2 }
+    if wide > 4 { wide = 4 }
+    if tall < 2 { tall = 2 }
+    if tall > 4 { tall = 4 }
     for oy in from.to_i32()..to.to_i32() {
         let at = (oy * dw).to_u64()
         let along = ((oy.to_i64() * stepy + stepy / 2) >> 16).to_i32()
-        let along2 = ((oy.to_i64() * stepy) >> 16).to_i32()
         for ox in 0..dw {
             let across = ((ox.to_i64() * stepx + stepx / 2) >> 16).to_i32()
             let sx = if turn == 90 { along } else if turn == 180 { w - 1 - across } else if turn == 270 { w - 1 - along } else { across }
@@ -362,12 +367,18 @@ pub fn frame(ys: [u8], us: [u8], vs: [u8], mut px: [u32], n: [i32], from: u32, t
             let line = (top + sy) * row + byte0
             let y = ys[(line + (left + sx) * dot).to_u64()].to_i32()
             if soft {
-                // Four dots stand for the ones that are left out, so fine lines don't flicker.
-                let across2 = ((ox.to_i64() * stepx) >> 16).to_i32()
-                let sx2 = if turn == 90 { along2 } else if turn == 180 { w - 1 - across2 } else if turn == 270 { w - 1 - along2 } else { across2 }
-                let sy2 = if turn == 90 { h - 1 - across2 } else if turn == 180 { h - 1 - along2 } else if turn == 270 { across2 } else { along2 }
-                let line2 = (top + sy2) * row + byte0
-                y = (y + ys[(line + (left + sx2) * dot).to_u64()].to_i32() + ys[(line2 + (left + sx) * dot).to_u64()].to_i32() + ys[(line2 + (left + sx2) * dot).to_u64()].to_i32() + 2) >> 2
+                // Every few dots stand for the ones that are left out, so fine lines don't flicker.
+                y = 0
+                for j in 0..tall {
+                    let q2 = ((oy.to_i64() * stepy + stepy * j.to_i64() / tall.to_i64()) >> 16).to_i32()
+                    for i in 0..wide {
+                        let p2 = ((ox.to_i64() * stepx + stepx * i.to_i64() / wide.to_i64()) >> 16).to_i32()
+                        let sx2 = if turn == 90 { q2 } else if turn == 180 { w - 1 - p2 } else if turn == 270 { w - 1 - q2 } else { p2 }
+                        let sy2 = if turn == 90 { h - 1 - p2 } else if turn == 180 { h - 1 - q2 } else if turn == 270 { p2 } else { q2 }
+                        y = y + ys[((top + sy2) * row + byte0 + (left + sx2) * dot).to_u64()].to_i32()
+                    }
+                }
+                y = (y + wide * tall / 2) / (wide * tall)
             }
             let c = (((top + sy) >> 1) * crow + ((left + sx) >> 1) * cdot + byte0).to_u64()
             let u = us[c].to_i32() - 128
@@ -413,6 +424,42 @@ pub fn planes(px: [u32], mut ys: [u8], mut us: [u8], mut vs: [u8], n: [i32], fro
             us[at] = ((33685504 - 6596 * r - 22189 * g + 28784 * b) >> 18).to_u8()
             vs[at] = ((33685504 + 28784 * r - 26145 * g - 2639 * b) >> 18).to_u8()
         }
+    }
+    1
+}
+
+/// Makes everything near one colour see-through, for green screens. `n` is the colour, how near counts, and how softly it ends.
+/// Only the colour is compared and not how bright it is, so shadows on the screen go too.
+@export("bn_key") @overflow(wrap)
+pub fn key(mut px: [u32], n: [f32], from: u32, to: u32) -> u32 {
+    if n.len < 5 || to.to_u64() > px.len { return 0 }
+    let kb = 0.0 - 0.1687 * n[0] - 0.3313 * n[1] + 0.5 * n[2]
+    let kr = 0.5 * n[0] - 0.4187 * n[1] - 0.0813 * n[2]
+    let near = n[3]
+    let soft = n[4]
+    let green = n[1] >= n[0] && n[1] >= n[2]
+    let blue = !green && n[2] >= n[0]
+    let far = near + soft + 40.0
+    for i in from.to_u64()..to.to_u64() {
+        let c = px[i]
+        let r = (c >> 16 & 255).to_f32()
+        let g = (c >> 8 & 255).to_f32()
+        let b = (c & 255).to_f32()
+        let x = 0.0 - 0.1687 * r - 0.3313 * g + 0.5 * b - kb
+        let y = 0.5 * r - 0.4187 * g - 0.0813 * b - kr
+        let d = (x * x + y * y).sqrt()
+        if d >= far { continue }
+        let a = (d - near) / soft
+        if a < 0.0 { a = 0.0 }
+        if a > 1.0 { a = 1.0 }
+        a = a * a * (3.0 - 2.0 * a)
+        // Light from the screen colours the edges. It is taken back there.
+        let most_g = if r > b { r } else { b }
+        let most_b = if r > g { r } else { g }
+        if green && g > most_g { g = most_g }
+        if blue && b > most_b { b = most_b }
+        let alpha = ((c >> 24).to_f32() * a + 0.5).to_u32()
+        px[i] = alpha << 24 | r.to_u32() << 16 | g.to_u32() << 8 | b.to_u32()
     }
     1
 }

@@ -107,7 +107,7 @@ final class Player {
     }
     static void close() { open = false; if (playing) stop(); else rest(); head = 0; reel = null; reelOf = null; hush(); }
 
-    private static Reel.Clips clips(Reel r) { if (clips == null) clips = new Reel.Clips(r.home, 900); return clips; }
+    private static Reel.Clips clips(Reel r) { if (clips == null) clips = new Reel.Clips(r.home, 900, 0); return clips; }
 
     static void seek(double t) {
         Reel r = reel(); Stage s = Stage.live;
@@ -139,10 +139,15 @@ final class Player {
             if (until > 0 && t >= until) { main.post(Player::stop); return until - .001; }
             if (t >= r.seconds() && !Sounds.recording()) { main.post(Player::stop); return r.seconds() - .001; }
             int p = r.page(t);
-            if (p != Store.now.page()) { Store.now.turn(p); if (Stage.live != null) Stage.live.send.send("topPlaying", "on", true, "page", (double) p); }
+            if (p != Store.now.page()) { if (p == Store.now.page() + 1 && r.turn(p) > 0 && Stage.live != null) Stage.live.leave(r.turns[p], (float) (r.starts[p] - r.starts[p - 1] - .001)); Store.now.turn(p); if (Stage.live != null) Stage.live.send.send("topPlaying", "on", true, "page", (double) p); }
         }
         return t;
     }
+    static float since(double t) { Reel r = reel; return r == null ? 99 : r.since(t); }
+    /** How far a page has come in, from 0 to 1. */
+    static float turned(double t) { Reel r = reel; if (r == null || !playing || r.pages.isEmpty()) return 1; int p = r.page(t); double d = r.turn(p); return d <= 0 ? 1 : (float) Math.min(1, (t - r.starts[p]) / d); }
+    /** Shows how one page comes in after another. */
+    static void tasteTurn(int p) { Reel r = reel(); if (r == null || p < 1 || p >= r.pages.size()) return; if (playing) stop(); play(true, Math.max(r.starts[p - 1], r.starts[p] - .7), Math.min(r.starts[p + 1], r.starts[p] + 1.3)); }
     /** Seconds since the page that shows at t began. */
     static float inside(double t) { Reel r = reel(); if (r == null) return 0; int p = r.page(t); double s = t - r.starts[p];
         // Standing still on the start of a page would show it before anything has arrived, so it shows how it looks after that.

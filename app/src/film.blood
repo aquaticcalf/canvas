@@ -21,9 +21,20 @@ fn film(s: State, mut v: native.View<Msg>, look: Look) {
     }
     if s.sound() is .Some(i) {
         let x = s.doc.sounds[i].clone()
-        room(mut v) { mut v => slide(mut v, "sound", x.name, x.volume, 0.0, 1.5, 1.0, 100.0, "%", look) }
-        v.row("one", native.Style { padding_x: S, padding_top: S }) { mut v => {
+        if s.tab == "voices" { v.strip("voices", native.Style { padding_x: L, gap: S, height: SLIDER, align: .Center }, BARE) { mut v => {
+            for (key, label) in VOICES { chip(mut v, "o-$key", label, x.voice == key, look, .SoundVoice(key.clone())) }
+        } } }
+        else { room(mut v) { mut v => slide(mut v, "sound", x.name, x.volume, 0.0, 1.5, 1.0, 100.0, "%", look) } }
+        v.strip("one", native.Style { padding_x: S, padding_top: S, height: TOOL + S }, BARE) { mut v => {
+            tool(mut v, "cut", "split", "Split", false, look, .Cut("cut"))
             tool(mut v, "fade", "volume-2", "Fade in and out", x.fade_in > 0.0, look, .SoundFade)
+            if x.kind == "voice" { tool(mut v, "talk", "audio-lines", "Cut pauses", false, look, .Talk) }
+            else {
+                tool(mut v, "beats", "drum", "Find the beat", !x.beats.is_empty(), look, .Beats)
+                tool(mut v, "duck", "ear", "Hush for voices", x.duck, look, .Duck)
+            }
+            tool(mut v, "captions", "captions", "Captions", false, look, .Caption)
+            tool(mut v, "voices", "mic-vocal", "Voice effect", s.tab == "voices" || x.voice != "", look, .Tab(if s.tab == "voices" { "" } else { "voices" }))
             tool(mut v, "twin", "copy", "Duplicate", false, look, .SoundTwin)
             tool(mut v, "remove", "trash", "Delete", false, look, .SoundDrop)
         } }
@@ -31,19 +42,31 @@ fn film(s: State, mut v: native.View<Msg>, look: Look) {
     }
     if s.chose == "page" && s.chose_id.to_u64() < s.doc.pages.len() {
         let p = s.doc.pages[s.chose_id.to_u64()].clone()
-        v.row("page", native.Style { padding_x: L, padding_top: S, gap: M, height: TOOL + S, align: .Center }) { mut v => {
-            v.col("words", native.Style { flex: 1.0 }) { mut v => {
-                say(mut v, "title", "Page ${s.chose_id + 1} stays ${tenths(p.long())} s", .Strong, look.ink)
-                say(mut v, "note", "Drag its end to change that", .Note, look.soft)
-            } }
-            if p.seconds > 0.0 { chip(mut v, "auto", "Automatic", false, look, .PageAuto) }
+        v.col("page", native.Style { padding_x: L, padding_top: XS, height: XL * grown(v.env) + XS, justify: .Center }) { mut v => say(mut v, "title", "Page ${s.chose_id + 1}, ${tenths(p.long())} s. Drag its end to change that", .Label, look.soft) }
+        v.strip("cuts", native.Style { padding_x: S, padding_top: S, height: TOOL + S }, BARE) { mut v => {
+            tool(mut v, "cut", "split", "Split", false, look, .Cut("cut"))
+            tool(mut v, "freeze", "snowflake", "Freeze", false, look, .Cut("freeze"))
+            if p.seconds > 0.0 { tool(mut v, "auto", "timer", "Automatic length", false, look, .PageAuto) }
+            if s.doc.beats() { tool(mut v, "beat", "drum", "To the beat", false, look, .ToBeat) }
         } }
         return
     }
-    v.row("add", native.Style { padding_x: S, padding_top: S }) { mut v => {
+    if s.chose == "turn" && s.chose_id.to_u64() < s.doc.pages.len() {
+        let now = s.doc.pages[s.chose_id.to_u64()].turn.clone()
+        v.strip("turns", native.Style { padding_x: L, gap: S, height: tile_height(v.env) + S, padding_top: S }, BARE) { mut v => {
+            for (key, label, name) in TURNS { way(mut v, "turn", key, label, name, now == key, look) }
+            if s.doc.pages.len() > 2 { tile(mut v, "all", "All pages", false, look.well, look, .TurnAll) { mut v => v.col("mid", native.Style { flex: 1.0, align: .Center, justify: .Center }) { mut v => icon(mut v, "icon", "files", 26.0, look.act) } } }
+        } }
+        return
+    }
+    v.strip("add", native.Style { padding_x: S, padding_top: S, height: TOOL + S }, BARE) { mut v => {
+        tool(mut v, "cut", "split", "Split", false, look, .Cut("cut"))
+        tool(mut v, "freeze", "snowflake", "Freeze", false, look, .Cut("freeze"))
         tool(mut v, "music", "music", "Music", false, look, .Show(.Music))
         tool(mut v, "voice", "mic", "Voice-over", false, look, .Voice)
-        tool(mut v, "clip", "video", "Video", false, look, .Show(.Photos))
+        tool(mut v, "camera", "video", "Film", false, look, .Film)
+        tool(mut v, "clip", "upload", "Video", false, look, .Show(.Photos))
+        if s.doc.beats() { tool(mut v, "beat", "drum", "To the beat", false, look, .ToBeat) }
     } }
 }
 
@@ -89,22 +112,41 @@ priv fn song(s: State, mut v: native.View<Msg>, src: str, name: str, note: str, 
     } }
 }
 
-fn cut(l: Layer, mut v: native.View<Msg>, look: Look) {
+const TURNS: [(str, str, str); 10] = [("", "None", "x"), ("fade", "Fade", "blend"), ("push", "Push", "arrow-left"), ("slide", "Slide over", "layers-2"), ("rise", "Rise", "arrow-up"), ("wipe", "Wipe", "half"), ("circle", "Circle", "circle-dot"), ("zoom", "Zoom", "maximize"), ("flash", "Flash", "zap"), ("flip", "Flip", "flip-x")]
+const VOICES: [(str, str); 8] = [("", "As it is"), ("clean", "Only the voice"), ("high", "Chipmunk"), ("low", "Deep"), ("robot", "Robot"), ("echo", "Echo"), ("phone", "Phone"), ("hall", "Big hall")]
+const RAMPS: [(str, str); 6] = [("", "Steady"), ("in", "Speeds up"), ("out", "Slows down"), ("bullet", "Slow middle"), ("hero", "Fast middle"), ("jumps", "Jumps")]
+
+fn cut(s: State, l: Layer, mut v: native.View<Msg>, look: Look) {
+    if l.clip == "video" { tabs(s, mut v, [("trim", "Trim"), ("speed", "Speed"), ("sound", "Sound")], look) } else { tabs(s, mut v, [("trim", "Trim"), ("speed", "Speed")], look) }
+    if s.tab == "speed" {
+        v.strip("speeds", native.Style { padding_x: L, gap: S, height: PICKS }, BARE) { mut v => {
+            for (label, k) in SPEEDS { chip(mut v, label, label, l.speed == k, look, .Num("speed", k)) }
+        } }
+        v.strip("ramps", native.Style { padding_x: L, gap: S, height: PICKS }, BARE) { mut v => {
+            for (key, label) in RAMPS { chip(mut v, "r-$key", label, l.ramp == key, look, .Word("ramp", key.clone())) }
+        } }
+        return
+    }
+    if s.tab == "sound" {
+        room(mut v) { mut v => slide(mut v, "volume", "Volume", l.volume, 0.0, 1.5, 1.0, 100.0, "%", look) }
+        v.strip("voices", native.Style { padding_x: L, gap: S, height: PICKS }, BARE) { mut v => {
+            for (key, label) in VOICES { chip(mut v, "o-$key", label, l.voice == key, look, .Word("voice", key.clone())) }
+        } }
+        return
+    }
     v.native("cutter", "Cutter", "{\"src\":${native.quoted(l.src)},\"clip\":\"${l.clip}\",\"long\":${l.clip_long},\"from\":${l.clip_from},\"to\":${l.clip_to},\"act\":${look.act.argb},\"on_act\":${look.on_act.argb},\"well\":${look.well.argb},\"ink\":${look.soft.argb}}", native.Style { height: CUT }) { mut v => {
         v.label("Trim")
         v.on_event("onTrimmed") { move e => .Trimmed(e.body.clone()) }
     } }
-    v.strip("speeds", native.Style { padding_x: L, gap: S, height: PICKS + S, padding_top: S, align: .Center }, BARE) { mut v => {
-        for (label, k) in SPEEDS { chip(mut v, label, label, l.speed == k, look, .Num("speed", k)) }
-    } }
-    if l.clip == "video" { room(mut v) { mut v => slide(mut v, "volume", "Volume", l.volume, 0.0, 1.5, 1.0, 100.0, "%", look) } }
+    if l.clip == "video" { entry(mut v, "talk", "audio-lines", "Cut out the pauses", look, .Talk) }
 }
 
-const ENTERS: [(str, str, str); 9] = [("", "None", "x"), ("fade", "Fade", "blend"), ("rise", "Rise", "arrow-up"), ("drop", "Drop", "arrow-down"), ("pan", "Pan", "arrow-right"), ("slide", "Slide", "arrow-left"), ("pop", "Pop", "sparkles"), ("zoom", "Zoom", "maximize"), ("spin", "Spin", "rotate-cw")]
-const SWAYS: [(str, str, str); 7] = [("", "None", "x"), ("pulse", "Pulse", "heart"), ("wiggle", "Wiggle", "activity"), ("float", "Float", "move"), ("bounce", "Bounce", "chevron-up"), ("turn", "Turn", "refresh-cw"), ("blink", "Blink", "eye")]
+const PATHS: [(str, str); 5] = [("", "No path"), ("closer", "Slowly closer"), ("away", "Slowly away"), ("left", "Drift left"), ("right", "Drift right")]
+const ENTERS: [(str, str, str); 11] = [("", "None", "x"), ("type", "Typed", "text-cursor"), ("draw", "Drawn", "pencil"), ("fade", "Fade", "blend"), ("rise", "Rise", "arrow-up"), ("drop", "Drop", "arrow-down"), ("pan", "Pan", "arrow-right"), ("slide", "Slide", "arrow-left"), ("pop", "Pop", "sparkles"), ("zoom", "Zoom", "maximize"), ("spin", "Spin", "rotate-cw")]
+const SWAYS: [(str, str, str); 12] = [("", "None", "x"), ("pulse", "Pulse", "heart"), ("wiggle", "Wiggle", "activity"), ("float", "Float", "move"), ("bounce", "Bounce", "chevron-up"), ("turn", "Turn", "refresh-cw"), ("blink", "Blink", "eye"), ("boil", "Wobbly", "spline"), ("beat", "On the beat", "drum"), ("beat-jump", "Beat jump", "chevron-up"), ("beat-shake", "Beat shake", "activity"), ("beat-flash", "Beat flash", "zap")]
 
 fn motion(s: State, l: Layer, mut v: native.View<Msg>, look: Look) {
-    tabs(s, mut v, [("enter", "Arrives"), ("sway", "Keeps moving"), ("when", "Timing")], look)
+    tabs(s, mut v, [("enter", "Arrives"), ("sway", "Keeps moving"), ("moves", "Path"), ("when", "Timing")], look)
     if s.tab == "when" {
         let long = s.doc.pages[s.page].long()
         room(mut v) { mut v => {
@@ -113,14 +155,27 @@ fn motion(s: State, l: Layer, mut v: native.View<Msg>, look: Look) {
         } }
         return
     }
+    if s.tab == "moves" {
+        let long = s.doc.pages[s.page].long()
+        let here = l.stop(s.when) is .Some(_)
+        room(mut v) { mut v => slide(mut v, "path_at", if l.keys.is_empty() { "Moment" } else { "Moment, ${l.keys.len()} stops" }, s.when, 0.0, long, 0.0, 1.0, " s", look) }
+        v.row("do", native.Style { padding_x: L, gap: S, padding_bottom: S }) { mut v => {
+            button(mut v, "point", if here { "minus" } else { "plus" }, if here { "Remove stop" } else { "Add a stop" }, if here { .Quiet } else { .Main }, look, .Point)
+            button(mut v, "see", "play", "Watch", .Quiet, look, .Play)
+        } }
+        v.strip("paths", native.Style { padding_x: L, gap: S, height: PICKS }, BARE) { mut v => {
+            for (key, label) in PATHS { chip(mut v, "p-$key", label, key == "" && l.keys.is_empty(), look, .PathOf(key.clone())) }
+        } }
+        return
+    }
     v.strip("ways-${s.tab}", native.Style { padding_x: L, gap: S, height: tile_height(v.env) }, BARE) { mut v => {
-        if s.tab == "sway" { for (key, label, name) in SWAYS { way(mut v, "sway", key, label, name, l.sway == key, look) } }
-        else { for (key, label, name) in ENTERS { way(mut v, "enter", key, label, name, l.enter == key, look) } }
+        if s.tab == "sway" { for (key, label, name) in SWAYS { if key != "boil" || l.kind == "draw" { way(mut v, "sway", key, label, name, l.sway == key, look) } } }
+        else { for (key, label, name) in ENTERS { if key != "type" && key != "draw" || key == "type" && l.kind == "text" || key == "draw" && l.kind == "draw" { way(mut v, "enter", key, label, name, l.enter == key, look) } } }
     } }
 }
 
 priv fn way(mut v: native.View<Msg>, what: str, key: str, label: str, name: str, on: bool, look: Look) {
-    tile(mut v, "w-$key", label, on, look.well, look, .Word(what.clone(), key.clone())) { mut v => {
+    tile(mut v, "w-$key", label, on, look.well, look, if what == "turn" { .Turn(key.clone()) } else { .Word(what.clone(), key.clone()) }) { mut v => {
         v.col("mid", native.Style { flex: 1.0, align: .Center, justify: .Center }) { mut v => icon(mut v, "icon", name, 26.0, if on { look.act } else { look.ink }) }
     } }
 }

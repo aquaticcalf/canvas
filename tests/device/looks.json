@@ -1,0 +1,11 @@
+{"name":"Looks","width":640,"height":640,"pages":[
+{"id":1,"color":4278930907,"seconds":2,"layers":[
+ {"id":1,"kind":"image","clip":"video","src":"assets/green.mp4","clip_from":0,"clip_to":2,"x":320,"y":320,"w":560,"h":315,"key_color":4278235392,"key_near":0.4},
+ {"id":2,"kind":"text","text":"Typed words","font":"gabarito","bold":true,"size":70,"fill":4294967295,"x":320,"y":90,"w":600,"enter":"type"}]},
+{"id":2,"color":4294967295,"seconds":2,"turn":"circle","layers":[
+ {"id":1,"kind":"image","clip":"video","src":"assets/grey.mp4","clip_from":0,"clip_to":2,"ramp":"bullet","border":"polaroid","x":320,"y":280,"w":420,"h":236},
+ {"id":2,"kind":"emoji","text":"🐮","x":100,"y":520,"w":120,"h":120,"keys":[{"at":0,"x":100,"y":520,"w":120,"rot":0,"opacity":1},{"at":2,"x":540,"y":520,"w":200,"rot":90,"opacity":0.5}]}]},
+{"id":3,"color":4294951199,"seconds":1.5,"turn":"push","layers":[
+ {"id":1,"kind":"image","clip":"video","src":"assets/talk.mp4","clip_from":1.5,"clip_to":3,"frozen":true,"x":320,"y":250,"w":420,"h":236,"border":"film"},
+ {"id":2,"kind":"draw","path":"M10 100Q50 20 100 100Q150 180 190 100","box_w":200,"box_h":200,"x":320,"y":500,"w":300,"h":200,"stroke":4278930907,"stroke_w":6,"enter":"draw","sway":"boil"}]}],
+"sounds":[{"id":1,"kind":"music","src":"assets/tone.mp3","name":"Tone","at":0,"from":0,"to":3,"long":3,"volume":0.5,"duck":true},{"id":2,"kind":"voice","src":"assets/talk.mp4","name":"Voice","at":1,"from":0,"to":1,"long":3,"volume":1,"voice":"robot"}]}

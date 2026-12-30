@@ -2,6 +2,7 @@
 """Draws the starting looks. All of them were made for this app. usage: python3 tools/templates.py"""
 import json
 import pathlib
+import re
 
 OUT = pathlib.Path(__file__).resolve().parent.parent / 'app/assets'
 INK, CREAM, CORAL, TEAL, SUN = '14263A', 'FFF8EF', 'FF5A3C', '1F9E9A', 'FFC145'
@@ -36,11 +37,26 @@ class Page:
     def sticker(self, name, x, y, w, **more):
         return self.add('sticker', x, y, w, w, shape=name, **more)
 
+    def stay(self, seconds, turn=''):
+        self.look['seconds'] = seconds
+        if turn: self.look['turn'] = turn
+        return self
+
+    def path(self, *stops):
+        """The layer that was added last goes along these stops: when, x, y, how much bigger, turn."""
+        l = self.layers[-1]
+        l['keys'] = [dict(at=t, x=x * self.w, y=y * self.h, w=l['w'] * k, rot=r, opacity=1) for t, x, y, k, r in stops]
+        return self
+
+    def doodle(self, name, x, y, w, color, thick=5, starts=0, **more):
+        return self.add('draw', x, y, w, w, path=DOODLES[name], pen='pen', stroke=c(color), stroke_w=thick, box_w=200, box_h=200, enter='draw', sway='boil', starts=starts, **more)
+
     def frame(self, x, y, w, h, shape='', **more):
         return self.add('image', x, y, w, h, shape=shape, **more)
 
 
-looks = []
+DOODLES = dict(re.findall(r'\("([a-z ]+)", "(M[^"]+)"\)', (OUT.parent / 'src/doodles.blood').read_text()))
+looks, tunes = [], {}
 
 
 def look(id, name, group, *pages):
@@ -145,13 +161,50 @@ look('mono', 'Studio mark', 'Logos', Page(1000, 1000, INK)
 look('profile', 'Sunny frame', 'Social', Page(*SQ, SUN)
      .shape('star8', .5, .5, 1.12, 1.12, 'FFE08A').shape('circle', .5, .5, .74, .74, CREAM).frame(.5, .5, .68, .68, 'circle').sticker('bow', .78, .8, .24, rot=-12))
 
+# What moves. The music is one of the app's own tunes, and the pages change with it.
+def film(id, name, tune, long, *pages):
+    look(id, name, 'Video', *pages)
+    tunes[id] = [dict(id=1, kind='music', src='tune:' + tune, name=tune.title(), at=0, to=long, volume=.7, fade_out=1)]
+
+
+film('reel', 'Weekend reel', 'bounce', 10,
+     Page(*ST, INK).stay(2).frame(.5, .5, 1, 1.78).path((0, .5, .5, 1.15, 0), (2, .5, .5, 1, 0))
+     .text('our\nweekend', .5, .5, .165, 'shrikhand', CREAM, leading=.98, enter='pop', sway='beat', effect='outline', effect_color=INK, amount=.35).doodle('underline', .5, .66, .5, SUN, 6, .5),
+     Page(*ST, 'FFE3DC').stay(2, 'push').frame(.5, .42, .78, .98, border='polaroid', rot=-3, enter='rise').text('first stop', .5, .8, .13, 'caveat', INK, bold=True, enter='type', starts=.4),
+     Page(*ST, SUN).stay(2, 'push').frame(.5, .28, .72, .7, border='print', rot=3, enter='drop').frame(.5, .72, .72, .7, border='print', rot=-3, enter='rise', starts=.3),
+     Page(*ST, TEAL).stay(2, 'circle').frame(.5, .52, .8, 1.06, border='tape', rot=2, enter='zoom').doodle('sparkle', .84, .14, .26, CREAM, 6, .5),
+     Page(*ST, CORAL).stay(2, 'flash').text('see you\nnext time', .5, .46, .17, 'shrikhand', CREAM, leading=1, enter='rise').doodle('heart', .5, .68, .28, CREAM, 6, .4))
+
+film('launch', 'Something new', 'strut', 9,
+     Page(*ST, INK).stay(1.5).text('3', .5, .5, .8, 'anton', CREAM, enter='zoom', sway='beat'),
+     Page(*ST, CORAL).stay(1.5, 'flash').text('2', .5, .5, .8, 'anton', CREAM, enter='zoom', sway='beat'),
+     Page(*ST, SUN).stay(1.5, 'flash').text('1', .5, .5, .8, 'anton', INK, enter='zoom', sway='beat'),
+     Page(*ST, 'FFF3CF').stay(4.5, 'circle').shape('star8', .5, .42, 1.02, 1.02, SUN, sway='turn').frame(.5, .42, .7, .7, 'circle', enter='pop', starts=.2)
+     .text('IT IS HERE', .5, .76, .15, 'anton', INK, enter='rise', starts=.5).text('tell a friend, or all of them', .5, .84, .046, 'poppins', INK, bold=True, enter='fade', starts=.9))
+
+film('words', 'Words that type', 'cozy', 8,
+     Page(*SQ, 'DDF3EC').stay(4).shape('blob4', .82, .18, .5, .5, '9FDCCB', sway='float').text('Go slowly.', .5, .5, .12, 'playfair-display', INK, w=.8, align='left', enter='type', starts=.3),
+     Page(*SQ, '9FDCCB').stay(4, 'wipe').shape('blob4', .18, .82, .5, .5, 'DDF3EC', sway='float').text('The good parts\nare in no hurry.', .5, .48, .092, 'playfair-display', INK, w=.8, align='left', enter='type', starts=.3).doodle('underline', .4, .7, .42, CORAL, 5, 2.4))
+
+film('party', 'You are invited', 'sunny', 8,
+     Page(*PO, 'E05A9B').stay(4).sticker('balloon', .2, .3, .3, sway='float').sticker('balloon', .8, .24, .34, sway='float', starts=.2).sticker('cake', .5, .74, .4, enter='drop', starts=.4)
+     .text('PARTY\nTIME', .5, .44, .25, 'bangers', CREAM, leading=.95, enter='pop', sway='beat-jump'),
+     Page(*PO, SUN).stay(4, 'rise').doodle('rays', .5, .14, .4, 'E05A9B', 7).text('Saturday, eight o\'clock', .5, .4, .088, 'fredoka', INK, bold=True, enter='rise').text('Our place. Bring someone nice', .5, .56, .05, 'fredoka', INK, enter='rise', starts=.3)
+     .sticker('gift', .3, .8, .3, sway='wiggle').sticker('hearts', .72, .8, .3, sway='pulse'))
+
+film('steps', 'How to, in three', 'sunny', 12,
+     Page(*ST, '3F51D1').stay(3).text('How to make\nanything', .5, .42, .135, 'gabarito', CREAM, bold=True, leading=1.05, enter='rise').text('in three small steps', .5, .56, .055, 'figtree', 'B3BDF5', enter='fade', starts=.5).doodle('arrow', .7, .72, .34, SUN, 6, .8, rot=80),
+     *[Page(*ST, color).stay(3, 'slide').shape('circle', .17, .11, .2, .2, INK, enter='pop').text(n, .17, .11, .11, 'gabarito', CREAM, bold=True, w=.2, enter='pop').frame(.5, .46, .86, .98, 'soft', enter='zoom').text(words, .5, .84, .08, 'gabarito', INK, bold=True, enter='type', starts=.4)
+       for n, color, words in (('1', SUN, 'Get everything ready'), ('2', 'FFB4A2', 'Do the fun part'), ('3', '9FDCCB', 'Show it to someone'))])
+
 (OUT / 'templates').mkdir(parents=True, exist_ok=True)
 for old in (OUT / 'templates').glob('*.json'): old.unlink()
 index = []
 for id, name, group, pages in looks:
     w, h = pages[0].w, pages[0].h
-    tidy = lambda v: round(v, 3) if isinstance(v, float) else v
+    tidy = lambda v: round(v, 3) if isinstance(v, float) else [{k: round(x, 3) for k, x in q.items()} for q in v] if isinstance(v, list) else v
     doc = dict(name=name, width=w, height=h, pages=[dict(id=i + 1, **p.look, layers=[{k: tidy(v) for k, v in l.items() if v != ''} for l in p.layers]) for i, p in enumerate(pages)])
+    if id in tunes: doc['sounds'] = tunes[id]
     (OUT / f'templates/{id}.json').write_text(json.dumps(doc, ensure_ascii=False, separators=(',', ':')))
     index.append(dict(id=id, name=name, group=group, width=w, height=h))
 (OUT / 'templates.json').write_text(json.dumps(index, ensure_ascii=False, separators=(',', ':')))

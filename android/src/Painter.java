@@ -18,6 +18,8 @@ final class Painter {
     Runnable later;
     /** Seconds into the page, or below zero while the page stands still for editing. */
     float time = -1;
+    /** Seconds since the last beat of the music. */
+    float since = 99;
     /** Gives the frames of videos while time runs. */
     Reel.Clips film;
     private float ghost = 1;
@@ -25,7 +27,7 @@ final class Painter {
 
     void page(Canvas c, Doc d, boolean clear) {
         if (!clear) background(c, d);
-        for (Doc.Layer l : d.layers) if (!l.hidden) layer(c, l);
+        for (Doc.Layer l : d.layers) if (!l.hidden && (time >= 0 || d.shows(l, null))) layer(c, l);
     }
 
     void background(Canvas c, Doc d) {
@@ -62,7 +64,7 @@ final class Painter {
         c.save();
         c.translate(l.x, l.y);
         if (time >= 0 && l.alive()) {
-            if (!Motion.at(l, time, height(l), motion)) { c.restore(); return; }
+            if (!Motion.at(l, time, height(l), since, motion)) { c.restore(); return; }
             c.translate(motion[1], motion[2]); c.scale(motion[3], motion[3]); c.rotate(motion[4]); ghost = motion[0];
         }
         c.rotate(l.rot);
@@ -75,22 +77,23 @@ final class Painter {
     /** How layers arrive and how they move while they stay. */
     static final class Motion {
         /** Fills in how solid, moved across, moved down, how big and how turned. False when the layer isn't there yet or is gone. */
-        static boolean at(Doc.Layer l, float t, float h, float[] m) {
+        static boolean at(Doc.Layer l, float t, float h, float since, float[] m) {
             m[0] = 1; m[1] = 0; m[2] = 0; m[3] = 1; m[4] = 0;
             if (t < l.starts || l.ends > 0 && t >= l.ends) return false;
             float s = t - l.starts, far = Math.max(l.w, h) * .5f + 20;
+            if (l.keys.length > 0) { float[] q = Doc.Layer.pose(l.keys, t); m[0] = q[5]; m[1] = q[1] - l.x; m[2] = q[2] - l.y; m[3] = q[3] / Math.max(1, l.w); m[4] = q[4] - l.rot; }
             if (!l.enter.isEmpty() && s < .7f) {
                 float p = s / .7f, q = 1 - (float) Math.pow(1 - p, 3), back = 1 + 2.7f * (float) Math.pow(p - 1, 3) + 1.7f * (float) Math.pow(p - 1, 2);
                 float seen = Math.min(1, p * 2);
                 switch (l.enter) {
-                    case "fade": m[0] = q; break;
-                    case "rise": m[0] = seen; m[2] = (1 - q) * far; break;
-                    case "drop": m[0] = seen; m[2] = (back - 1) * far; break;
-                    case "pan": m[0] = seen; m[1] = (q - 1) * far; break;
-                    case "slide": m[0] = seen; m[1] = (1 - q) * far; break;
-                    case "pop": m[0] = seen; m[3] = Math.max(.01f, back); break;
-                    case "zoom": m[0] = seen; m[3] = 1.6f - .6f * q; break;
-                    case "spin": m[0] = seen; m[3] = Math.max(.01f, q); m[4] = (q - 1) * 180; break;
+                    case "fade": m[0] *= q; break;
+                    case "rise": m[0] *= seen; m[2] += (1 - q) * far; break;
+                    case "drop": m[0] *= seen; m[2] += (back - 1) * far; break;
+                    case "pan": m[0] *= seen; m[1] += (q - 1) * far; break;
+                    case "slide": m[0] *= seen; m[1] += (1 - q) * far; break;
+                    case "pop": m[0] *= seen; m[3] *= Math.max(.01f, back); break;
+                    case "zoom": m[0] *= seen; m[3] *= 1.6f - .6f * q; break;
+                    case "spin": m[0] *= seen; m[3] *= Math.max(.01f, q); m[4] += (q - 1) * 180; break;
                 }
             }
             // Every movement fits into two seconds a whole number of times, so films and stickers go round without a jump.
@@ -103,6 +106,13 @@ final class Painter {
                 case "turn": m[4] += s * 180; break;
                 case "blink": if (Math.sin(2 * w) < -.3) m[0] *= .12f; break;
             }
+            // And these wait for the music.
+            if (since < 9) switch (l.sway) {
+                case "beat": m[3] *= 1 + .16f * (float) Math.exp(-6 * since); break;
+                case "beat-jump": if (since < .26f) m[2] -= far * .22f * (float) Math.sin(Math.PI * since / .26f); break;
+                case "beat-shake": m[1] += far * .07f * (float) (Math.sin(since * 70) * Math.exp(-8 * since)); m[4] += 5 * (float) (Math.sin(since * 55) * Math.exp(-8 * since)); break;
+                case "beat-flash": m[0] *= .25f + .75f * (float) Math.exp(-3.5 * since); break;
+            }
             return true;
         }
     }
@@ -110,10 +120,12 @@ final class Painter {
     /** Draws around the middle of the layer, so the canvas can move it without drawing it again. */
     void content(Canvas c, Doc.Layer l) {
         PorterDuff.Mode mode = blend(l.blend);
-        boolean own = l.opacity * ghost < 1 || mode != null;
+        // A path through the page has its own idea of how solid the layer is.
+        float solid = (time >= 0 && l.keys.length > 0 ? 1 : l.opacity) * ghost;
+        boolean own = solid < 1 || mode != null;
         if (own) {
             float room = Math.max(l.w, height(l)) * .5f + l.size;
-            group.setAlpha(Math.round(Math.max(0, l.opacity * ghost) * 255));
+            group.setAlpha(Math.round(Math.max(0, solid) * 255));
             if (mode == PorterDuff.Mode.MULTIPLY && Build.VERSION.SDK_INT >= 29) { group.setXfermode(null); group.setBlendMode(BlendMode.MULTIPLY); }
             else group.setXfermode(mode == null ? null : new PorterDuffXfermode(mode));
             c.saveLayer(-l.w / 2 - room, -height(l) / 2 - room, l.w / 2 + room, height(l) / 2 + room, group);
@@ -121,7 +133,7 @@ final class Painter {
         if (l.flipX || l.flipY) c.scale(l.flipX ? -1 : 1, l.flipY ? -1 : 1);
         switch (l.kind) {
             case "image": image(c, l); break;
-            case "text": words(l).draw(c); break;
+            case "text": { int seen = time < 0 ? -1 : l.enter.equals("type") ? typed(l, time) : l.enter.equals("said") && l.said.length > 0 ? words(l).upTo(word(l, time)) : -1; if (seen < 0 || seen >= l.text.length()) words(l).draw(c); else { c.save(); if (words(l).only(c, seen)) words(l).draw(c); c.restore(); } if (time >= 0 && l.said.length > 0 && l.stroke >>> 24 != 0) words(l).light(c, word(l, time), l.stroke); break; }
             case "shape": shape(c, l); break;
             case "line": rule(c, l); break;
             case "draw": ink(c, l); break;
@@ -180,7 +192,7 @@ final class Painter {
 
     private void image(Canvas c, Doc.Layer l) {
         float hw = l.w / 2, hh = l.h / 2;
-        if (l.src.isEmpty()) { empty(c, l, hw, hh); return; }
+        if (l.src.isEmpty()) { if (!l.border.isEmpty()) Border.under(c, l, fill, box); empty(c, l, hw, hh); if (!l.border.isEmpty()) Border.over(c, l, fill, box); return; }
         Bitmap b = picture(l);
         if (b == null) {
             outline(l, hw, hh);
@@ -189,7 +201,8 @@ final class Painter {
             return;
         }
         float iw = b.getWidth(), ih = b.getHeight(), kx = l.w / (iw * l.cropW), ky = l.h / (ih * l.cropH);
-        boolean cut = !l.mask.isEmpty() || b.hasAlpha() && b.getWidth() > 1 && l.src.endsWith(".png");
+        boolean cut = !l.mask.isEmpty() || l.keyColor != 0 && !l.moves() || b.hasAlpha() && b.getWidth() > 1 && l.src.endsWith(".png");
+        if (!l.border.isEmpty()) Border.under(c, l, fill, box);
         if (l.shadow) shade(c, l, b, cut, hw, hh);
         if (cut && l.outlineW > 0) {
             Bitmap halo = Photos.halo(l, b, l.look, l.outlineW * EDGE, 0, later, wait);
@@ -211,9 +224,14 @@ final class Painter {
         shader.setLocalMatrix(matrix);
         fill.setShader(shader);
         fill.setColor(0xff000000);
-        c.drawPath(path, fill);
+        float[] grid = time >= 0 && l.sway.equals("deep") && !l.depth.isEmpty() ? Depth.grid(new java.io.File(home == null ? Photos.folder : home, l.depth), wait, later) : null;
+        if (grid != null) {
+            fill.setShader(null); c.save(); c.clipPath(path); c.translate(-hw - l.cropX * iw * kx, -hh - l.cropY * ih * ky);
+            c.drawBitmapMesh(b, Depth.MESH, Depth.MESH, Depth.net(grid, time - l.starts, iw * kx, ih * ky), 0, null, 0, fill); c.restore();
+        } else c.drawPath(path, fill);
         fill.setShader(null);
         if (!cut && l.strokeW > 0) stroke(c, l);
+        if (!l.border.isEmpty()) Border.over(c, l, fill, box);
     }
 
     /** The slider goes to 60, and that is an eighth of the longer side. */
@@ -332,6 +350,7 @@ final class Painter {
         matrix.postTranslate(-l.w / 2, -l.h / 2);
         Art.parse(l.path).transform(matrix, path);
         path.setFillType(Path.FillType.WINDING);
+        if (time >= 0) hand(l);
         boolean glow = l.pen.equals("glow");
         if (glow) {
             line.setMaskFilter(new BlurMaskFilter(Math.max(1, line.getStrokeWidth() * .9f), BlurMaskFilter.Blur.NORMAL));
@@ -343,6 +362,55 @@ final class Painter {
         c.drawPath(path, line);
         line.setAlpha(255);
     }
+
+    /** A drawing that draws itself, or whose line is never quite still, like in a flip book. */
+    static final float DRAWS = 1.1f;
+    private final Path part = new Path(); private final PathMeasure measure = new PathMeasure();
+    private void hand(Doc.Layer l) {
+        float s = time - l.starts; boolean draws = l.enter.equals("draw") && s < DRAWS, boils = l.sway.equals("boil");
+        if (!draws && !boils) return;
+        float all = 0; measure.setPath(path, false); do all += measure.getLength(); while (measure.nextContour());
+        float p = draws ? Math.max(0, s / DRAWS) : 1, left = all * p * (2 - p), each = Math.max(2, Math.max(l.w, l.h) * .035f), wild = Math.max(l.w, l.h) * .007f; int frame = (int) (s * 7); float[] at = new float[2];
+        part.rewind(); measure.setPath(path, false);
+        do {
+            float n = Math.min(left, measure.getLength()); if (n <= 0) break; left -= n;
+            if (!boils) { measure.getSegment(0, n, part, true); continue; }
+            // Soft bumps that jump to another place seven times a second.
+            for (float d = 0; ; d += each) { boolean end = d >= n; measure.getPosTan(end ? n : d, at, null); double a = d / each * .8 + frame * 2.4; float x = at[0] + wild * (float) Math.sin(a), y = at[1] + wild * (float) Math.cos(a * 1.31 + frame); if (d == 0) part.moveTo(x, y); else part.lineTo(x, y); if (end) break; }
+        } while (measure.nextContour());
+        path.set(part);
+    }
+    /** What has to be recorded again as time goes on. */
+    String hand(Doc.Layer l, float t) {
+        if (t < 0) return "";
+        String out = l.keys.length > 0 ? "|solid" : "";
+        if (l.kind.equals("draw")) { if (l.enter.equals("draw") && t - l.starts < DRAWS) out += "|" + t; else if (l.sway.equals("boil")) out += "|b" + (int) ((t - l.starts) * 7); }
+        if (l.words() && l.enter.equals("type")) out += "|t" + typed(l, t);
+        if (l.words() && l.said.length > 0) out += "|w" + word(l, t);
+        if (l.sway.equals("deep") && !l.depth.isEmpty()) out += "|" + t;
+        return out;
+    }
+    /** Which word of a caption is being said. */
+    private static int word(Doc.Layer l, float t) { int i = 0; while (i + 1 < l.said.length && l.said[i + 1] <= t - l.starts) i++; return i; }
+    private static int typed(Doc.Layer l, float t) { return (int) Math.min(l.text.length() * 2 + 1, Math.max(0, (t - l.starts) * 18)); }
+
+    /** One page comes in over another. `p` runs from 0 to 1. */
+    void turning(Canvas c, String how, float p, Bitmap before, float w, float h, Runnable now) {
+        float q = p * p * (3 - 2 * p); int all = c.save(); c.clipRect(0, 0, w, h);
+        switch (how) {
+            case "push": old(c, before, -q * w, w, h, 255); c.translate((1 - q) * w, 0); c.clipRect(0, 0, w, h); now.run(); break;
+            case "rise": old(c, before, 0, w, h, 255); c.translate(0, (1 - q) * h); c.clipRect(0, 0, w, h); now.run(); break;
+            case "slide": old(c, before, 0, w, h, 255); c.translate((1 - q) * w, 0); c.clipRect(0, 0, w, h); now.run(); break;
+            case "wipe": old(c, before, 0, w, h, 255); c.clipRect(0, 0, q * w, h); now.run(); break;
+            case "circle": old(c, before, 0, w, h, 255); path.rewind(); path.addCircle(w / 2, h / 2, Math.max(.5f, q * (float) Math.hypot(w, h) / 2), Path.Direction.CW); c.clipPath(path); now.run(); break;
+            case "zoom": now.run(); c.scale(1 + .7f * q, 1 + .7f * q, w / 2, h / 2); old(c, before, 0, w, h, Math.round(255 * (1 - q))); break;
+            case "flash": if (p < .5f) old(c, before, 0, w, h, 255); else now.run(); fill.setColor(0xffffff | Math.round(255 * (1 - Math.abs(2 * p - 1))) << 24); c.drawRect(0, 0, w, h, fill); break;
+            case "flip": c.drawColor(0xff0b1720); c.scale(Math.max(.002f, Math.abs(1 - 2 * q)), 1, w / 2, 0); if (q < .5f) old(c, before, 0, w, h, 255); else now.run(); break;
+            default: old(c, before, 0, w, h, 255); c.saveLayerAlpha(0, 0, w, h, Math.round(255 * q)); now.run();
+        }
+        c.restoreToCount(all);
+    }
+    private void old(Canvas c, Bitmap b, float x, float w, float h, int alpha) { box.set(x, 0, x + w, h); fill.setColor(0xff000000); fill.setAlpha(alpha); c.drawBitmap(b, null, box, fill); fill.setAlpha(255); }
 
     static void pen(Paint p, String pen, int color, float width) {
         p.setStyle(Paint.Style.STROKE);
@@ -457,6 +525,26 @@ final class Painter {
                 arc = null;
                 height = Math.max(size * .6f, layout.getHeight());
             }
+        }
+
+        /** Leaves only the first letters to be seen, for text that types itself. */
+        boolean only(Canvas c, int letters) {
+            if (letters <= 0) return false;
+            float room = size * .4f;
+            if (arc != null) { c.clipRect(-width - size, -height - size, -width + 2 * width * letters / Math.max(1, text.length()), height + size); return true; }
+            int at = Math.min(letters, text.length()), row = layout.getLineForOffset(at); Path p = new Path();
+            if (row > 0) p.addRect(-width / 2 - room, -height / 2 - room, width / 2 + room, -height / 2 + layout.getLineBottom(row - 1), Path.Direction.CW);
+            p.addRect(-width / 2 - room, -height / 2 + layout.getLineTop(row) - (row == 0 ? room : 0), -width / 2 + layout.getPrimaryHorizontal(at), -height / 2 + layout.getLineBottom(row) + room * .5f, Path.Direction.CW);
+            c.clipPath(p); return true;
+        }
+
+        /** Where the words begin and end in the text. */
+        private int[] range(int word) { int i = 0, n = text.length(); for (int k = 0; ; k++) { while (i < n && Character.isWhitespace(text.charAt(i))) i++; int a = i; while (i < n && !Character.isWhitespace(text.charAt(i))) i++; if (k == word || i >= n) return new int[]{a, i}; } }
+        int upTo(int word) { return range(word)[1]; }
+        /** The word that is being said, in another color. */
+        void light(Canvas c, int word, int color) {
+            int[] r = range(word); if (arc != null || r[1] <= r[0]) return; int row = layout.getLineForOffset(r[0]); float a = layout.getPrimaryHorizontal(r[0]), b = layout.getLineForOffset(r[1]) == row ? layout.getPrimaryHorizontal(r[1]) : layout.getLineRight(row);
+            Shader keep = paint.getShader(); paint.setShader(null); c.save(); c.clipRect(-width / 2 + a - size * .02f, -height / 2 + layout.getLineTop(row) - size * .3f, -width / 2 + b + size * .02f, -height / 2 + layout.getLineBottom(row) + size * .3f); run(c, 0, 0, color); c.restore(); paint.setShader(keep);
         }
 
         private void run(Canvas c, float dx, float dy, int color) {

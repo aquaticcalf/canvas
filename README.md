@@ -13,6 +13,13 @@ Written in [Blood](https://blood-lang.org) with [Blood Native](https://github.co
 - **Magic eraser**: tap something and it's gone. What was behind it is filled in. There is a brush too.
 - **Videos and GIFs** as layers: trim, speed, volume. Layers can arrive, keep moving, and come and go when you say.
 - **A timeline** with music, sounds and voice-over. The app has five tunes and eight sounds of its own, all made by `tools/tunes.py`.
+- **Cutting**: split and freeze, transitions, speed curves, paths, green screen, voice effects, cutting out the pauses, and pages that change on the beat.
+- **Captions** written from what is said, word by word, in English.
+- **Follow** someone through a video: cut them out, hide a face, blur or grey out the rest, or give them a name tag.
+- **Depth**: blur the background or make a photo move in 3D. Words can go behind who is in front.
+- **Sharpen** small photos, clean up a voice, turn one photo into a sticker pack, or make a photo explode into layers.
+- **Ideas and a camera**: write down scenes, start the video from them, and film with a timer and words that roll by.
+- **Doodles that draw themselves**, photo frames and text styles of your own.
 - **Uploads, folders and a brand kit** with your colours, fonts and logos.
 - Crop, 12 adjustments, filters, two tone colours, blur, shadows, outlines, borders, frames.
 - Text with 30 fonts, curves, neon, outlines and more. Shapes, lines, stickers, QR codes, drawing.
@@ -31,13 +38,13 @@ Every design is a plain folder:
   thumb.webp      the preview
 ```
 
-Folders in the app are folders on the disk. What designs share is in `~/.aquaticcalf/canvas/.library`: `uploads`, `brand` and `stickers`.
+Folders in the app are folders on the disk. What designs share is in `~/.aquaticcalf/canvas/.library`: `uploads`, `brand`, `stickers` and `ideas`. An idea is a Markdown file with its scenes in a list, so any notes app can open it.
 
 `~` is the phone's shared storage (`/sdcard`). Android only allows that after you turn on file access, which the app offers once, after your first design, and keeps in Settings. Until then designs stay inside the app, and they move over by themselves afterwards. Designs you delete stay in `.trash` for 30 days. Restore them, or delete them forever, from Designs > Trash.
 
 ## Building
 
-You need Blood, JDK 17 or newer, and the Android SDK (platform and build tools 36, NDK) with `JAVA_HOME`, `ANDROID_HOME`, `ANDROID_NDK_HOME` set.
+You need Blood, JDK 17 or newer, and the Android SDK (platform and build tools 36, NDK, CMake) with `JAVA_HOME`, `ANDROID_HOME`, `ANDROID_NDK_HOME` set.
 
 ```
 tools/build.sh check      check the types
@@ -47,6 +54,8 @@ tools/build.sh install    and put it on a phone
 tests/screens/run.sh      use the real app on this computer and save pictures of it
 tests/device/run.sh       try videos, sounds, exports and stickers on a real Android
 ```
+
+The bigger models (160 MB) aren't in Git. `tools/models.sh` fetches them once and checks them, and every build runs it by itself. The app has them inside and never downloads anything.
 
 The APK is signed with a test key made on your computer. Use your own key before you publish it.
 

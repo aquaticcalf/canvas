@@ -40,7 +40,7 @@ priv fn now_of(body: str) -> Now { std.json.decode<Now>(body) catch { _ => Now {
 
 fn part_of(body: str) -> f64 { now_of(body).at }
 
-priv fn State.next_sound(s: State) -> i64 {
+fn State.next_sound(s: State) -> i64 {
     let top: i64 = 0
     for x in s.doc.sounds { if x.id > top { top = x.id } }
     top + 1
@@ -132,6 +132,29 @@ fn answered(mut s: State, ask: Ask, body: str, mut cmds: native.Cmds<Msg>) {
             } else { std.json.decode<Heard>(body) catch { _ => return } }
             lay(mut s, p, if ask.about == "effect" { "effect" } else { "music" }, ask.about == "tune", mut cmds)
         }
+        "now" => {
+            let n = now_of(body)
+            cut_here(mut s, ask.about, n.page.to_u64(), n.at, n.from, mut cmds)
+        }
+        "talk" => cut_pauses(mut s, ask.about, std.json.decode<Vec<Vec<f64>>>(body) catch { _ => return }, mut cmds)
+        "beats" => {
+            let all = std.json.decode<Vec<f64>>(body) catch { _ => return }
+            s.step_all()
+            for x in mut s.doc.sounds { if x.src == ask.about { x.beats = all.clone() } }
+            s.push_all(mut cmds)
+            cmds.haptic(.Success)
+            s.say("Found the beat. Pages and sounds stick to the dots")
+        }
+        "key" => {
+            let id = std.num.parse_i64(ask.about) catch { _ => 0 }
+            let c = std.num.parse_i64(body) catch { _ => 0 }
+            if s.doc.pages[s.page].find(id) is .Some(i) {
+                s.step()
+                s.doc.pages[s.page].layers[i].key_color = c
+                s.push(mut cmds)
+                cmds.haptic(.Success)
+            }
+        }
         "voice" => { s.voicing = true }
         "voiced" => {
             let p = std.json.decode<Heard>(body) catch { _ => return }
@@ -151,7 +174,7 @@ fn answered(mut s: State, ask: Ask, body: str, mut cmds: native.Cmds<Msg>) {
         }
         "sticker_drop" | "pack_drop" => s.ask("packs", "[]", "")
         "pack_send" => { if body == "yes" { s.say("Added to WhatsApp") } }
-        _ => ()
+        _ => smart_answer(mut s, ask, body, mut cmds)
     }
 }
 
@@ -168,6 +191,9 @@ fn refused(mut s: State, ask: Ask, body: str) {
         "upload_drop" | "brand_drop" => s.say("Couldn't delete it")
         "use" | "sound" => s.say("Couldn't add it to this design")
         "voice" => s.say(if body == "mic" { "Voice-overs need the microphone. You can allow it in Android's settings" } else { "Another app is using the microphone" })
+        "talk" => s.say(if body == "silent" { "There's nothing to hear in it" } else { "Couldn't listen to it" })
+        "beats" => s.say("No clear beat in this one")
+        "key" => s.say("Couldn't read this picture")
         "voiced" => s.say("That was too short to keep")
         "sticker" => s.say(match body {
             "stopped" => "Stopped. No sticker was added"
@@ -182,7 +208,7 @@ fn refused(mut s: State, ask: Ask, body: str) {
             "refused" => "WhatsApp didn't accept the pack"
             _ => "Couldn't open WhatsApp"
         })
-        _ => ()
+        _ => smart_refused(mut s, ask, body)
     }
 }
 
@@ -397,6 +423,6 @@ fn more_of(mut s: State, move msg: Msg, mut cmds: native.Cmds<Msg>) {
             s.pack = ""
         }
         .PackSend => { if !s.busy("pack_send") { s.ask("pack_send", "[${native.quoted(s.pack)}]", "") } }
-        _ => ()
+        other => cut_msg(mut s, move other, mut cmds)
     }
 }

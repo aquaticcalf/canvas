@@ -288,8 +288,11 @@ public class Screens {
         }
     }
 
-    void until(String what, BooleanSupplier done) {
-        long end = System.nanoTime() + 15_000_000_000L;
+    void until(String what, BooleanSupplier done) { until(what, 15, done); }
+
+    /** The eraser's model alone takes ten seconds to open and run on a busy computer, so those tests wait longer. */
+    void until(String what, int seconds, BooleanSupplier done) {
+        long end = System.nanoTime() + seconds * 1_000_000_000L;
         while (!done.getAsBoolean()) {
             if (System.nanoTime() > end) { shot("stuck"); throw new AssertionError("Waited too long for " + what); }
             settle(60);
@@ -384,7 +387,7 @@ public class Screens {
         Doc.Layer l = layer(1);
         tapPage(l.x - l.w / 2 + l.w * .5f, l.y - l.h / 2 + l.h * .45f);
         until("a piece", () -> Stage.live.magic.state.equals("found")); settle(300); shot("lift-found");
-        tap("Lift out"); until("two layers", () -> layers() == 2); settle(600); shot("lift-done");
+        tap("Lift out"); until("two layers", 60, () -> layers() == 2); settle(600); shot("lift-done");
         dragPage(layer(2).x, layer(2).y, layer(2).x + 120, layer(2).y - 330); shot("lift-moved");
         tap("Undo"); tap("Undo"); Assert.assertEquals(1, layers());
     }
@@ -421,8 +424,89 @@ public class Screens {
         tap("Magic eraser"); until("the photo to be read", () -> Stage.live.magic.state.equals("ready")); shot("wipe-ready");
         Doc.Layer l = layer(1); tapPage(l.x - l.w / 2 + l.w * .5f, l.y - l.h / 2 + l.h * .45f);
         until("a piece", () -> Stage.live.magic.state.equals("found")); settle(300); tap("Whole"); settle(300); shot("wipe-found");
-        tap("Erase"); until("the healing", () -> !layer(1).src.equals(src)); settle(900); shot("wipe-done"); Assert.assertEquals(1, layers());
+        tap("Erase"); until("the healing", 60, () -> !layer(1).src.equals(src)); settle(900); shot("wipe-done"); Assert.assertEquals(1, layers());
         until("the next thing to erase", () -> Stage.live.magic.state.equals("ready"));
+    }
+
+    /** Panels for what moves: transitions, paths, frames, green screens and doodles. */
+    @Test public void moves() throws Exception { moves("moves"); }
+    @Test @Config(qualifiers = SMALL, fontScale = 1.3f) public void hugeMoves() throws Exception { moves("huge-moves"); }
+    void moves(String size) throws Exception {
+        List<String> wrong = new ArrayList<>(); float dp = app.getResources().getDisplayMetrics().density;
+        begin(); add(photo("chelsea.png"));
+        tap("Edges"); tap("Photo frames"); slide(size + " frames", wrong); tap("Polaroid"); settle(500); Assert.assertEquals("polaroid", layer(1).border); shot(size + "-polaroid"); tap("Done");
+        tap("Green screen"); slide(size + " key", wrong); tap("Hide one color"); until("the color", () -> layer(1).keyColor != 0); settle(500); slide(size + " key on", wrong); tap("Undo"); tap("Done");
+        tap("Animate"); tap("Path"); slide(size + " path", wrong); tap("Slowly closer"); settle(2500); Assert.assertEquals(2, layer(1).keys.length); shot(size + "-path"); tap("Keeps moving"); slide(size + " sways", wrong); tap("Done"); tap("Done with this layer");
+        tap("Elements"); tap("Doodles"); settle(600); slide(size + " doodles", wrong); tap("sun doodle"); settle(2200); Assert.assertEquals("draw", layer(2).enter); shot(size + "-doodle"); tap("Done with this layer");
+        if (has("Pause")) tap("Pause"); tap("Add a page"); settle(300); tap("Timeline"); settle(500); slide(size + " film", wrong);
+        Rect r = box(find(root, "Timeline")); double end = Player.reel().starts[1]; shot(size + "-film");
+        tap(r.exactCenterX(), r.top + (24 + 26) * dp);
+        slide(size + " turns", wrong); tap("Circle"); settle(2500); Assert.assertEquals("circle", Player.reel().turns[1]); shot(size + "-turn");
+        none(wrong);
+    }
+    /** What the bigger models do with photos. Each part runs a real model. */
+    @Test public void deep() throws Exception { deep("deep"); }
+    @Test @Config(qualifiers = SMALL, fontScale = 1.3f) public void hugeDeep() throws Exception { deep("huge-deep"); }
+    void deep(String size) throws Exception {
+        List<String> wrong = new ArrayList<>(); begin(); add(photo("chelsea.png")); slide(size + " tools", wrong);
+        tap("Depth"); tap("Blur the background"); until("the depth", () -> !layer(1).depth.isEmpty() && layer(1).soft > 0); settle(1500); slide(size + " blur", wrong); shot(size + "-blur");
+        tap("Move in 3D"); settle(1000); Assert.assertEquals("deep", layer(1).sway); shot(size + "-3d"); settle(1600); shot(size + "-3d-later"); if (has("Done")) tap("Done");
+        none(wrong);
+    }
+    @Test public void between() throws Exception {
+        begin(); add(photo("coffee.png")); tap("Words behind"); until("the words", () -> layer(2) != null && layer(3) != null); settle(1200); shot("between"); Assert.assertEquals("text", layer(2).kind);
+        tap("Color"); settle(2500); List<String> wrong = new ArrayList<>(); slide("tones", wrong); shot("between-tones"); none(wrong);
+    }
+    @Test public void captions() throws Exception {
+        // There is nothing here that unpacks a sound, so what was said is put where an unpacked one would be.
+        begin(); add(photo("coffee.png")); File at = new File(home, "square-post"), design = new File(at, "design.json"); until("the save", () -> design.exists() && read(design).contains("\"image\"")); tap("Back to your designs"); until("home", () -> has("Settings")); if (has("Not now")) tap("Not now"); settle(900);
+        File said = new File(at, "assets/a.ogg"); Files.write(said.toPath(), new byte[]{1, 2, 3}); byte[] wav = Files.readAllBytes(new File(".build/whisper/samples/jfk.wav").toPath()); java.nio.ByteBuffer in = java.nio.ByteBuffer.wrap(wav).order(java.nio.ByteOrder.LITTLE_ENDIAN); int n = (int) ((wav.length - 78) / 2 / 16000.0 * Sounds.RATE); java.nio.ByteBuffer pcm = java.nio.ByteBuffer.allocate(4 * n).order(java.nio.ByteOrder.LITTLE_ENDIAN);
+        for (int i = 0; i < n; i++) { short v = in.getShort(78 + 2 * (int) Math.min((wav.length - 80) / 2, i * 16000L / Sounds.RATE)); pcm.putShort(v).putShort(v); }
+        java.lang.reflect.Method key = Sounds.class.getDeclaredMethod("key", File.class); key.setAccessible(true);
+        org.json.JSONObject d = new org.json.JSONObject(read(design)); d.put("sounds", new org.json.JSONArray("[{\"id\":1,\"kind\":\"voice\",\"src\":\"assets/a.ogg\",\"name\":\"Speech\",\"at\":0,\"from\":0,\"to\":11,\"long\":11,\"volume\":1}]")); d.getJSONArray("pages").getJSONObject(0).put("seconds", 11); Files.write(design.toPath(), d.toString().getBytes("UTF-8"));
+        settle(500); tap("Square post, design"); settle(1500); shot("captions-open"); until("the editor", () -> has("Elements") || has("Timeline") || has("Replace")); settle(500); File to = new File(app.getCacheDir(), "sound/" + key.invoke(null, new File(Photos.folder, "assets/a.ogg")) + ".pcm"); to.getParentFile().mkdirs(); Files.write(to.toPath(), pcm.array());
+        tap("Timeline"); settle(500); Rect r = box(find(root, "Timeline")); tap(r.left + r.width() * .7f, r.top + (24 + 52 + 8 + 18) * app.getResources().getDisplayMetrics().density); settle(400); shot("captions-sound"); tap("Captions"); until("the captions", () -> read(design).contains("\"caption\"")); settle(1200); List<String> wrong = new ArrayList<>(); slide("captions", wrong); shot("captions");
+        // Every style in the middle of a word, the way the film shows it.
+        String[] all = {"Pop", "Plate", "Loud", "Soft", "Note", "Build up"}; Bitmap sheet = Bitmap.createBitmap(1800, 1080, Bitmap.Config.ARGB_8888); Canvas c = new Canvas(sheet);
+        for (int i = 0; i < all.length; i++) { tap(all[i]); settle(500); Painter p = new Painter(); p.wait = true; p.home = Photos.folder; p.time = 1.25f; c.save(); c.translate(i % 3 * 600, i / 3 * 540); c.clipRect(0, 0, 600, 540); c.scale(600 / 1080f, 600 / 1080f); c.translate(0, -108); p.page(c, Stage.live.doc, false); c.restore(); }
+        try (OutputStream out = new FileOutputStream(new File(shots, "captions-styles.png"))) { sheet.compress(Bitmap.CompressFormat.PNG, 100, out); } Doc.Layer second = null; for (Doc.Layer l : Stage.live.doc.layers) if (l.caption && l.starts > 0 && (second == null || l.starts < second.starts)) second = l; tap(second.text); settle(600); shot("captions-fix"); Assert.assertEquals(second.id, Stage.live.one().id); none(wrong);
+    }
+    @Test public void boom() throws Exception {
+        begin(); add(photo("coffee.png")); tap("Lift"); until("a look", () -> has("Explode it all")); settle(400); List<String> wrong = new ArrayList<>(); slide("lift", wrong); tap("Explode it all"); until("the pieces", () -> Stage.live.doc.layers.size() > 2); shot("boom"); settle(1300); shot("boom-later"); settle(3000); shot("boom-done");
+        Assert.assertEquals("pop", Stage.live.doc.layers.get(1).enter); none(wrong);
+    }
+    @Test public void ideas() throws Exception { ideas("ideas"); }
+    @Test @Config(qualifiers = SMALL, fontScale = 1.3f) public void hugeIdeas() throws Exception { ideas("huge-ideas"); }
+    @Test @Config(qualifiers = "w393dp-h852dp-night-xxhdpi") public void nightIdeas() throws Exception { ideas("night-ideas"); }
+    void ideas(String size) throws Exception {
+        List<String> wrong = new ArrayList<>(); File in = new File(home, ".library/ideas"); in.mkdirs();
+        Files.write(new File(in, "cat-cafe-reel.md").toPath(), "# Cat caf\u00e9 reel\n\nShot in the morning, soft light.\n\n## Scenes\n- 3s Walk in the door\n- 4s The cat stares at me\n* 2.5s: Coffee close up\n".getBytes("UTF-8"));
+        until("home", () -> has("New Square post")); settle(200); tap("Designs"); settle(400); tap("Ideas"); until("the ideas", () -> has("Cat caf\u00e9 reel, idea")); slide(size + " list", wrong); shot(size + "-list");
+        tap("Cat caf\u00e9 reel, idea"); settle(500); slide(size + " one", wrong); shot(size + "-one"); tap("Add a scene"); settle(1500); until("the file", () -> read(new File(in, "cat-cafe-reel.md")).contains("- 2.5s Coffee close up\n- 3s"));
+        tap("Start the video"); until("the video", () -> new File(home, "cat-cafe-reel/design.json").exists() && has("Film this scene")); settle(800); slide(size + " story", wrong); shot(size + "-story"); Assert.assertEquals("Walk in the door", Stage.live == null ? "" : new org.json.JSONObject(read(new File(home, "cat-cafe-reel/design.json"))).getJSONArray("pages").getJSONObject(0).getString("note"));
+        Shadows.shadowOf(app).grantPermissions(android.Manifest.permission.CAMERA, android.Manifest.permission.RECORD_AUDIO); tap("Film this scene"); until("the camera", () -> Lens.live != null); settle(700); 
+        for (String k : new String[]{"failed", "ready", "filming", "filmed"}) { Lens.live.pretend(k); settle(500); shot(size + "-camera-" + k); if (k.equals("ready")) { slide(size + " camera", wrong); tap("What you want to say"); settle(500); shot(size + "-script"); tap("Done"); settle(300); } }
+        tap("Close the camera"); settle(300); Assert.assertNull(Lens.live); none(wrong);
+    }
+    @Test public void sharper() throws Exception {
+        begin(); File small = new File(shots, "small-cat.png"); shots.mkdirs(); Bitmap b = BitmapFactory.decodeFile(photo("chelsea.png").getPath()); try (OutputStream out = new FileOutputStream(small)) { Bitmap.createScaledBitmap(b, 225, 150, true).compress(Bitmap.CompressFormat.PNG, 100, out); }
+        add(small); shot("sharp-before"); String src = layer(1).src; tap("Sharpen"); until("the sharper one", () -> !layer(1).src.equals(src)); settle(1200); shot("sharp-after"); Assert.assertEquals(900, Photos.size(new File(Photos.folder, layer(1).src))[0]);
+    }
+    @Test public void moods() throws Exception {
+        begin(); add(photo("chelsea.png")); tap("Sticker pack"); until("the pack", () -> new File(home, "square-post-stickers/design.json").exists() || new File(home, "untitled-stickers/design.json").exists()); settle(1500); shot("moods");
+        Doc d = null; Bitmap all = Bitmap.createBitmap(1600, 800, Bitmap.Config.ARGB_8888); Canvas c = new Canvas(all); c.drawColor(0xffb7c9bf); File at = new File(home, "square-post-stickers"); if (!at.exists()) at = new File(home, "untitled-stickers");
+        Reel r = new Reel(Store.read(at), at); for (int i = 0; i < r.pages.size(); i++) { Painter p = new Painter(); p.wait = true; p.home = at; c.save(); c.translate(i % 4 * 400, i / 4 * 400); c.scale(400 / 512f, 400 / 512f); p.page(c, r.pages.get(i), true); c.restore(); }
+        try (OutputStream out = new FileOutputStream(new File(shots, "moods-all.png"))) { all.compress(Bitmap.CompressFormat.PNG, 100, out); }
+    }
+
+    /** Every look that moves, a picture every second. */
+    @Test public void looksMove() throws Exception {
+        begin(); shots.mkdirs();
+        for (String n : new String[]{"reel", "launch", "words", "party", "steps"}) {
+            Reel r = new Reel(Art.json("templates/" + n + ".json"), home); int many = (int) (r.seconds() * 1.25), side = 200; Bitmap all = Bitmap.createBitmap(side * many, Math.round(side * r.height / r.width), Bitmap.Config.ARGB_8888); Canvas c = new Canvas(all);
+            try (Reel.Frames f = new Reel.Frames(r, side, all.getHeight(), false)) { for (int i = 0; i < many; i++) { f.draw(i * .8 + .7); c.drawBitmap(f.out, i * side, 0, null); } }
+            try (OutputStream out = new FileOutputStream(new File(shots, "look-" + n + ".png"))) { all.compress(Bitmap.CompressFormat.PNG, 100, out); }
+        }
     }
 
     @Test public void folders() throws Exception {
@@ -464,7 +548,7 @@ public class Screens {
         begin(); add(photo("coffee.png")); tap("Brush"); shot("brush");
         Doc.Layer l = layer(1); String src = l.src;
         dragPage(l.x + l.w * .15f, l.y + l.h * .28f, l.x + l.w * .24f, l.y + l.h * .12f); 
-        until("the healing", () -> !layer(1).src.equals(src)); settle(500); shot("healed");
+        until("the healing", 60, () -> !layer(1).src.equals(src)); settle(500); shot("healed");
     }
 
     static String read(File f) { try { return new String(Files.readAllBytes(f.toPath()), "UTF-8"); } catch (IOException e) { throw new UncheckedIOException(e); } }

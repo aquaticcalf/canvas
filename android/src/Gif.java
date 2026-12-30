@@ -131,29 +131,34 @@ final class Gif {
         }
         private void two(int v) throws IOException { out.write(v & 255); out.write(v >> 8 & 255); }
 
-        /** `wait` is in hundredths of a second. Only the part that changed is written. */
+        /** `wait` is in hundredths of a second. Only the dots that really changed are written, so grain in a video doesn't boil. */
         void frame(int[] px, int wait) throws IOException {
             boolean holes = false;
             for (int p : px) if (p >>> 24 < 128) { holes = true; break; }
-            int x0 = 0, y0 = 0, x1 = w, y1 = h;
+            int x0 = 0, y0 = 0, x1 = w, y1 = h; int[] now = px;
             // A picture with holes has to be drawn whole, because a GIF can't rub out a single dot.
-            boolean part = before != null && !holes;
-            if (part) {
-                x0 = w; y0 = h; x1 = 0; y1 = 0;
-                for (int y = 0; y < h; y++) for (int x = 0; x < w; x++) if (px[y * w + x] != before[y * w + x]) { x0 = Math.min(x0, x); x1 = Math.max(x1, x + 1); y0 = Math.min(y0, y); y1 = Math.max(y1, y + 1); }
+            if (before != null && !holes) {
+                x0 = w; y0 = h; x1 = 0; y1 = 0; now = new int[px.length];
+                for (int y = 0; y < h; y++) for (int x = 0; x < w; x++) {
+                    int i = y * w + x, p = px[i], q = before[i];
+                    if (Math.abs((p >> 16 & 255) - (q >> 16 & 255)) <= SAME && Math.abs((p >> 8 & 255) - (q >> 8 & 255)) <= SAME && Math.abs((p & 255) - (q & 255)) <= SAME) continue;
+                    now[i] = before[i] = p; x0 = Math.min(x0, x); x1 = Math.max(x1, x + 1); y0 = Math.min(y0, y); y1 = Math.max(y1, y + 1);
+                }
                 if (x1 <= x0) { x0 = y0 = 0; x1 = y1 = 1; }
             }
-            int fw = x1 - x0, fh = y1 - y0;
-            int[] colors = palette(px, x0, y0, fw, fh);
-            byte[] of = map(px, x0, y0, fw, fh, colors);
-            out.write(new byte[]{0x21, (byte) 0xf9, 4, (byte) ((holes ? 2 : 1) << 2 | (holes ? 1 : 0))}); two(wait); out.write(255); out.write(0);
+            boolean through = holes || before != null; int fw = x1 - x0, fh = y1 - y0;
+            int[] colors = palette(now, x0, y0, fw, fh);
+            byte[] of = map(now, x0, y0, fw, fh, colors);
+            out.write(new byte[]{0x21, (byte) 0xf9, 4, (byte) ((holes ? 2 : 1) << 2 | (through ? 1 : 0))}); two(wait); out.write(255); out.write(0);
             out.write(0x2c); two(x0); two(y0); two(fw); two(fh); out.write(0x87);
             byte[] table = new byte[768];
             for (int i = 0; i < 255; i++) { table[3 * i] = (byte) (colors[i] >> 16); table[3 * i + 1] = (byte) (colors[i] >> 8); table[3 * i + 2] = (byte) colors[i]; }
             out.write(table);
             pack(of);
-            before = holes ? null : px.clone();
+            if (holes) before = null; else if (before == null) before = px.clone();
         }
+        /** A colour that moved by less than this is left as it is. */
+        private static final int SAME = 5;
 
         /** The 255 colours that fit best: the biggest box of colours is cut in half until there are enough. */
         private int[] palette(int[] px, int x0, int y0, int fw, int fh) {
@@ -193,21 +198,28 @@ final class Gif {
 
         /** Dots of two colours stand in for the ones between. The pattern stays still, so nothing swims while it plays. */
         private byte[] map(int[] px, int x0, int y0, int fw, int fh, int[] colors) {
-            byte[] out = new byte[fw * fh]; short[] near = new short[32768]; Arrays.fill(near, (short) -1);
-            int[] dots = {0, 8, 2, 10, 12, 4, 14, 6, 3, 11, 1, 9, 15, 7, 13, 5};
+            byte[] out = new byte[fw * fh]; short[] near = NEAR; Arrays.fill(near, (short) -1);
             for (int y = 0; y < fh; y++) for (int x = 0; x < fw; x++) {
                 int p = px[(y0 + y) * w + x0 + x];
                 if (p >>> 24 < 128) { out[y * fw + x] = (byte) 255; continue; }
-                int d = dots[(y0 + y & 3) << 2 | x0 + x & 3] * 2 / 3 - 5;
-                int r = Math.max(0, Math.min(255, (p >> 16 & 255) + d)), g = Math.max(0, Math.min(255, (p >> 8 & 255) + d)), b = Math.max(0, Math.min(255, (p & 255) + d));
-                int k = r >> 3 << 10 | g >> 3 << 5 | b >> 3;
-                if (near[k] < 0) {
-                    int cr = r & 248 | 4, cg = g & 248 | 4, cb = b & 248 | 4, least = Integer.MAX_VALUE;
-                    for (int i = 0; i < 255; i++) { int e = cr - (colors[i] >> 16 & 255), f = cg - (colors[i] >> 8 & 255), q = cb - (colors[i] & 255), s = 3 * e * e + 4 * f * f + 2 * q * q; if (s < least) { least = s; near[k] = (short) i; } }
-                }
-                out[y * fw + x] = (byte) near[k];
+                int e = near(near, p >> 16 & 255, p >> 8 & 255, p & 255, colors), c = colors[e];
+                // How far off the closest colour is decides how much of the pattern shows. Flat areas stay clean.
+                int d = DOTS[(y0 + y & 7) << 3 | x0 + x & 7];
+                int r = push(p >> 16 & 255, c >> 16 & 255, d), g = push(p >> 8 & 255, c >> 8 & 255, d), b = push(p & 255, c & 255, d);
+                out[y * fw + x] = (byte) (r == (p >> 16 & 255) && g == (p >> 8 & 255) && b == (p & 255) ? e : near(near, r, g, b, colors));
             }
             return out;
+        }
+        private final short[] NEAR = new short[1 << 18];
+        private static final int[] DOTS = new int[64];
+        static { for (int y = 0; y < 8; y++) for (int x = 0; x < 8; x++) { int v = 0; for (int i = 0; i < 3; i++) { int a = x >> i & 1, b = y >> i & 1; v |= (a ^ b) << 5 - 2 * i | b << 4 - 2 * i; } DOTS[y << 3 | x] = v; } }
+        private static int push(int v, int c, int d) { return Math.max(0, Math.min(255, v + (v - c) * d / 32)); }
+        private static int near(short[] near, int r, int g, int b, int[] colors) {
+            int k = r >> 2 << 12 | g >> 2 << 6 | b >> 2;
+            if (near[k] >= 0) return near[k];
+            int cr = r & 252 | 2, cg = g & 252 | 2, cb = b & 252 | 2, least = Integer.MAX_VALUE, at = 0;
+            for (int i = 0; i < 255; i++) { int e = cr - (colors[i] >> 16 & 255), f = cg - (colors[i] >> 8 & 255), q = cb - (colors[i] & 255), s = 3 * e * e + 4 * f * f + 2 * q * q; if (s < least) { least = s; at = i; } }
+            near[k] = (short) at; return at;
         }
 
         private void pack(byte[] of) throws IOException {

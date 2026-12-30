@@ -7,10 +7,25 @@ import org.json.*;
 
 /** One page as the canvas sees it. Blood owns the document; this is the read-only copy that gets drawn. */
 final class Doc {
+    /** Captions take turns. While nothing plays only one of them is there: the chosen one, or else the first. */
+    boolean shows(Layer l, java.util.Collection<?> picked) {
+        if (!l.caption) return true; Layer one = null;
+        for (Layer x : layers) if (x.caption && !x.hidden) { if (picked != null && picked.contains(x.id)) return picked.contains(l.id); if (one == null || x.starts < one.starts) one = x; }
+        return one == null || one.id == l.id;
+    }
+
     static final class Layer {
         final JSONObject json;
         final long id, group;
-        final String kind, src, mask, shape, text, font, align, effect, blend, filter, path, pen, list, clip, enter, sway;
+        final String kind, src, mask, shape, text, font, align, effect, blend, filter, path, pen, list, clip, enter, sway, ramp, border, voice, depth, matte, matteHow;
+        final float soft, focus;
+        /** When each word of a caption is said, counted from when it appears. */
+        final float[] said; final boolean caption;
+        /** Stops of a path through the page: when, x, y, width, turn and how solid. */
+        final float[][] keys;
+        final int keyColor;
+        final float keyNear;
+        final boolean frozen;
         final float clipFrom, clipTo, speed, volume, starts, ends;
         float x, y, w, h, rot, cropX, cropY, cropW, cropH;
         final float opacity, radius, angle, strokeW, dash, spacing, leading, amount, curve;
@@ -34,6 +49,10 @@ final class Doc {
             clipFrom = f(o, "clip_from", 0); clipTo = Math.max(clipFrom + .05f, f(o, "clip_to", 0)); speed = Math.max(.1f, f(o, "speed", 1)); volume = f(o, "volume", 1); starts = f(o, "starts", 0); ends = f(o, "ends", 0);
             x = f(o, "x", 0); y = f(o, "y", 0); w = f(o, "w", 100); h = f(o, "h", 100); rot = f(o, "rot", 0); size = f(o, "size", 48);
             opacity = f(o, "opacity", 1);
+            ramp = o.optString("ramp"); border = o.optString("border"); voice = o.optString("voice"); frozen = o.optBoolean("frozen"); depth = o.optString("depth"); matte = o.optString("matte"); matteHow = matte.isEmpty() ? "" : o.optString("matte_how"); soft = f(o, "soft", 0); caption = !o.optString("caption").isEmpty(); focus = f(o, "focus", 1);
+            JSONArray words = o.optJSONArray("said"); said = new float[words == null ? 0 : words.length()]; for (int i = 0; i < said.length; i++) said[i] = (float) words.optDouble(i); keyColor = color(o, "key_color", 0); keyNear = f(o, "key_near", .4f);
+            JSONArray stops = o.optJSONArray("keys"); keys = new float[stops == null ? 0 : stops.length()][];
+            for (int i = 0; i < keys.length; i++) { JSONObject k = stops.optJSONObject(i); keys[i] = new float[]{f(k, "at", 0), f(k, "x", x), f(k, "y", y), f(k, "w", w), f(k, "rot", rot), f(k, "opacity", 1)}; }
             JSONObject crop = o.optJSONObject("crop");
             cropX = f(crop, "x", 0); cropY = f(crop, "y", 0); cropW = f(crop, "w", 1); cropH = f(crop, "h", 1);
             radius = f(o, "radius", 0); angle = f(o, "angle", 0); strokeW = f(o, "stroke_w", 0); dash = f(o, "dash", 0);
@@ -46,14 +65,22 @@ final class Doc {
             effectColor = color(o, "effect_color", 0xffff6a4d); shadowColor = color(o, "shadow_color", 0xff000000); outlineColor = color(o, "outline_color", 0xffffffff);
             duoA = color(o, "duo_a", 0); duoB = color(o, "duo_b", 0);
             fx = Fx.read(o.optJSONObject("fx"));
-            look = kind.equals("image") ? src + "|" + mask + "|" + Arrays.hashCode(fx) + "|" + filter + filterAmount + "|" + duoA + "," + duoB + (clip.isEmpty() ? "" : "|" + clip + clipFrom) : "";
+            look = kind.equals("image") ? src + "|" + mask + "|" + Arrays.hashCode(fx) + "|" + filter + filterAmount + "|" + duoA + "," + duoB + (keyColor == 0 ? "" : "|" + keyColor + "," + keyNear) + (clip.isEmpty() ? "" : "|" + clip + clipFrom) + (depth.isEmpty() || soft <= 0 ? "" : "|" + depth + soft + "," + focus) + (matteHow.isEmpty() ? "" : "|" + matte + matteHow) : "";
         }
 
         boolean image() { return kind.equals("image"); }
         /** A video or a moving GIF. */
         boolean moves() { return !clip.isEmpty() && !src.isEmpty(); }
         /** Whether it looks different at different moments. */
-        boolean alive() { return moves() || !enter.isEmpty() || !sway.isEmpty() || starts > 0 || ends > 0; }
+        boolean alive() { return moves() || !enter.isEmpty() || !sway.isEmpty() || starts > 0 || ends > 0 || keys.length > 0; }
+        /** Where the path is at a moment of the page. It leaves and arrives softly. */
+        static float[] pose(float[][] k, float t) {
+            if (t <= k[0][0] || k.length == 1) return k[0].clone();
+            int i = 0; while (i + 1 < k.length && k[i + 1][0] <= t) i++;
+            if (i + 1 >= k.length) return k[k.length - 1].clone();
+            float p = (t - k[i][0]) / Math.max(.001f, k[i + 1][0] - k[i][0]); p = p * p * (3 - 2 * p); float[] out = new float[6];
+            for (int j = 1; j < 6; j++) out[j] = k[i][j] + (k[i + 1][j] - k[i][j]) * p; out[0] = t; return out;
+        }
         boolean words() { return kind.equals("text"); }
 
         /** The same layer with one value changed, for showing a slider while it moves. */
@@ -62,7 +89,8 @@ final class Doc {
                 JSONObject o = new JSONObject(json.toString());
                 o.put("x", x).put("y", y).put("w", w).put("h", h).put("rot", rot).put("size", size);
                 int dot = key.indexOf('.');
-                if (dot < 0) o.put(key, value);
+                if (key.equals("path_at")) { if (keys.length > 0) { float[] q = pose(keys, ((Number) value).floatValue()); float k = q[3] / Math.max(1, w); o.put("x", q[1]).put("y", q[2]).put("w", q[3]).put("h", h * k).put("size", size * k).put("rot", q[4]).put("opacity", q[5]); } }
+                else if (dot < 0) o.put(key, value);
                 else {
                     JSONObject in = o.optJSONObject(key.substring(0, dot));
                     if (in == null) o.put(key.substring(0, dot), in = new JSONObject());

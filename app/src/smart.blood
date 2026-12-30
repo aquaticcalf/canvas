@@ -1,0 +1,414 @@
+namespace app
+
+// What the bigger models are asked for: captions, sharper photos, depth, and following something through a video.
+
+@derive(std.Json)
+struct Spoken { t: str = "", a: f64 = 0.0, b: f64 = 0.0 }
+
+/// How captions can look. The second name is what people read.
+const CAPS: [(str, str); 6] = [("pop", "Pop"), ("plate", "Plate"), ("loud", "Loud"), ("soft", "Soft"), ("note", "Note"), ("grow", "Build up")]
+
+/// The look of a caption on a page this wide. `stroke` is the color of the word that is being said, and nothing lights up without one.
+pub fn cap_look(key: str, w: f64) -> Layer {
+    let base = Layer { kind: "text", w: w * 0.86, caption: key.clone(), bold: true, stroke: 0, ..Layer {} }
+    match key {
+        "plate" => Layer { font: "figtree", size: w * 0.055, fill: 0xFFFFFFFF, stroke: 0xFFFFC145, effect: "plate", effect_color: 0xE60B1720, amount: 0.4, leading: 1.35, ..base }
+        "loud" => Layer { font: "anton", bold: false, upper: true, size: w * 0.095, fill: 0xFFFFFFFF, stroke: 0xFFFFC91F, effect: "outline", effect_color: 0xFF0B1720, amount: 0.4, leading: 1.1, ..base }
+        "soft" => Layer { font: "figtree", size: w * 0.055, fill: 0xFFFFFFFF, effect: "lift", amount: 0.6, leading: 1.3, ..base }
+        "note" => Layer { font: "caveat", size: w * 0.09, fill: 0xFF0B1720, stroke: 0xFFFF5A3C, effect: "marker", effect_color: 0xFFFFE08A, amount: 1.0, leading: 1.1, ..base }
+        "grow" => Layer { font: "gabarito", size: w * 0.075, fill: 0xFFFFFFFF, enter: "said", effect: "outline", effect_color: 0xFF0B1720, amount: 0.3, leading: 1.15, ..base }
+        _ => Layer { font: "gabarito", size: w * 0.072, fill: 0xFFFFFFFF, stroke: 0xFF4DE1C1, effect: "outline", effect_color: 0xFF0B1720, amount: 0.35, leading: 1.15, ..base }
+    }
+}
+
+pub fn Design.captions(d: Design) -> u64 {
+    let n: u64 = 0
+    for p in d.pages { for l in p.layers { if l.caption != "" { n += 1 } } }
+    n
+}
+
+/// The style the captions have now.
+pub fn Design.cap_style(d: Design) -> str {
+    for p in d.pages { for l in p.layers { if l.caption != "" { return l.caption.clone() } } }
+    "pop"
+}
+
+/// Words go into short lines that come and go with the voice.
+fn caption(mut s: State, about: str, said: Vec<Spoken>, mut cmds: native.Cmds<Msg>) {
+    let parts = about.split(":")
+    if parts.len() != 2 { return }
+    let id = std.num.parse_i64(parts[1]) catch { _ => return }
+    let from: f64 = 0.0
+    let at: f64 = 0.0
+    let speed: f64 = 1.0
+    let last = s.doc.long()
+    if parts[0] == "sound" {
+        let found = false
+        for x in s.doc.sounds { if x.id == id {
+            from = x.from
+            at = x.at
+            found = true
+        } }
+        if !found { return }
+    } else {
+        let .Some(i) = s.doc.pages[s.page].find(id) else { return }
+        let l = s.doc.pages[s.page].layers[i].clone()
+        from = l.clip_from
+        speed = l.speed
+        at = s.begins(s.page) + l.starts
+        last = s.begins(s.page) + s.doc.pages[s.page].long()
+    }
+    let words: Vec<Spoken> = []
+    for w in said {
+        let a = at + (w.a - from) / speed
+        if a < last - 0.05 { words.push(Spoken { t: w.t.clone(), a: std.num.max(a, 0.0), b: std.num.min(at + (w.b - from) / speed, last) }) }
+    }
+    if words.is_empty() {
+        s.say("Couldn't hear any words")
+        return
+    }
+    let style = s.doc.cap_style()
+    let y = s.doc.height * 0.8
+    for p in s.doc.pages { for l in p.layers { if l.caption != "" { y = l.y } } }
+    s.step_all()
+    let begin = words[0].a
+    let end = words[words.len() - 1].b
+    let start = 0.0
+    for p in 0..s.doc.pages.len() {
+        let stop = start + s.doc.pages[p].long()
+        // What was written here before makes room.
+        s.doc.pages[p].layers.retain { l => l.caption == "" || start + l.starts < begin - 0.05 || start + l.starts > end }
+        let i: u64 = 0
+        while i < words.len() {
+            if words[i].a < start || words[i].a >= stop {
+                i += 1
+                continue
+            }
+            let text = words[i].t.clone()
+            let first = words[i].a
+            let now: Vec<f64> = [0.0]
+            let k = i + 1
+            while k < words.len() && words[k].a < stop && text.len() + words[k].t.len() < 25 && words[k].a - words[k - 1].b < 0.6 {
+                let ends = text.ends_with(".") || text.ends_with("?") || text.ends_with("!")
+                if ends { break }
+                text = "$text ${words[k].t}"
+                now.push(words[k].a - first)
+                k += 1
+            }
+            let until = words[k - 1].b + 0.25
+            if k < words.len() && words[k].a < until + 0.4 { until = words[k].a }
+            let id = s.doc.pages[p].next_id()
+            let look = cap_look(style, s.doc.width)
+            s.doc.pages[p].layers.push(Layer { id, text: move text, said: move now, x: s.doc.width / 2.0, y, h: look.size * look.leading, starts: first - start, ends: if until >= stop - 0.02 { 0.0 } else { until - start }, ..look.clone() })
+            i = k
+        }
+        start = stop
+    }
+    s.picked = []
+    s.panel = .Captions
+    s.push_all(mut cmds)
+    cmds.haptic(.Success)
+    cmds.call("stage", "taste", "[0]")
+}
+
+fn captions(s: State, mut v: native.View<Msg>, look: Look) {
+    let now = s.doc.cap_style()
+    v.strip("caps", native.Style { padding_x: L, gap: S, height: tile_height(v.env) }, BARE) { mut v => {
+        for (key, label) in CAPS {
+            let l = cap_look(key, 340.0)
+            tile(mut v, "c-$key", label, now == key, NIGHT.fade(0.55), look, .CapStyle(key.clone())) { mut v => {
+                show(mut v, "art", "words", "Moo", std.json.encode(Layer { size: 24.0, ..l.clone() }), MILK, 0.0, native.Style { flex: 1.0 })
+            } }
+        }
+    } }
+    v.space("gap", native.Style { height: S })
+    v.strip("where", native.Style { padding_x: L, gap: S, height: PICKS }, BARE) { mut v => {
+        for (key, label) in [("top", "Top"), ("middle", "Middle"), ("bottom", "Bottom")] { chip(mut v, key, label, false, look, .CapAt(key.clone())) }
+        chip(mut v, "drop", "Remove all", false, look, .CapDrop)
+    } }
+    v.strip("said", native.Style { padding_x: L, gap: S, height: PICKS }, BARE) { mut v => {
+        for l in s.doc.pages[s.page].layers { if l.caption != "" { chip(mut v, "x${l.id}", l.text, s.picked.contains(l.id), look, .CapPick(l.id)) } }
+    } }
+}
+
+/// What the depth of a photo can do.
+fn depth(l: Layer, mut v: native.View<Msg>, look: Look) {
+    room(mut v) { mut v => {
+        flip(mut v, "soft", "Blur the background", "", l.depth != "" && l.soft > 0.0, look, .Deep("soft"))
+        if l.depth != "" && l.soft > 0.0 {
+            slide(mut v, "soft", "How blurry", l.soft, 0.05, 1.0, 0.5, 100.0, "", look)
+            slide(mut v, "focus", "What stays sharp, far to near", l.focus, 0.0, 1.0, 1.0, 100.0, "", look)
+        }
+        flip(mut v, "deep", "Move in 3D", "", l.depth != "" && l.sway == "deep", look, .Deep("deep"))
+    } }
+}
+
+const HOWS: [(str, str, str); 7] = [("", "Off", "x"), ("cut", "Cut out", "scissors"), ("hide", "Hide face", "grid-2x2"), ("blur", "Blur the rest", "blend"), ("color", "Rest in grey", "half"), ("glow", "Glowing edge", "sparkles"), ("dark", "Spotlight", "circle-dot")]
+
+/// Something in a video that is followed from frame to frame.
+fn someone(s: State, l: Layer, mut v: native.View<Msg>, look: Look) {
+    if l.matte != "" {
+        v.strip("hows", native.Style { padding_x: L, gap: S, height: tile_height(v.env) }, BARE) { mut v => {
+            for (key, label, name) in HOWS { tile(mut v, "h-$key", label, l.matte_how == key, look.well, look, .MatteHow(key.clone())) { mut v => {
+                v.col("mid", native.Style { flex: 1.0, align: .Center, justify: .Center }) { mut v => icon(mut v, "icon", name, 26.0, if l.matte_how == key { look.act } else { look.ink }) }
+            } } }
+        } }
+        v.row("more", native.Style { padding_x: L, gap: S, padding_top: S }) { mut v => {
+            button(mut v, "tag", "tag", "Name tag", .Main, look, .MatteTag)
+            button(mut v, "again", "mouse-pointer-click", "Someone else", .Quiet, look, .MatteOff)
+        } }
+        return
+    }
+    let found = s.lift.state == "found"
+    let wait = s.lift.state == "looking" || s.lift.state == "thinking"
+    v.row("says", native.Style { padding_x: L, gap: S, height: XL, align: .Center }) { mut v => {
+        if wait { v.spinner("spin", look.act) }
+        fill(mut v, "text", if found { "Tap more to add to it" } else if s.lift.state == "failed" { "That didn't work on this video" } else if wait { "Looking closely" } else { "Tap a person or thing in the video" }, .Label, look.soft)
+    } }
+    v.space("gap", native.Style { height: S })
+    v.strip("how", native.Style { padding_x: L, gap: S, height: PICKS }, BARE) { mut v => {
+        for i in 0..s.lift.sizes { chip(mut v, "s$i", if i == 0 { "Small" } else if i == s.lift.sizes - 1 { "Whole" } else { "Medium" }, s.lift.size == i, look, .LiftDo("size", i)) }
+        if found { chip(mut v, "clear", "Start over", false, look, .LiftDo("clear", 0)) }
+    } }
+    v.row("go", native.Style { padding_x: L, gap: S }) { mut v => {
+        button(mut v, "follow", "scan-face", "Follow through the video", if found { .Main } else { .Off }, look, if found { .Follow } else { .Toast("Tap something in the video first") })
+    } }
+}
+
+@derive(std.Json)
+struct Followed { matte: str = "", at: Vec<Vec<f64>> = [] }
+
+/// The photo in front, once more and cut out, so that what is put between is behind the subject.
+/// Who is in front, and how far down the words are best half hidden by them.
+@derive(std.Json)
+struct Front { mask: str = "", y: f64 = 0.0 }
+
+fn behind(mut s: State, id: i64, mask: str, down: f64, mut cmds: native.Cmds<Msg>) {
+    let .Some(i) = s.doc.pages[s.page].find(id) else { return }
+    s.step()
+    let l = s.doc.pages[s.page].layers[i].clone()
+    let group = if l.group != 0 { l.group } else { s.doc.pages[s.page].next_group() }
+    let next = s.doc.pages[s.page].next_id()
+    s.doc.pages[s.page].layers[i].group = group
+    let size = l.w * 0.4
+    // White can't be read where the words stick out of the photo.
+    let out = l.h * down < size * 0.5
+    let text = Layer { id: next, kind: "text", text: "HELLO", font: "anton", x: l.x, y: l.y + l.h * (down - 0.5), w: l.w * 0.96, h: size * 1.1, size, leading: 1.1, fill: if out { 0xFF0B1720 } else { 0xFFFFFFFF }, ..Layer {} }
+    let front = Layer { id: next + 1, name: "In front", group, mask: mask.clone(), shadow: false, border: "", ..l.clone() }
+    s.doc.pages[s.page].layers.insert(i + 1, move text) catch { _ => return }
+    s.doc.pages[s.page].layers.insert(i + 2, move front) catch { _ => return }
+    s.picked = [next]
+    s.panel = .None
+    s.push(mut cmds)
+    cmds.haptic(.Success)
+    s.say("Double tap the words to change them")
+}
+
+priv fn State.deepen(mut s: State, id: i64, what: str, mut cmds: native.Cmds<Msg>) {
+    let .Some(i) = s.doc.pages[s.page].find(id) else { return }
+    if what == "soft" { s.doc.pages[s.page].layers[i].soft = if s.doc.pages[s.page].layers[i].soft > 0.0 { 0.0 } else { 0.5 } }
+    else { s.doc.pages[s.page].layers[i].sway = if s.doc.pages[s.page].layers[i].sway == "deep" { "" } else { "deep" } }
+    let moves = s.doc.pages[s.page].layers[i].sway == "deep" && what == "deep"
+    s.push(mut cmds)
+    cmds.haptic(.Select)
+    if moves { cmds.call("stage", "taste", "[0]") }
+}
+
+fn smart_answer(mut s: State, ask: Ask, body: str, mut cmds: native.Cmds<Msg>) {
+    match ask.method {
+        "ideas" => { s.ideas = std.json.decode<Vec<Idea>>(body) catch { _ => [] } }
+        "idea_save" => {
+            if ask.about == "new" && s.idea.id == "" { s.idea.id = body.clone() }
+            s.ask("ideas", "[]", "")
+        }
+        "idea_drop" => s.ask("ideas", "[]", "")
+        "film" => {
+            s.filming = true
+            s.lens = "off"
+            s.panel = .None
+        }
+        "filmed" => take_in(mut s, std.json.decode<Photo>(body) catch { _ => return }, mut cmds)
+        "captions" => caption(mut s, ask.about, std.json.decode<Vec<Spoken>>(body) catch { _ => return }, mut cmds)
+        "clean" => {
+            let parts = ask.about.split(":")
+            if parts.len() != 2 { return }
+            let id = std.num.parse_i64(parts[1]) catch { _ => return }
+            s.step_all()
+            if parts[0] == "sound" { for x in mut s.doc.sounds { if x.id == id { x.voice = "clean" } } }
+            else if s.doc.pages[s.page].find(id) is .Some(i) { s.doc.pages[s.page].layers[i].voice = "clean" }
+            s.push_all(mut cmds)
+            cmds.haptic(.Success)
+            s.say("Only the voice is left")
+        }
+        "sharpen" => {
+            let id = std.num.parse_i64(ask.about) catch { _ => 0 }
+            if s.doc.pages[s.page].find(id) is .Some(i) {
+                s.step()
+                s.doc.pages[s.page].layers[i].src = body.clone()
+                s.push(mut cmds)
+                cmds.haptic(.Success)
+                s.say("Sharper now. Undo brings the old one back")
+            }
+        }
+        "depth" => {
+            let parts = ask.about.split(":")
+            if parts.len() != 2 { return }
+            let id = std.num.parse_i64(parts[0]) catch { _ => return }
+            if s.doc.pages[s.page].find(id) is .Some(i) {
+                s.step()
+                s.doc.pages[s.page].layers[i].depth = body.clone()
+                s.deepen(id, parts[1], mut cmds)
+            }
+        }
+        "behind" => {
+            let got = std.json.decode<Front>(body) catch { _ => return }
+            behind(mut s, std.num.parse_i64(ask.about) catch { _ => return }, got.mask, got.y, mut cmds)
+        }
+        "tones" => { s.tones = std.json.decode<Vec<i64>>(body) catch { _ => [] } }
+        "follow" => {
+            let got = std.json.decode<Followed>(body) catch { _ => return }
+            let id = std.num.parse_i64(ask.about) catch { _ => 0 }
+            if s.doc.pages[s.page].find(id) is .Some(i) {
+                s.step()
+                s.doc.pages[s.page].layers[i].matte = got.matte.clone()
+                s.doc.pages[s.page].layers[i].matte_how = "cut"
+                s.push(mut cmds)
+                cmds.haptic(.Success)
+                cmds.call("stage", "taste", "[${s.doc.pages[s.page].layers[i].starts}]")
+            }
+        }
+        "tag" => {
+            // Words that go along with whoever is followed.
+            let at = std.json.decode<Vec<Vec<f64>>>(body) catch { _ => return }
+            let id = std.num.parse_i64(ask.about) catch { _ => 0 }
+            let .Some(i) = s.doc.pages[s.page].find(id) else { return }
+            let l = s.doc.pages[s.page].layers[i].clone()
+            let keys: Vec<Key> = []
+            let size = s.doc.width * 0.05
+            let w = s.doc.width * 0.4
+            for p in at {
+                if p.len() != 3 { continue }
+                let x = ((p[1] - l.crop.x) / l.crop.w - 0.5) * l.w * (if l.flip_x { -1.0 } else { 1.0 })
+                let y = ((p[2] - l.crop.y) / l.crop.h - 0.5) * l.h
+                keys.push(Key { at: l.starts + (p[0] - l.clip_from) / l.speed, x: l.x + x, y: std.num.max(l.y + y - size, size), w })
+            }
+            if keys.is_empty() { return }
+            let first = keys[0].clone()
+            s.put(Layer { kind: "text", text: "This is Moo", font: "fredoka", bold: true, size, fill: 0xFFFFFFFF, effect: "plate", effect_color: 0xFF0B4DDB, w, h: size * 1.2, x: first.x, y: first.y, keys: move keys, ..Layer {} }, mut cmds)
+            s.step()
+            s.panel = .Write
+        }
+        _ => ()
+    }
+}
+
+fn smart_refused(mut s: State, ask: Ask, body: str) {
+    if body == "stopped" {
+        s.say("Stopped. Nothing changed")
+        return
+    }
+    match ask.method {
+        "captions" => s.say(if body == "silent" { "There's nothing to hear in it" } else { "Couldn't write down what's said" })
+        "clean" => s.say(if body == "silent" { "There's nothing to hear in it" } else { "Couldn't clean this sound" })
+        "sharpen" => s.say(if body == "big" { "This photo already has plenty of detail" } else { "Couldn't sharpen this photo" })
+        "depth" => s.say("Couldn't see how deep this photo is")
+        "behind" | "pack_from" => s.say(if body == "nothing" { "No clear subject found in this photo" } else { "Couldn't cut it out. Your photo hasn't changed" })
+        "follow" => s.say("Couldn't follow it through the video")
+        "film" => s.say(if body == "camera" { "Filming needs the camera. You can allow it in Android's settings" } else { "Couldn't open the camera" })
+        "filmed" => s.say("Couldn't add your film")
+        "story" => s.say("Couldn't start the video")
+        "idea_save" => s.say("Couldn't save your idea")
+        "idea_drop" => {
+            s.say("Couldn't delete it")
+            s.ask("ideas", "[]", "")
+        }
+        _ => ()
+    }
+}
+
+fn smart_msg(mut s: State, move msg: Msg, mut cmds: native.Cmds<Msg>) {
+    match move msg {
+        .Caption => {
+            if s.busy("captions") { return }
+            s.progress = 0.0
+            if s.panel is .Film {
+                let .Some(i) = s.sound() else { return }
+                let x = s.doc.sounds[i].clone()
+                s.ask("captions", "[${native.quoted(x.src)},${x.from},${x.to},\"\"]", "sound:${x.id}")
+            } else {
+                let l = s.layer()
+                if l.clip == "video" { s.ask("captions", "[${native.quoted(l.src)},${l.clip_from},${l.clip_to},${native.quoted(l.ramp)}]", "layer:${l.id}") }
+            }
+        }
+        .CapStyle(key) => {
+            s.step_all()
+            let w = s.doc.width
+            for p in mut s.doc.pages { for l in mut p.layers { if l.caption != "" {
+                let look = cap_look(key, w)
+                l = Layer { id: l.id, text: l.text.clone(), said: l.said.clone(), x: l.x, y: l.y, h: look.size * look.leading, starts: l.starts, ends: l.ends, ..look.clone() }
+            } } }
+            s.push_all(mut cmds)
+            cmds.haptic(.Select)
+            cmds.call("stage", "taste", "[0]")
+        }
+        .CapAt(where) => {
+            s.step_all()
+            let y = s.doc.height * (if where == "top" { 0.14 } else if where == "middle" { 0.5 } else { 0.8 })
+            for p in mut s.doc.pages { for l in mut p.layers { if l.caption != "" { l.y = y } } }
+            s.push_all(mut cmds)
+            cmds.haptic(.Select)
+        }
+        .CapPick(id) => {
+            on(mut s, .Pick([id]), mut cmds)
+            on(mut s, .Show(.Write), mut cmds)
+        }
+        .CapDrop => {
+            s.step_all()
+            for p in mut s.doc.pages { p.layers.retain { l => l.caption == "" } }
+            s.panel = .None
+            s.push_all(mut cmds)
+        }
+        .Clean(about, src) => { if !s.busy("clean") { s.ask("clean", "[${native.quoted(src)}]", about) } }
+        .Sharpen => {
+            if s.busy("sharpen") { return }
+            s.progress = 0.0
+            s.ask("sharpen", "[]", "${s.layer().id}")
+        }
+        .Deep(what) => {
+            let l = s.layer()
+            if l.depth == "" {
+                if !s.busy("depth") { s.ask("depth", "[]", "${l.id}:$what") }
+                return
+            }
+            s.step()
+            s.deepen(l.id, what, mut cmds)
+        }
+        .Behind => { if !s.busy("behind") { s.ask("behind", "[]", "${s.layer().id}") } }
+        .PackFrom => { if !s.busy("pack_from") { s.ask("pack_from", "[${native.quoted(s.doc.name)}]", "") } }
+        .Follow => {
+            if s.busy("follow") { return }
+            s.progress = 0.0
+            s.ask("follow", "[]", "${s.layer().id}")
+        }
+        .MatteHow(how) => {
+            s.step()
+            s.each { mut l => { l.matte_how = how.clone() } }
+            s.push(mut cmds)
+            cmds.haptic(.Select)
+            if how != "" { cmds.call("stage", "taste", "[${s.layer().starts}]") }
+        }
+        .MatteOff => {
+            s.step()
+            s.each { mut l => {
+                l.matte = ""
+                l.matte_how = ""
+            } }
+            s.push(mut cmds)
+        }
+        .MatteTag => {
+            let l = s.layer()
+            if l.matte != "" && !s.busy("tag") { s.ask("tag", "[${native.quoted(l.matte)}]", "${l.id}") }
+        }
+        other => idea_msg(mut s, move other, mut cmds)
+    }
+}

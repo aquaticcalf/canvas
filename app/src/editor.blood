@@ -6,7 +6,7 @@ priv fn mode(s: State) -> str {
     match s.panel {
         .Draw => "draw"
         .Crop => "crop"
-        .Magic | .Wipe => "magic"
+        .Magic | .Wipe | .Someone => "magic"
         .Brush => "brush"
         _ => "edit"
     }
@@ -18,7 +18,7 @@ fn editor(s: State, mut v: native.View<Msg>, look: Look) {
     let tall = if open { panel_height(s, v.env) } else { TOOLS + v.env.bottom }
     let ids = std.json.encode(s.picked)
     let pen = if s.panel is .Brush { s.brush.clone() } else { s.pen.clone() }
-    v.native("stage", "Stage", "{\"mode\":\"${mode(s)}\",\"picked\":$ids,\"pen\":\"$pen\",\"ink\":${s.ink},\"thick\":${s.real_thick()},\"above\":$top,\"below\":${tall + if open { 0.0 } else { TARGET + S }},\"backdrop\":${look.desk.argb},\"accent\":${look.act.argb}}", native.Style { flex: 1.0 }) { mut v => {
+    v.native("stage", "Stage", "{\"mode\":\"${mode(s)}\",\"picked\":$ids,\"pen\":\"$pen\",\"ink\":${s.ink},\"thick\":${s.real_thick()},\"above\":${top + if !open && noting(s) { ROW + S } else { 0.0 }},\"below\":${tall + if open { 0.0 } else { TARGET + S }},\"backdrop\":${look.desk.argb},\"accent\":${look.act.argb}}", native.Style { flex: 1.0 }) { mut v => {
         v.label("Page ${s.page + 1}")
         v.on_event("onPicked") { move e => .Pick(ids_of(e.body)) }
         v.on_event("onMoved") { move e => .Moved(e.body.clone()) }
@@ -52,12 +52,13 @@ fn editor(s: State, mut v: native.View<Msg>, look: Look) {
         } }
     } }
     if !open {
+        noted(s, mut v, top, look)
         pill(s, mut v, look)
         toolbar(s, mut v, look)
     } else {
         panel(s, mut v, look, tall)
     }
-    for what in ["cutout", "export", "auto", "sticker", "use", "sound"] {
+    for what in ["cutout", "export", "auto", "sticker", "use", "sound", "talk", "beats", "key", "captions", "clean", "sharpen", "depth", "behind", "pack_from", "follow", "filmed"] {
         if s.busy(what) {
             v.col("busy", native.Style { position: .Absolute, left: 0.0, right: 0.0, top: top + M, align: .Center }) { mut v => v.row("pill", native.Style { padding_left: L, padding_right: if films(s, what) { 0.0 } else { L }, gap: S, ..float_of(look) }) { mut v => {
                 v.spinner("spin", look.act)
@@ -69,15 +70,24 @@ fn editor(s: State, mut v: native.View<Msg>, look: Look) {
     }
 }
 
-priv fn films(s: State, what: str) -> bool { what == "sticker" || what == "export" && (s.format == "mp4" || s.format == "gif") }
+priv fn films(s: State, what: str) -> bool { what == "sticker" || what == "captions" || what == "sharpen" || what == "follow" || what == "export" && (s.format == "mp4" || s.format == "gif") }
 
 priv fn doing(s: State, what: str) -> str {
     let part = if s.progress > 0.0 { " ${std.num.min((s.progress * 100.0).to_i64(), 99)}%" } else { "" }
     match what {
         "cutout" => "Cutting out"
         "sticker" => "Making the sticker$part"
-        "use" | "sound" => "Adding it"
+        "use" | "sound" | "filmed" => "Adding it"
         "auto" => "Adjusting the photo"
+        "talk" => "Listening for pauses"
+        "beats" => "Finding the beat"
+        "key" => "Finding the color"
+        "captions" => "Writing down what's said$part"
+        "clean" => "Cleaning the voice"
+        "sharpen" => "Sharpening$part"
+        "depth" => "Seeing how deep it is"
+        "behind" | "pack_from" => "Cutting out"
+        "follow" => "Following$part"
         _ => if s.format == "mp4" { "Making the video$part" } else if s.format == "gif" { "Making the GIF$part" } else { "Saving the file" }
     }
 }
@@ -132,6 +142,7 @@ priv fn toolbar(s: State, mut v: native.View<Msg>, look: Look) {
                     tool(mut v, "elements", "shapes", "Elements", false, look, .Show(.Elements))
                     tool(mut v, "text", "type", "Text", false, look, .Show(.Text))
                     tool(mut v, "photos", "upload", "Uploads", false, look, .Show(.Photos))
+                    tool(mut v, "camera", "video", "Film", false, look, .Film)
                     tool(mut v, "draw", "pencil", "Draw", false, look, .Show(.Draw))
                     tool(mut v, "film", "clapperboard", "Timeline", false, look, .Show(.Film))
                     tool(mut v, "music", "music", "Music", false, look, .Show(.Music))
@@ -144,21 +155,29 @@ priv fn toolbar(s: State, mut v: native.View<Msg>, look: Look) {
                     tool(mut v, "replace", "replace", "Replace", false, look, .Replace)
                     if l.clip != "" {
                         tool(mut v, "clip", "scissors-line-dashed", if l.clip == "video" { "Trim & sound" } else { "Trim" }, false, look, .Show(.Clip))
-                        tool(mut v, "motion", "activity", "Animate", l.enter != "" || l.sway != "", look, .Show(.Motion))
+                        tool(mut v, "motion", "activity", "Animate", l.enter != "" || l.sway != "" || !l.keys.is_empty(), look, .Show(.Motion))
+                        if l.clip == "video" { tool(mut v, "captions", "captions", "Captions", false, look, .Caption) }
+                        if l.clip == "video" { tool(mut v, "someone", "scan-face", "Follow", l.matte != "", look, .Show(.Someone)) }
                     } else if l.src != "" {
                         tool(mut v, "cutout", "scissors", "Cut out", false, look, .Cutout)
                         tool(mut v, "magic", "wand-sparkles", "Lift", false, look, .Show(.Magic))
                         tool(mut v, "wipe", "eraser", "Magic eraser", false, look, .Show(.Wipe))
                         tool(mut v, "brush", "brush", "Brush", false, look, .Show(.Brush))
+                        tool(mut v, "depth", "aperture", "Depth", l.depth != "", look, .Show(.Depth))
+                        tool(mut v, "behind", "between-vertical-start", "Words behind", false, look, .Behind)
+                        tool(mut v, "sharpen", "focus", "Sharpen", false, look, .Sharpen)
+                        tool(mut v, "stickers", "sticker", "Sticker pack", false, look, .PackFrom)
                     }
+                    if l.src != "" { tool(mut v, "key", "paint-bucket", "Green screen", l.key_color != 0, look, .Show(.Key)) }
                     tool(mut v, "filters", "sparkles", "Filters", l.filter != "" || l.duo_b != 0, look, .Show(.Filters))
                     tool(mut v, "adjust", "sliders-horizontal", "Adjust", l.fx != Fx {}, look, .Show(.Adjust))
                     tool(mut v, "crop", "crop", "Crop", false, look, .Show(.Crop))
-                    tool(mut v, "outline", "frame", "Edges", l.outline_w > 0.0, look, .Show(.Outline))
+                    tool(mut v, "outline", "frame", "Edges", l.outline_w > 0.0 || l.border != "", look, .Show(.Outline))
                     after(l, mut v, look)
                 }
                 "text" => {
                     tool(mut v, "write", "text-cursor", "Edit", false, look, .Show(.Write))
+                    if l.caption != "" { tool(mut v, "captions", "captions", "All captions", false, look, .Show(.Captions)) }
                     tool(mut v, "font", "type", "Font", false, look, .Show(.Font))
                     tool(mut v, "color", "palette", "Color", false, look, .Aim("fill"))
                     tool(mut v, "style", "a-large-small", "Style", false, look, .Show(.Style))
@@ -183,7 +202,7 @@ priv fn toolbar(s: State, mut v: native.View<Msg>, look: Look) {
 }
 
 priv fn after(l: Layer, mut v: native.View<Msg>, look: Look) {
-    if l.clip == "" { tool(mut v, "motion", "activity", "Animate", l.enter != "" || l.sway != "" || l.starts > 0.0 || l.ends > 0.0, look, .Show(.Motion)) }
+    if l.clip == "" { tool(mut v, "motion", "activity", "Animate", l.enter != "" || l.sway != "" || l.starts > 0.0 || l.ends > 0.0 || !l.keys.is_empty(), look, .Show(.Motion)) }
     tool(mut v, "shadow", "box", "Shadow", l.shadow, look, .Show(.Shadow))
     tool(mut v, "opacity", "blend", "Opacity", l.opacity < 1.0 || l.blend != "", look, .Show(.Opacity))
     tool(mut v, "position", "move", "Position", false, look, .Show(.Position))

@@ -22,32 +22,103 @@ final class Brain {
         });
     }
 
-    private static void letGo() {
+    static void letGo() {
         for (OrtSession s : open.values()) try { s.close(); } catch (OrtException ignored) {}
         open.clear();
         seen = null;
     }
 
-    private static OrtSession model(String name) throws OrtException, IOException {
+    static OrtSession model(String name) throws OrtException, IOException {
         OrtSession s = open.get(name);
         if (s != null) return s;
         try (OrtSession.SessionOptions o = new OrtSession.SessionOptions()) {
             o.setIntraOpNumThreads(Math.max(1, Math.min(4, Runtime.getRuntime().availableProcessors() / 2)));
             o.setOptimizationLevel(OrtSession.SessionOptions.OptLevel.ALL_OPT);
             o.setMemoryPatternOptimization(true);
-            s = OrtEnvironment.getEnvironment().createSession(Art.bytes("models/" + name + ".onnx"), o);
+            if (name.equals("eraser")) o.addConfigEntry("session.disable_quant_qdq", "1");
+            s = OrtEnvironment.getEnvironment().createSession(Art.map("models/" + name + ".onnx"), o);
         }
         open.put(name, s);
         return s;
     }
 
-    private static FloatBuffer floats(int n) { return ByteBuffer.allocateDirect(n * 4).order(ByteOrder.nativeOrder()).asFloatBuffer(); }
+    /** Waits for something that needs a model, from any other thread. */
+    static <T> T wait(Callable<T> work) throws IOException {
+        FutureTask<T> f = new FutureTask<>(work); run(f);
+        try { return f.get(); } catch (InterruptedException e) { f.cancel(true); throw new IOException(e); } catch (ExecutionException e) { throw new IOException(e.getCause()); }
+    }
+
+    static FloatBuffer floats(int n) { return ByteBuffer.allocateDirect(n * 4).order(ByteOrder.nativeOrder()).asFloatBuffer(); }
 
     static int[] pixels(Bitmap b) {
         int[] px = new int[b.getWidth() * b.getHeight()];
         b.getPixels(px, 0, b.getWidth(), 0, 0, b.getWidth(), b.getHeight());
         return px;
     }
+
+    interface Told { void at(double part); }
+
+    /** Fills a hole with what was most likely behind it. It sees 512 dots at once, so it gets the hole and what is around it. */
+    static void fill(int[] px, int w, int h, boolean[] hole, OrtSession s) throws OrtException {
+        int x0 = w, y0 = h, x1 = -1, y1 = -1;
+        for (int y = 0; y < h; y++) for (int x = 0; x < w; x++) if (hole[y * w + x]) { x0 = Math.min(x0, x); x1 = Math.max(x1, x); y0 = Math.min(y0, y); y1 = Math.max(y1, y); }
+        if (x1 < 0) return;
+        final int n = 512; int side = Math.max(Math.min(n, Math.max(w, h)), Math.round(Math.max(x1 - x0, y1 - y0) * 2.2f));
+        int cw = Math.min(w, side), ch = Math.min(h, side), cx = Math.max(0, Math.min(w - cw, (x0 + x1 - cw) / 2)), cy = Math.max(0, Math.min(h - ch, (y0 + y1 - ch) / 2));
+        FloatBuffer in = floats(3 * n * n), mask = floats(n * n); float kx = cw / (float) n, ky = ch / (float) n; float[] m = new float[n * n];
+        for (int q = 0; q < 3; q++) for (int y = 0; y < n; y++) for (int x = 0; x < n; x++) {
+            int ax = (int) (x * kx), ay = (int) (y * ky), bx = Math.max(ax + 1, (int) Math.ceil((x + 1) * kx)), by = Math.max(ay + 1, (int) Math.ceil((y + 1) * ky)); float sum = 0; int c = 0;
+            for (int v = ay; v < by && v < ch; v++) for (int u = ax; u < bx && u < cw; u++) { int i = (cy + v) * w + cx + u; if (hole[i]) m[y * n + x] = 1; sum += px[i] >> (16 - 8 * q) & 255; c++; }
+            in.put(sum / Math.max(1, c) / 255);
+        }
+        mask.put(m); mask.rewind(); in.rewind(); OrtEnvironment env = OrtEnvironment.getEnvironment(); Map<String, OnnxTensor> feed = new HashMap<>();
+        try (OnnxTensor a = OnnxTensor.createTensor(env, in, new long[]{1, 3, n, n}); OnnxTensor b = OnnxTensor.createTensor(env, mask, new long[]{1, 1, n, n})) {
+            feed.put("image", a); feed.put("mask", b);
+            try (OrtSession.Result r = s.run(feed)) {
+                float[] out = new float[3 * n * n]; ((OnnxTensor) r.get(0)).getFloatBuffer().get(out);
+                for (int y = 0; y < ch; y++) for (int x = 0; x < cw; x++) {
+                    int i = (cy + y) * w + cx + x; if (!hole[i]) continue; int c = px[i] & 0xff000000;
+                    float fx = Math.max(0, Math.min(n - 1.001f, (x + .5f) / kx - .5f)), fy = Math.max(0, Math.min(n - 1.001f, (y + .5f) / ky - .5f)); int ax = (int) fx, ay = (int) fy; fx -= ax; fy -= ay;
+                    for (int q = 0; q < 3; q++) { int o = q * n * n + ay * n + ax; float v = (out[o] * (1 - fx) + out[o + 1] * fx) * (1 - fy) + (out[o + n] * (1 - fx) + out[o + n + 1] * fx) * fy; c |= Fx.clamp(v) << (16 - 8 * q); }
+                    px[i] = c;
+                }
+            }
+        }
+    }
+
+    /** Four times as many dots in each direction, with the edges drawn again. Done in squares, so that it needs little memory. Returns `times` as many. */
+    static int[] sharpen(int[] px, int w, int h, int times, OrtSession s, Told told, BooleanSupplier stop) throws OrtException {
+        final int side = 160, over = 10; int[] out = new int[w * times * h * times]; int across = (w + side - 1) / side, down = (h + side - 1) / side, done = 0; OrtEnvironment env = OrtEnvironment.getEnvironment(); String name = s.getInputNames().iterator().next();
+        for (int ty = 0; ty < down; ty++) for (int tx = 0; tx < across; tx++) {
+            if (stop.getAsBoolean()) return null;
+            int x0 = Math.max(0, tx * side - over), y0 = Math.max(0, ty * side - over), x1 = Math.min(w, (tx + 1) * side + over), y1 = Math.min(h, (ty + 1) * side + over), tw = x1 - x0, th = y1 - y0; FloatBuffer in = floats(3 * tw * th);
+            for (int q = 16; q >= 0; q -= 8) for (int y = y0; y < y1; y++) for (int x = x0; x < x1; x++) in.put((px[y * w + x] >> q & 255) / 255f);
+            in.rewind();
+            try (OnnxTensor t = OnnxTensor.createTensor(env, in, new long[]{1, 3, th, tw}); OrtSession.Result r = s.run(Collections.singletonMap(name, t))) {
+                FloatBuffer got = ((OnnxTensor) r.get(0)).getFloatBuffer(); int gw = tw * 4, all = gw * th * 4, k = 4 / times;
+                for (int y = ty * side * times; y < Math.min(h, (ty + 1) * side) * times; y++) for (int x = tx * side * times; x < Math.min(w, (tx + 1) * side) * times; x++) {
+                    int c = px[y / times * w + x / times] & 0xff000000, at = (y - y0 * times) * k * gw + (x - x0 * times) * k;
+                    for (int q = 0; q < 3; q++) { float v = 0; for (int a = 0; a < k; a++) for (int b = 0; b < k; b++) v += got.get(q * all + at + a * gw + b); c |= Fx.clamp(v / (k * k) * 255) << (16 - 8 * q); }
+                    out[y * w * times + x] = c;
+                }
+            }
+            told.at(++done / (double) (across * down));
+        }
+        return out;
+    }
+
+    /** How near everything in a photo is, from 0 far away to 1 right here. */
+    static float[] depth(Bitmap photo) throws OrtException, IOException {
+        int w = photo.getWidth(), h = photo.getHeight(); float k = 518f / Math.max(w, h); int nw = Math.max(1, Math.round(w * k / 14)) * 14, nh = Math.max(1, Math.round(h * k / 14)) * 14; int[] px = pixels(Bitmap.createScaledBitmap(photo, nw, nh, true)); FloatBuffer in = floats(3 * nw * nh);
+        float[] mean = {.485f, .456f, .406f}, dev = {.229f, .224f, .225f}; for (int q = 0; q < 3; q++) for (int c : px) in.put(((c >> (16 - 8 * q) & 255) / 255f - mean[q]) / dev[q]); in.rewind();
+        float[] v = new float[nw * nh]; try (OnnxTensor t = OnnxTensor.createTensor(OrtEnvironment.getEnvironment(), in, new long[]{1, 3, nh, nw}); OrtSession.Result r = model("depth").run(Collections.singletonMap("pixel_values", t))) { ((OnnxTensor) r.get(0)).getFloatBuffer().get(v); }
+        // One stray dot shouldn't decide what far means.
+        float[] order = v.clone(); Arrays.sort(order); float lo = order[order.length / 100], hi = order[order.length - 1 - order.length / 100]; for (int i = 0; i < v.length; i++) v[i] = Math.max(0, Math.min(1, (v[i] - lo) / Math.max(1e-5f, hi - lo)));
+        return refine(photo, scale(v, nw, nh, w, h), false);
+    }
+
+    /** Someone who is followed through a video. The parts of the model are let go right after, because they are big. */
+    static Follow follow() throws OrtException, IOException { return new Follow(model("follow-eyes"), model("follow-hand"), model("follow-recall"), model("follow-store"), Art.map("models/follow.bin")); }
 
     /** Finds what the photo is about. Returns how much of each pixel to keep, from 0 to 1. */
     static float[] subject(Bitmap photo) throws OrtException, IOException {
@@ -191,7 +262,8 @@ final class Brain {
     }
 
     /** A guided filter pulls the soft edge of a mask onto the real edges in the photo. */
-    static float[] refine(Bitmap photo, float[] p) {
+    static float[] refine(Bitmap photo, float[] p) { return refine(photo, p, true); }
+    private static float[] refine(Bitmap photo, float[] p, boolean crisp) {
         int w = photo.getWidth(), h = photo.getHeight(), n = w * h, r = Math.max(2, Math.max(w, h) / 160);
         int[] px = pixels(photo);
         float[] g = new float[n], gp = new float[n], gg = new float[n];
@@ -200,7 +272,7 @@ final class Brain {
         Fx.box(g, mg, w, h, r); Fx.box(p, mp, w, h, r); Fx.box(gp, gp, w, h, r); Fx.box(gg, gg, w, h, r);
         for (int i = 0; i < n; i++) { a[i] = (gp[i] - mg[i] * mp[i]) / (gg[i] - mg[i] * mg[i] + 2e-4f); b[i] = mp[i] - a[i] * mg[i]; }
         Fx.box(a, a, w, h, r); Fx.box(b, b, w, h, r);
-        for (int i = 0; i < n; i++) { float v = a[i] * g[i] + b[i]; p[i] = Math.max(0, Math.min(1, (v - .12f) / .76f)); }
+        for (int i = 0; i < n; i++) { float v = a[i] * g[i] + b[i]; p[i] = Math.max(0, Math.min(1, crisp ? (v - .12f) / .76f : v)); }
         return p;
     }
 

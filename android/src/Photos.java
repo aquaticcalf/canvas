@@ -56,12 +56,15 @@ final class Photos {
         Bitmap raw = l.moves() ? Clip.still(of, l.clip, l.clipFrom, side) : decode(of, side);
         float[] fx = Fx.mix(l.fx, l.filter, l.filterAmount);
         boolean duo = l.duoA != 0 || l.duoB != 0;
-        if (Fx.plain(fx) && !duo && l.mask.isEmpty()) return raw;
+        if (Fx.plain(fx) && !duo && l.mask.isEmpty() && l.keyColor == 0 && (l.depth.isEmpty() || l.soft <= 0) && l.matteHow.isEmpty()) return raw;
         int w = raw.getWidth(), h = raw.getHeight();
         int[] px = new int[w * h];
         raw.getPixels(px, 0, w, 0, 0, w, h);
         raw.recycle();
+        Fx.key(px, h, l.keyColor, l.keyNear);
         if (!Fx.plain(fx) || duo) Fx.apply(px, w, h, fx, l.duoA, l.duoB);
+        if (!l.depth.isEmpty() && l.soft > 0) try { Depth.soften(px, w, h, decodeMask(new File(at, l.depth), w, h), l.soft, l.focus); } catch (IOException e) { android.util.Log.w("Canvas", "No depth", e); }
+        if (!l.matteHow.isEmpty()) try { Matte.read(new File(at, l.matte)).wear(px, w, h, l.matteHow, l.clipFrom); } catch (IOException e) { android.util.Log.w("Canvas", "Nobody to follow", e); }
         if (!l.mask.isEmpty()) mask(px, w, h, decodeMask(new File(at, l.mask), w, h));
         return Bitmap.createBitmap(px, w, h, Bitmap.Config.ARGB_8888);
     }

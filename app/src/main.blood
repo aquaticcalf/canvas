@@ -15,6 +15,8 @@ pub fn draw(s: State, mut v: native.View<Msg>) {
             .Uploads => uploads(s, mut v, look)
             .Brand => brand(s, mut v, look)
             .Editor => editor(s, mut v, look)
+            .Ideas => ideas(s, mut v, look)
+            .Idea => idea(s, mut v, look)
         }
         if s.sizing { size_sheet(s, mut v, look) }
         if s.menu != "" { menu_sheet(s, mut v, look) }
@@ -26,6 +28,7 @@ pub fn draw(s: State, mut v: native.View<Msg>) {
         if s.bin != "" { bin_sheet(s, mut v, look) }
         if !s.erasing.is_empty() { erase_sheet(s, mut v, look) }
         if s.offering { offer_sheet(s, mut v, look) }
+        if s.filming { studio(s, mut v) }
         if s.toast != "" { toast(s, mut v) }
     } } }
     for a in s.asks {
@@ -33,7 +36,7 @@ pub fn draw(s: State, mut v: native.View<Msg>) {
         v.call("ask-$id", "store", a.method, a.args) { move r => .Answer(id, r.ok, r.body.clone()) }
     }
     if s.hearing != "" && s.place is .Uploads { for p in s.uploads { if p.src == s.hearing { v.after("heard-${p.src}", p.long.to_f32() * 1000.0, .Heard) } } }
-    if s.toast != "" { v.after("quiet-${s.toast_turn}", 3200.0, .Quiet(s.toast_turn)) }
+    if s.toast != "" { v.after("quiet-${s.toast_turn}", if s.toast.len > 90 { 12000.0 } else { 3200.0 }, .Quiet(s.toast_turn)) }
 }
 
 priv fn toast(s: State, mut v: native.View<Msg>) {
@@ -41,6 +44,7 @@ priv fn toast(s: State, mut v: native.View<Msg>) {
     v.col("toast", native.Style { position: .Absolute, left: L, right: L, bottom: std.num.max(v.env.bottom, v.env.keyboard) + 80.0 + if s.place is .Editor { ROW } else { 0.0 }, align: .Center, move_y: y }) { mut v => {
         v.row("pill", native.Style { background: NIGHT, border_width: 1.0, border_color: MILK.fade(0.14), radius: R_CONTROL, padding_x: L, min_height: TARGET, gap: L, align: .Center }) { mut v => {
             v.text("text", s.toast, native.Style { shrink: 1.0, padding_y: M, ..words(mut v, .Body, MILK) })
+            if s.toast == "Idea deleted" { v.button("undo", "Undo", .IdeaBack, native.Style { height: TARGET, press_opacity: 0.5, ..words(mut v, .Strong, TAG) }) }
             if s.trashed != "" && s.toast == "Moved to trash" { v.button("undo", "Undo", .Restore, native.Style { height: TARGET, press_opacity: 0.5, ..words(mut v, .Strong, TAG) }) }
         } }
     } }

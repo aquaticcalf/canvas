@@ -145,11 +145,14 @@ final class Library {
         JSONArray fonts = new JSONArray(), logos = new JSONArray();
         for (File f : files(new File(at, "fonts"))) if (f.getName().matches("(?i).*\\.(ttf|otf)")) fonts.put(new JSONObject().put("key", "own/" + f.getName()).put("name", f.getName().replaceAll("\\.[^.]*$", "").replace('_', ' ')));
         for (File f : files(new File(at, "logos"))) { JSONObject one = tell(f, f.getPath()); if (one != null) logos.put(one); }
-        return new JSONObject().put("colors", o.optJSONArray("colors") == null ? new JSONArray() : o.optJSONArray("colors")).put("fonts", fonts).put("logos", logos);
+        return new JSONObject().put("colors", o.optJSONArray("colors") == null ? new JSONArray() : o.optJSONArray("colors")).put("fonts", fonts).put("logos", logos).put("styles", o.optJSONArray("styles") == null ? new JSONArray() : o.optJSONArray("styles"));
     }
-    static void colors(Context c, JSONArray list) throws IOException, JSONException {
+    static void colors(Context c, JSONArray list) throws IOException, JSONException { keep(c, "colors", list); }
+    /** Changes one part of the brand and leaves the rest as it is. */
+    static void keep(Context c, String key, JSONArray list) throws IOException, JSONException {
         File at = brand(c), next = new File(at, "brand.json.new"); at.mkdirs();
-        Files.write(next.toPath(), new JSONObject().put("colors", list).toString().getBytes(StandardCharsets.UTF_8));
+        JSONObject o = new JSONObject(); File is = new File(at, "brand.json"); if (is.exists()) try { o = new JSONObject(new String(Files.readAllBytes(is.toPath()), StandardCharsets.UTF_8)); } catch (JSONException e) { /* It was broken, so it is written anew. */ }
+        Files.write(next.toPath(), o.put(key, list).toString().getBytes(StandardCharsets.UTF_8));
         if (!next.renameTo(new File(at, "brand.json"))) throw new IOException("Could not write " + at);
     }
     static void font(Context c, Uri u) throws IOException {

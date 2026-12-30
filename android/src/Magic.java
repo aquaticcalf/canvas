@@ -34,7 +34,7 @@ final class Magic {
     private Bitmap photo(Doc.Layer l) throws java.io.IOException {
         String key = Photos.folder.getPath() + "|raw|" + l.src;
         Bitmap b = Photos.peek(key);
-        return b != null ? b : Photos.decode(Photos.file(l.src), Photos.SCREEN);
+        return l.moves() ? Clip.still(Photos.file(l.src), l.clip, l.clipFrom, Photos.SCREEN) : b != null ? b : Photos.decode(Photos.file(l.src), Photos.SCREEN);
     }
 
     void start(Doc.Layer l) {
@@ -46,7 +46,7 @@ final class Magic {
         Brain.run(() -> {
             try {
                 if (mine != turn) return;
-                Brain.look(Photos.folder.getPath() + l.src, photo(l));
+                Brain.look(Photos.folder.getPath() + l.src + l.clipFrom, photo(l));
                 main.post(() -> { if (mine == turn) say("ready"); });
             } catch (Throwable e) { trouble(mine, e); }
         });
@@ -106,7 +106,14 @@ final class Magic {
         return best;
     }
 
-    void everything() {
+    private static boolean ground(Brain.Found f) {
+        int n = 0, top = 0, bottom = 0, left = 0, right = 0; for (float v : f.logits) if (v > 0) n++;
+        for (int x = 0; x < f.w; x++) { if (f.logits[x] > 0) top++; if (f.logits[(f.h - 1) * f.w + x] > 0) bottom++; } for (int y = 0; y < f.h; y++) { if (f.logits[y * f.w] > 0) left++; if (f.logits[y * f.w + f.w - 1] > 0) right++; }
+        int sides = (top > f.w / 10 ? 1 : 0) + (bottom > f.w / 10 ? 1 : 0) + (left > f.h / 10 ? 1 : 0) + (right > f.h / 10 ? 1 : 0); return n > f.w * f.h * .55f || sides > 2;
+    }
+    void everything() { everything(false); }
+    /** Finds all the pieces. For a boom they fly out of the photo right away. */
+    void everything(boolean boom) {
         if (layer == null) return;
         int mine = ++turn;
         points.clear(); on.clear(); all = true; veil = null; found = Collections.emptyList();
@@ -117,9 +124,11 @@ final class Magic {
                 main.post(() -> {
                     if (mine != turn) return;
                     found = got;
-                    for (int i = 0; i < Math.min(4, got.size()); i++) on.add(i);
+                    // What reaches three sides or most of the photo is the background, and that stays where it is.
+                    for (int i = 0; i < got.size() && on.size() < (boom ? 6 : 4); i++) if (!boom || !ground(got.get(i))) on.add(i);
+                    if (on.isEmpty() && !got.isEmpty()) on.add(0);
                     if (got.isEmpty()) all = false;
-                    veil(); say(got.isEmpty() ? "ready" : "found");
+                    veil(); if (boom && !got.isEmpty()) { bang = true; lift(true); } else say(got.isEmpty() ? "ready" : "found");
                 });
             } catch (Throwable e) { trouble(mine, e); }
         });
@@ -187,8 +196,18 @@ final class Magic {
 
     static String name(String kind, String end) { return "assets/" + kind + "-" + Long.toString(System.currentTimeMillis(), 36) + Integer.toString((int) (Math.random() * 1296), 36) + end; }
 
+    /** A few dots well inside of what was found, and some of what was said not to be part of it. */
+    List<float[]> inside() {
+        List<float[]> out = new ArrayList<>(); if (found.isEmpty()) return out; Brain.Found f = found.get(Math.min(size, found.size() - 1)); float[] solid = new float[f.logits.length]; for (int i = 0; i < solid.length; i++) solid[i] = f.logits[i] > 0 ? 0 : 1; float[] deep = Photos.distance(solid, f.w, f.h);
+        for (int k = 0; k < 3; k++) { int best = -1; for (int i = 0; i < deep.length; i++) if (f.logits[i] > 0 && deep[i] < 1e6f && (best < 0 || deep[i] > deep[best])) best = i; if (best < 0 || deep[best] < 2) break; int x = best % f.w, y = best / f.w; out.add(new float[]{(x + .5f) / f.w, (y + .5f) / f.h, 1}); float far = deep[best] * 2.2f; for (int i = 0; i < deep.length; i++) if (Math.hypot(i % f.w - x, i / f.w - y) < far) deep[i] = 0; }
+        if (out.isEmpty()) for (float[] p : points) if (p[2] > 0) out.add(p);
+        for (float[] p : points) if (p[2] <= 0) out.add(p); return out;
+    }
+
+    private boolean bang;
     /** Lifts everything chosen into layers of its own and fills in the photo behind it. */
     void lift(boolean fill) {
+        boolean boom = bang; bang = false;
         Doc.Layer l = layer;
         List<Brain.Found> take = new ArrayList<>();
         if (all) for (int i : on) take.add(found.get(i)); else if (!found.isEmpty()) take.add(found.get(size));
@@ -224,7 +243,7 @@ final class Magic {
                         .put("w", cw / l.cropW * l.w).put("h", ch / l.cropH * l.h).put("crop", new JSONObject().put("x", cx).put("y", cy).put("w", cw).put("h", ch)));
                 }
                 String behind = fill && pieces.length() > 0 ? heal(home, l, photo, grow(hole, w, h, Math.max(3, Math.max(w, h) / 130))) : l.src;
-                main.post(() -> { if (mine == turn) stage.send.send("topLifted", "id", (double) l.id, "src", behind, "pieces", pieces); });
+                main.post(() -> { if (mine == turn) stage.send.send("topLifted", "id", (double) l.id, "src", behind, "pieces", pieces, "boom", boom); });
             } catch (Throwable e) { trouble(mine, e); }
         });
     }
@@ -266,7 +285,11 @@ final class Magic {
     static String heal(File home, Doc.Layer l, Bitmap photo, boolean[] hole) throws java.io.IOException {
         int w = photo.getWidth(), h = photo.getHeight();
         int[] px = Brain.pixels(photo);
-        Heal.fill(px, w, h, hole);
+        // Small things get painted over by a model that knows how the world goes on. Big ones look better with real texture from around them.
+        int x0 = w, y0 = h, x1 = 0, y1 = 0; for (int i = 0; i < hole.length; i++) if (hole[i]) { x0 = Math.min(x0, i % w); x1 = Math.max(x1, i % w); y0 = Math.min(y0, i / w); y1 = Math.max(y1, i / w); }
+        boolean small = Math.max(x1 - x0, y1 - y0) < .42f * Math.max(w, h);
+        if (small) try { Brain.fill(px, w, h, hole, Brain.model("eraser")); } catch (OutOfMemoryError | Exception e) { android.util.Log.w("Canvas", "The eraser had to do without its model", e); small = false; }
+        if (!small) Heal.fill(px, w, h, hole);
         boolean clear = photo.hasAlpha();
         String name = name("photo", clear ? ".png" : ".jpg");
         Store.picture(Bitmap.createBitmap(px, w, h, Bitmap.Config.ARGB_8888), clear ? Bitmap.CompressFormat.PNG : Bitmap.CompressFormat.JPEG, 94, new File(home, name));

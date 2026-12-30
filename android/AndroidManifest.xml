@@ -7,6 +7,8 @@
   <uses-permission android:name="android.permission.VIBRATE"/>
   <!-- Asked for when a voice-over starts. -->
   <uses-permission android:name="android.permission.RECORD_AUDIO"/>
+  <!-- Asked for when you film in the app. -->
+  <uses-permission android:name="android.permission.CAMERA"/>
   <uses-feature android:name="android.hardware.camera.any" android:required="false"/>
   <uses-feature android:name="android.hardware.microphone" android:required="false"/>
   <queries>

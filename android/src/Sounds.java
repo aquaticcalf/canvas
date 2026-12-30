@@ -43,6 +43,26 @@ final class Sounds {
         Photos.run(() -> { get(f); synchronized (ready) { busy.remove(k); } if (done != null) new android.os.Handler(android.os.Looper.getMainLooper()).post(done); });
     }
 
+    /** The sound as another voice. Without one it is the sound itself. */
+    static Pcm peek(File f, String voice) { if (voice.isEmpty()) return peek(f); synchronized (ready) { return ready.get(key(f) + voice); } }
+    static void prepare(File f, String voice, Runnable done) {
+        if (voice.isEmpty()) { prepare(f, done); return; }
+        String k = key(f) + voice;
+        synchronized (ready) { if (ready.containsKey(k) || silent.contains(k) || !busy.add(k)) return; }
+        Photos.run(() -> { get(f, voice); synchronized (ready) { busy.remove(k); } if (done != null) new android.os.Handler(android.os.Looper.getMainLooper()).post(done); });
+    }
+    static Pcm get(File f, String voice) {
+        Pcm plain = get(f); if (voice.isEmpty() || plain == null) return plain;
+        String k = key(f) + voice;
+        synchronized (ready) { Pcm p = ready.get(k); if (p != null) return p; }
+        try {
+            File at = new File(room, k + ".pcm");
+            if (!at.exists()) { room.mkdirs(); File next = new File(room, k + "." + Thread.currentThread().getId()); try { if (voice.equals("clean")) Brain.wait(() -> { Clean.voice(plain, Brain.model("clean"), next); return 0; }); else Beat.voice(plain, voice, next); if (!next.renameTo(at)) throw new IOException("Could not keep " + at); } finally { next.delete(); } }
+            Pcm made; try (FileChannel c = new RandomAccessFile(at, "r").getChannel()) { made = new Pcm(c.map(FileChannel.MapMode.READ_ONLY, 0, at.length()).order(ByteOrder.LITTLE_ENDIAN).asShortBuffer()); }
+            synchronized (ready) { ready.put(k, made); } return made;
+        } catch (IOException | RuntimeException e) { android.util.Log.w("Canvas", "No other voice for " + f, e); return plain; }
+    }
+
     /** The samples of a sound file or of a video. Null when there is nothing to hear. */
     static Pcm get(File f) {
         String k = key(f);
@@ -151,7 +171,20 @@ final class Sounds {
 
     /** One sound on the timeline. All times are in seconds. */
     static final class Track {
-        Pcm pcm; double at, end, from, to, speed = 1, fadeIn, fadeOut; float volume = 1; boolean again;
+        Pcm pcm; double at, end, from, to, speed = 1, fadeIn, fadeOut; float volume = 1; boolean again, talk, duck; float[] ramp, gain;
+    }
+
+    /** Music that was asked to gets out of the way while someone talks. */
+    static void duck(List<Track> all, double seconds) {
+        boolean any = false; for (Track t : all) any |= t.duck; if (!any) return;
+        int n = (int) (seconds * 100) + 2; float[] gain = new float[n]; Arrays.fill(gain, 1);
+        for (Track t : all) if (t.talk && t.pcm != null && !t.duck) {
+            double length = Math.max(.02, t.to - t.from);
+            for (int i = Math.max(0, (int) (t.at * 100)); i < Math.min(n, t.end * 100); i++) { double p = (i / 100.0 - t.at) * t.speed; if (p >= length) { if (!t.again) break; p %= length; } if (t.ramp != null) p = Beat.along(t.ramp, p / length) * length; int k = (int) ((t.from + p) * 100); if (k < t.pcm.peaks.length && t.pcm.peaks[k] * t.volume > 6) for (int j = Math.max(0, i - 12); j < Math.min(n, i + 35); j++) gain[j] = .22f; }
+        }
+        // It goes down quickly and comes back slowly.
+        for (int i = 1; i < n; i++) gain[i] = Math.min(gain[i], gain[i - 1] + .012f); for (int i = n - 2; i >= 0; i--) gain[i] = Math.min(gain[i], gain[i + 1] + .05f);
+        for (Track t : all) if (t.duck) t.gain = gain;
     }
 
     /** Adds everything that sounds from sample `start` on into `out`, left and right. */
@@ -165,9 +198,11 @@ final class Sounds {
                 double since = i / (double) RATE - t.at, p = (i - t.at * RATE) * t.speed;
                 if (p < 0) p = 0;
                 if (p >= length) { if (!t.again) break; p %= length; }
+                if (t.ramp != null) p = Beat.along(t.ramp, p / length) * length;
                 p += first;
                 int k = (int) p; if (k >= last) continue;
                 float v = t.volume;
+                if (t.gain != null) { double g = i / (double) (RATE / 100); int j = (int) g; if (j + 1 < t.gain.length) v *= t.gain[j] + (t.gain[j + 1] - t.gain[j]) * (float) (g - j); }
                 if (t.fadeIn > 0 && since < t.fadeIn) v *= since / t.fadeIn;
                 double left = t.end - t.at - since; if (t.fadeOut > 0 && left < t.fadeOut) v *= left / t.fadeOut;
                 int o = (int) (i - start) * 2; float f = (float) (p - k);
@@ -198,11 +233,12 @@ final class Sounds {
                 if (!fed) {
                     int i = codec.dequeueInputBuffer(2000);
                     if (i >= 0) {
-                        int n = (int) Math.min(960, total - done);
+                        // Phones differ in how much they take at once.
+                        ShortBuffer b = codec.getInputBuffer(i).order(ByteOrder.nativeOrder()).asShortBuffer();
+                        int n = (int) Math.min(Math.min(960, b.capacity() / channels), total - done);
                         if (n <= 0) { codec.queueInputBuffer(i, 0, 0, done * 1_000_000 / RATE, MediaCodec.BUFFER_FLAG_END_OF_STREAM); fed = true; }
                         else {
                             mix(tracks, start + done, mixed, n);
-                            ShortBuffer b = codec.getInputBuffer(i).order(ByteOrder.nativeOrder()).asShortBuffer();
                             for (int j = 0; j < n; j++) { if (channels == 1) b.put(clip((mixed[2 * j] + mixed[2 * j + 1]) / 2)); else { b.put(clip(mixed[2 * j])); b.put(clip(mixed[2 * j + 1])); } }
                             codec.queueInputBuffer(i, 0, 2 * n * channels, done * 1_000_000 / RATE, 0); done += n;
                         }
@@ -212,13 +248,13 @@ final class Sounds {
                 if (i == MediaCodec.INFO_OUTPUT_FORMAT_CHANGED) out.format = codec.getOutputFormat();
                 if (i >= 0) {
                     until = System.nanoTime() + 20_000_000_000L;
-                    if (info.size > 0 && (info.flags & MediaCodec.BUFFER_FLAG_CODEC_CONFIG) == 0) { byte[] b = new byte[info.size]; ByteBuffer o = codec.getOutputBuffer(i); o.position(info.offset); o.get(b); out.parts.add(b); out.times.add(info.presentationTimeUs); }
+                    if (info.size > 0 && (info.flags & MediaCodec.BUFFER_FLAG_CODEC_CONFIG) == 0) { byte[] b = new byte[info.size]; ByteBuffer o = codec.getOutputBuffer(i); o.position(info.offset); o.get(b); out.parts.add(b); out.times.add(out.times.isEmpty() ? Math.max(0, info.presentationTimeUs) : Math.max(info.presentationTimeUs, out.times.get(out.times.size() - 1) + 1)); }
                     codec.releaseOutputBuffer(i, false);
                     if ((info.flags & MediaCodec.BUFFER_FLAG_END_OF_STREAM) != 0) return out;
                 }
                 if (System.nanoTime() > until) throw new IOException("Packing the sound takes too long");
             }
-        } catch (IllegalStateException e) { throw new IOException(e); }
+        } catch (RuntimeException e) { throw new IOException(e); }
         finally { codec.release(); }
     }
     private static short clip(float v) { return (short) Math.max(-32768, Math.min(32767, Math.round(v))); }
@@ -289,9 +325,9 @@ final class Sounds {
         List<Track> out = new ArrayList<>();
         for (int i = 0; list != null && i < list.length(); i++) {
             JSONObject o = list.optJSONObject(i); if (o == null) continue;
-            File f = new File(home, o.optString("src")); Pcm p = wait ? get(f) : peek(f);
-            if (p == null) { if (!wait) prepare(f, null); continue; }
-            Track t = new Track(); t.pcm = p; t.at = o.optDouble("at"); t.from = o.optDouble("from"); t.to = o.optDouble("to"); t.volume = (float) o.optDouble("volume", 1); t.fadeIn = o.optDouble("fade_in"); t.fadeOut = o.optDouble("fade_out");
+            File f = new File(home, o.optString("src")); String voice = o.optString("voice"); Pcm p = wait ? get(f, voice) : peek(f, voice);
+            if (p == null) { if (!wait) prepare(f, voice, null); continue; }
+            Track t = new Track(); t.pcm = p; t.talk = o.optString("kind").equals("voice"); t.duck = o.optBoolean("duck"); t.at = o.optDouble("at"); t.from = o.optDouble("from"); t.to = o.optDouble("to"); t.volume = (float) o.optDouble("volume", 1); t.fadeIn = o.optDouble("fade_in"); t.fadeOut = o.optDouble("fade_out");
             t.end = t.at + t.to - t.from;
             out.add(t);
         }

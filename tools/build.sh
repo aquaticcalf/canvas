@@ -32,6 +32,7 @@ case "${1:-apk}" in
 esac
 
 sdk="${ANDROID_HOME:?Set ANDROID_HOME}"
+tools/models.sh
 tools="$sdk/build-tools/36.0.0"
 platform="$sdk/platforms/android-36/android.jar"
 bin="$(echo "${ANDROID_NDK_HOME:?Set ANDROID_NDK_HOME}"/toolchains/llvm/prebuilt/*/bin)"
@@ -50,6 +51,10 @@ fi
 echo "04a4617a9c797cf49225595e45b5546081cb34c86ac817581141577d3b7dbfe2  $aar" | sha256sum -c - >/dev/null
 unzip -qo "$aar" classes.jar 'jni/arm64-v8a/*' -d "$out/ort"
 cp "$out"/ort/jni/arm64-v8a/*.so "$lib/"
+
+# The ears once for every phone and once with the faster sums of newer ones.
+ARCH=armv8-a tools/ears.sh aarch64 "$lib/libears.so"
+ARCH=armv8.2-a+dotprod+fp16 tools/ears.sh aarch64 "$lib/libears82.so"
 
 # Java and Blood don't need each other, so they build at the same time.
 (
@@ -71,7 +76,7 @@ read -r version code < <(python3 -c 'import json; p = json.load(open("app/plasma
 cp -R app/assets/. "$out/assets/"
 cp "$kit/standalone/android/ZXing-LICENSE.txt" android/licenses/* "$out/assets/"
 "$tools/aapt2" compile --dir android/res -o "$out/res.zip"
-"$tools/aapt2" link -I "$platform" --manifest android/AndroidManifest.xml --rename-manifest-package com.aquaticcalf.canvas --version-name "$version" --version-code "$code" \
+"$tools/aapt2" link -I "$platform" --manifest android/AndroidManifest.xml -0 .onnx -0 .bin --rename-manifest-package com.aquaticcalf.canvas --version-name "$version" --version-code "$code" \
   -A "$out/assets" -R "$out/res.zip" --auto-add-overlay -o "$out/unsigned.apk"
 wait "$shrink"
 (cd "$stage" && zip -qr "$out/unsigned.apk" classes*.dex lib)

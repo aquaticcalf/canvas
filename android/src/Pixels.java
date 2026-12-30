@@ -9,5 +9,6 @@ final class Pixels {
     static native boolean vote(float[] c, float[] next, boolean[] hole, int[] todo, int[] found, float[] trust, int w, int h, int from, int to);
     static native boolean frame(java.nio.ByteBuffer y, java.nio.ByteBuffer u, java.nio.ByteBuffer v, int[] px, int[] n, int from, int to);
     static native boolean planes(int[] px, java.nio.ByteBuffer y, java.nio.ByteBuffer u, java.nio.ByteBuffer v, int[] n, int from, int to);
+    static native boolean key(int[] px, float[] n, int from, int to);
     static void must(boolean done) { if (!done) throw new IllegalStateException("The pixels did not fit"); }
 }

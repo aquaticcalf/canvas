@@ -324,6 +324,7 @@ priv fn slid(key: str, body: str) -> Msg {
     match key {
         "thick" => .Thick(n)
         "sound" => .SoundNum(n)
+        "path_at" => .PathAt(n)
         "page_dim" => .PageNum("dim", n)
         "page_angle" => .PageNum("angle", n)
         _ => .Num(key.clone(), n)

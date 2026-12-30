@@ -146,7 +146,7 @@ priv fn toolbar(s: State, mut v: native.View<Msg>, look: Look) {
         } } }
         v.col("room", native.Style { flex: 1.0, height: DOCK }) { mut v => {
             glass(mut v, DOCK / 2.0, look)
-            v.col("clip", native.Style { height: DOCK, radius: DOCK / 2.0, overflow: .Hidden }) { mut v => v.strip("strip-$kind", native.Style { height: DOCK, padding_x: M, align: .Center }, BARE) { mut v => {
+            v.col("clip", native.Style { height: DOCK, radius: DOCK / 2.0, overflow: .Hidden }) { mut v => v.strip("strip-$kind", native.Style { height: DOCK, margin_x: S, padding_x: XS, align: .Center }, BARE) { mut v => {
             let l = s.layer()
             match kind {
                 "" => {

@@ -199,6 +199,27 @@ public class Screens {
         for (int x = bar.left; x < bar.right; x += 4) { int y = bar.top + 12, p = one.getPixel(x, y), q = two.getPixel(x, y); Color.colorToHSV(p, hsv); if (hsv[1] > .03f) hue++; if (Math.abs((p & 255) - (q & 255)) > 4) moved++; }
         Assert.assertTrue("Nothing shines through: " + hue, hue > 5); Assert.assertTrue("It stands still", moved > 5);
     }
+    /** Tools roll by inside of a pill. Nothing of them may show past its round ends, and they fade before they get there. */
+    void pills(String size) {
+        List<String> wrong = new ArrayList<>(); begin(); round(size + " page", wrong); add(photo("chelsea.png")); settle(400); round(size + " photo", wrong); tap("Position"); settle(600); round(size + " position", wrong); none(wrong);
+    }
+    void round(String where, List<String> wrong) {
+        List<ViewGroup> all = new ArrayList<>(); scrollers(root, all); int seen = 0;
+        for (ViewGroup v : all) {
+            View pill = (View) v.getParent(); if (!(v instanceof HorizontalScrollView) || !pill.getClipToOutline()) continue; seen++;
+            Rect at = box(pill); int r = at.height() / 2, most = v.getChildAt(0).getWidth() - v.getWidth(); Bitmap first = null;
+            for (int k = 0; k <= 6; k++) {
+                v.scrollTo(most * k / 6, 0); settle(200); Bitmap now = likeAPhone(root); if (first == null) { first = now; continue; } if (k == 3) save("pill-" + where.replace(' ', '-'), now);
+                int out = 0; for (int y = at.top; y < at.bottom; y++) for (int x = 0; x < r; x++) for (int px : new int[]{at.left + x, at.right - 1 - x}) {
+                    double dx = r - x, dy = y - at.exactCenterY(); if (Math.hypot(dx, dy) < r - 3) continue;
+                    if (Math.abs(Color.green(first.getPixel(px, y)) - Color.green(now.getPixel(px, y))) > 24) out++; }
+                if (out > 0) wrong.add(where + ": " + out + " spots outside of the pill");
+            }
+        }
+        if (seen == 0) wrong.add(where + ": no pill");
+    }
+    @Test public void bigPills() { pills("big"); }
+    @Test @Config(qualifiers = SMALL, fontScale = 1.3f) public void hugePills() { pills("huge"); }
     /** Out of sight, Android throws away what was recorded for the screen. The page must be drawn again, not left white. */
     @Test public void recents() {
         begin(); add(photo("chelsea.png")); settle(400);

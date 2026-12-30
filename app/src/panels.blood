@@ -478,7 +478,7 @@ priv fn layers(s: State, mut v: native.View<Msg>, look: Look) {
         v.scroll("none", native.Style { flex: 1.0 }) { mut v => nothing(mut v, "layers", "No layers yet", "Everything you add shows up here, front to back.", look) }
         return
     }
-    v.col("card", native.Style { flex: 1.0, margin_x: L, radius_top_left: R_GROUP, radius_top_right: R_GROUP, background: look.surface, overflow: .Hidden }) { mut v => v.list("layers", n, ROW, native.Style { flex: 1.0, padding_bottom: rest_of(v.env) }) { mut v, row => {
+    v.col("card", native.Style { flex: 1.0, margin_x: L, margin_bottom: -R_GROUP, padding_bottom: R_GROUP, radius: R_GROUP, background: look.surface, overflow: .Hidden }) { mut v => v.list("layers", n, ROW, native.Style { flex: 1.0, padding_bottom: rest_of(v.env) }) { mut v, row => {
         let l = s.doc.pages[s.page].layers[n - 1 - row].clone()
         let on = s.picked.contains(l.id)
         v.row("l${l.id}", native.Style { height: ROW, padding_left: M, gap: M, align: .Center, background: if on { look.tint } else { native.CLEAR }, press_background: look.well }) { mut v => {
@@ -634,7 +634,7 @@ priv fn position(s: State, l: Layer, mut v: native.View<Msg>, look: Look) {
         tool(mut v, "back", "send-to-back", "To back", false, look, .Order("back"))
     } }
     v.space("gap-order", native.Style { height: S })
-    v.col("align", native.Style { margin_x: L, radius: R_GROUP, background: look.surface, overflow: .Hidden }) { mut v => v.strip("align", native.Style { padding_x: S, height: TOOL, align: .Center }, BARE) { mut v => {
+    v.col("align", native.Style { margin_x: L, radius: R_GROUP, background: look.surface, overflow: .Hidden }) { mut v => v.strip("align", native.Style { margin_x: S, height: TOOL, align: .Center }, BARE) { mut v => {
         tool(mut v, "left", "align-start-vertical", "Left", false, look, .Align("left"))
         tool(mut v, "center", "align-center-vertical", "Center", false, look, .Align("center"))
         tool(mut v, "right", "align-end-vertical", "Right", false, look, .Align("right"))
@@ -667,7 +667,7 @@ priv fn opacity(l: Layer, mut v: native.View<Msg>, look: Look) {
 
 priv fn fonts(s: State, l: Layer, mut v: native.View<Msg>, look: Look) {
     let mine = s.brand.fonts.len()
-    v.col("card", native.Style { flex: 1.0, margin_x: L, radius_top_left: R_GROUP, radius_top_right: R_GROUP, background: look.surface, overflow: .Hidden }) { mut v => v.list("fonts", mine + FONTS.len(), ROW, native.Style { flex: 1.0, padding_bottom: rest_of(v.env) }) { mut v, i => {
+    v.col("card", native.Style { flex: 1.0, margin_x: L, margin_bottom: -R_GROUP, padding_bottom: R_GROUP, radius: R_GROUP, background: look.surface, overflow: .Hidden }) { mut v => v.list("fonts", mine + FONTS.len(), ROW, native.Style { flex: 1.0, padding_bottom: rest_of(v.env) }) { mut v, i => {
         let (key, label) = if i < mine { (s.brand.fonts[i].key.clone(), s.brand.fonts[i].name.clone()) } else { (FONTS[i - mine].0.clone(), FONTS[i - mine].1.clone()) }
         let on = l.font == key
         v.row(key, native.Style { height: ROW, padding_x: L, gap: S, align: .Center, press_background: look.well }) { mut v => {

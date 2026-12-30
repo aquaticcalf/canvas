@@ -572,7 +572,8 @@ pub fn sheet(mut v: native.View<Msg>, key: str, tall: f32, pull: native.Hand, ti
             if shut == .Done { seal(mut v, "done", "check", "Done", look.prime, look.on_prime, end.clone()) }
         } }
         // Its own layer, so that what scrolls keeps to the round corners and the shadow doesn't.
-        v.col("inside", native.Style { flex: 1.0, radius_bottom_left: R_SHEET, radius_bottom_right: R_SHEET, overflow: .Hidden }, body)
+        // Android only cuts along four equal corners, so the upper two reach up behind the head.
+        v.col("inside", native.Style { flex: 1.0, margin_top: -R_SHEET, padding_top: R_SHEET, radius: R_SHEET, overflow: .Hidden }, body)
     } }
 }
 

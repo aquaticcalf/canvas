@@ -90,6 +90,7 @@ final class Sounds {
     }
 
     private static void unpack(File f, File to) throws IOException {
+        if (f.getName().endsWith(".wav") && wave(f, to)) return;
         MediaExtractor in = new MediaExtractor(); MediaCodec codec = null;
         try (Samples out = new Samples(new BufferedOutputStream(new FileOutputStream(to), 1 << 16))) {
             in.setDataSource(f.getPath());
@@ -125,6 +126,32 @@ final class Sounds {
             }
         } catch (IllegalStateException | IllegalArgumentException e) { throw new IOException(e); }
         finally { if (codec != null) codec.release(); in.release(); }
+    }
+
+    /** Plain samples need no decoder. False for the kinds of WAV that do. */
+    private static boolean wave(File f, File to) throws IOException {
+        try (RandomAccessFile in = new RandomAccessFile(f, "r"); FileChannel c = in.getChannel()) {
+            ByteBuffer b = c.map(FileChannel.MapMode.READ_ONLY, 0, Math.min(Integer.MAX_VALUE, c.size())).order(ByteOrder.LITTLE_ENDIAN); if (b.limit() < 44 || b.getInt(0) != 0x46464952 || b.getInt(8) != 0x45564157) return false; int at = 12, many = 0, rate = 0;
+            while (at + 8 <= b.limit()) {
+                int id = b.getInt(at), n = b.getInt(at + 4); at += 8; if (id == 0x20746d66) { if (b.getShort(at) != 1 || b.getShort(at + 14) != 16) return false; many = b.getShort(at + 2); rate = b.getInt(at + 4); }
+                else if (id == 0x61746164) { if (many < 1 || rate < 4000) return false; if (n < 0 || at + n > b.limit()) n = b.limit() - at; b.position(at).limit(at + n - n % (2 * many)); try (Samples out = new Samples(new BufferedOutputStream(new FileOutputStream(to), 1 << 16))) { out.rate = rate; out.many = many; out.add(b); } return true; } if (n < 0) return false; at += n + (n & 1);
+            }
+            return false;
+        }
+    }
+    /** One channel as a WAV file. */
+    static void write(float[] x, int rate, File to) throws IOException {
+        ByteBuffer b = ByteBuffer.allocate(44 + 2 * x.length).order(ByteOrder.LITTLE_ENDIAN); b.putInt(0x46464952).putInt(36 + 2 * x.length).putInt(0x45564157).putInt(0x20746d66).putInt(16).putShort((short) 1).putShort((short) 1).putInt(rate).putInt(2 * rate).putShort((short) 2).putShort((short) 16).putInt(0x61746164).putInt(2 * x.length); for (float v : x) b.putShort(clip(v * 32767)); java.nio.file.Files.write(to.toPath(), b.array());
+    }
+    /** Raw samples, left and right, packed small. When the phone can't pack, they stay as big as they are. */
+    static File keep(File raw, File home, String name) throws IOException {
+        File to = new File(home, Magic.name(name, ".m4a")); Pcm p; try (FileChannel c = new RandomAccessFile(raw, "r").getChannel()) { p = new Pcm(c.map(FileChannel.MapMode.READ_ONLY, 0, raw.length() / 4 * 4).order(ByteOrder.LITTLE_ENDIAN).asShortBuffer()); }
+        try {
+            Track t = new Track(); t.pcm = p; t.to = t.end = p.seconds(); Packed s = pack(Collections.singletonList(t), 0, t.to, MediaFormat.MIMETYPE_AUDIO_AAC, 2, 160000); if (s.format == null || s.parts.isEmpty()) throw new IOException("nothing packed"); MediaMuxer m = new MediaMuxer(to.getPath(), MediaMuxer.OutputFormat.MUXER_OUTPUT_MPEG_4);
+            try { int k = m.addTrack(s.format); m.start(); MediaCodec.BufferInfo one = new MediaCodec.BufferInfo(); for (int i = 0; i < s.parts.size(); i++) { byte[] b = s.parts.get(i); one.set(0, b.length, s.times.get(i), MediaCodec.BUFFER_FLAG_KEY_FRAME); m.writeSampleData(k, ByteBuffer.wrap(b), one); } m.stop(); } finally { m.release(); } return to;
+        } catch (IOException | RuntimeException e) {
+            android.util.Log.w("Canvas", "Kept as it is", e); to.delete(); File wav = new File(home, Magic.name(name, ".wav")); int n = (int) raw.length(); ByteBuffer b = ByteBuffer.allocate(44).order(ByteOrder.LITTLE_ENDIAN); b.putInt(0x46464952).putInt(36 + n).putInt(0x45564157).putInt(0x20746d66).putInt(16).putShort((short) 1).putShort((short) 2).putInt(RATE).putInt(4 * RATE).putShort((short) 4).putShort((short) 16).putInt(0x61746164).putInt(n); try (OutputStream o = new BufferedOutputStream(new FileOutputStream(wav)); InputStream i = new FileInputStream(raw)) { o.write(b.array()); byte[] q = new byte[1 << 16]; for (int k; (k = i.read(q)) > 0; ) o.write(q, 0, k); } return wav;
+        }
     }
 
     /** Turns whatever a decoder gives into 48000 samples a second, left and right. */

@@ -234,6 +234,7 @@ fn smart_answer(mut s: State, ask: Ask, body: str, mut cmds: native.Cmds<Msg>) {
             if s.words.is_empty() { s.say("Couldn't hear any words") } else if ask.about == "words:${s.layer().id}" { s.panel = .Words }
         }
         "pin" | "loop" | "smooth" | "clones" | "middle" | "match" => scene_answer(mut s, ask, body, mut cmds)
+        "say" | "parts" | "hum" | "hits" => voice_answer(mut s, ask, body, mut cmds)
         "captions" => caption(mut s, ask.about, std.json.decode<Vec<Spoken>>(body) catch { _ => return }, mut cmds)
         "clean" => {
             let parts = ask.about.split(":")
@@ -321,6 +322,7 @@ fn smart_refused(mut s: State, ask: Ask, body: str) {
         "depth" => s.say("Couldn't see how deep this photo is")
         "behind" | "pack_from" => s.say(if body == "nothing" { "No clear subject found in this photo" } else { "Couldn't cut it out. Your photo hasn't changed" })
         "follow" => s.say("Couldn't follow it through the video")
+        "say" | "parts" | "hum" | "hits" => voice_refused(mut s, ask, body)
         "pin" | "loop" | "smooth" | "clones" | "middle" | "match" => scene_refused(mut s, ask, body)
         "cast" => s.say(if body == "sky" { "Couldn't find a sky in this photo" } else if body == "nothing" { "No clear subject found in this photo" } else { "That didn't work on this photo" })
         "film" => s.say(if body == "camera" { "Filming needs the camera. You can allow it in Android's settings" } else { "Couldn't open the camera" })

@@ -140,7 +140,7 @@ fn State.top_page(s: State) -> i64 {
 }
 
 /// What is heard after a moment moves along with the pages.
-priv fn State.shift(mut s: State, after: f64, by: f64) { for x in mut s.doc.sounds { if x.at >= after - 0.01 { x.at = std.num.max(0.0, x.at + by) } } }
+fn State.shift(mut s: State, after: f64, by: f64) { for x in mut s.doc.sounds { if x.at >= after - 0.01 { x.at = std.num.max(0.0, x.at + by) } } }
 
 fn State.begins(s: State, page: u64) -> f64 {
     let t = 0.0

@@ -555,6 +555,30 @@ public class Screens {
         until("home", () -> has("New Square post")); Bitmap b = Bitmap.createBitmap(900, 600, Bitmap.Config.ARGB_8888); Canvas c = new Canvas(b); c.drawColor(0xffffffff); android.graphics.Paint p = new android.graphics.Paint(1); p.setTextSize(54); p.setColor(0xff202020); c.drawText("Summer party", 60, 120, p); c.drawText("Call 555 0134 789", 60, 280, p); c.drawText("12 Garden Street", 60, 440, p);
         List<Eyes.Row> rows = Eyes.read(b); List<String> said = new ArrayList<>(); for (Eyes.Row r : rows) said.add(r.text + "=" + Eyes.secret(r.text)); System.out.println("READ " + said + " faces " + Eyes.faces(BitmapFactory.decodeFile(photo("chelsea.png").getPath())).size()); Assert.assertEquals(said.toString(), 3, rows.size()); Assert.assertFalse(Eyes.secret(rows.get(0).text)); Assert.assertTrue(Eyes.secret(rows.get(1).text)); Assert.assertTrue(Eyes.secret(rows.get(2).text));
     }
+    /** The voice says it, and the ears that write captions hear the same words. */
+    @Test public void speaks() throws Exception {
+        until("home", () -> has("New Square post")); shots.mkdirs(); String[] all = {"Hello there. The party starts at 7:30 on the 21st, and tickets cost $25.", "Bake sale this Saturday! Bring your friends and forty five cupcakes.", "Calf Canvas is a flimsy blorptastic wuzzle for photographers."}; int voice = 0;
+        for (String s : all) {
+            float[] x = Speech.say(s, voice, 1); File f = new File(shots, "say-" + voice + ".wav"); Sounds.write(x, Speech.RATE, f); Sounds.Pcm p = Sounds.get(f); Assert.assertNotNull(p); Assert.assertEquals(x.length / (float) Speech.RATE, p.seconds(), .05f); StringBuilder got = new StringBuilder(); for (Ears.Word w : Ears.words(p, 0, p.seconds(), q -> { }, () -> false)) got.append(w.text).append(' ');
+            System.out.println("SAID " + s + " | " + Speech.signs(s) + " | HEARD " + got); if (voice == 0) Assert.assertTrue(got.toString(), got.toString().toLowerCase().contains("party starts at")); if (voice == 1) Assert.assertTrue(got.toString(), got.toString().toLowerCase().contains("bring your friends")); voice++;
+        }
+    }
+    @Test public void unmixes() throws Exception {
+        until("home", () -> has("New Square post")); Sounds.Pcm p = Sounds.get(photo("mix.wav")), v = Sounds.get(photo("voiceonly.wav")); File[] to = new File[4]; for (int i = 0; i < 4; i++) to[i] = File.createTempFile("part", ".raw"); long t = System.nanoTime(); Parts.split(p, to); System.out.println("SPLIT took " + (System.nanoTime() - t) / 1000000 + " ms for " + p.seconds() + " s");
+        byte[] raw = Files.readAllBytes(to[3].toPath()); java.nio.ShortBuffer s = java.nio.ByteBuffer.wrap(raw).order(java.nio.ByteOrder.LITTLE_ENDIAN).asShortBuffer(); double good = 0, off = 0; Assert.assertEquals(p.frames, raw.length / 4, 4800); for (int i = 0; i < Math.min(v.frames, raw.length / 4) * 2; i++) { double a = v.of.get(i), b = s.get(i); good += a * a; off += (a - b) * (a - b); } double db = 10 * Math.log10(good / off); System.out.println("SPLIT voice " + db + " dB"); Assert.assertTrue("" + db, db > 10);
+    }
+    @Test public void hums() throws Exception {
+        until("home", () -> has("New Square post")); shots.mkdirs(); int[] tune = {48, 52, 55, 55, 60, 57, 53}; float[] x = new float[(int) (Speech.RATE * 3.6)]; double ph = 0; Random dice = new Random(3);
+        for (int i = 0; i < x.length; i++) { double t = i / (double) Speech.RATE; int k = (int) (t / .5); if (k >= tune.length) break; double in = t - k * .5, key = tune[k] + .3 + .15 * Math.sin(t * 30) - Math.max(0, .06 - in) * 14; ph += 440 * Math.pow(2, (key - 69) / 12) / Speech.RATE; double loud = Math.min(1, Math.min(in * 25, (.5 - in) * 16)) * .5 + .02; x[i] = (float) (loud * (Math.sin(2 * Math.PI * ph) + .5 * Math.sin(4 * Math.PI * ph) + .2 * Math.sin(6 * Math.PI * ph)) * .5 + dice.nextGaussian() * .004); }
+        File f = new File(shots, "hum.wav"); Sounds.write(x, Speech.RATE, f); Sounds.Pcm p = Sounds.get(f); List<Hum.Note> n = Hum.notes(p, 0, p.seconds()); StringBuilder s = new StringBuilder(); for (Hum.Note q : n) s.append(q.key).append('@').append(String.format("%.2f", q.from)).append(' '); System.out.println("HUM " + s); Assert.assertEquals(s.toString(), tune.length, n.size()); for (int i = 0; i < tune.length; i++) Assert.assertEquals(tune[i] - tune[0], n.get(i).key - n.get(0).key);
+        for (String how : new String[]{"piano", "guitar", "bells", "strings", "flute", "bass", "game"}) Sounds.write(Hum.play(n, p.seconds(), how), Sounds.RATE, new File(shots, "hum-" + how + ".wav"));
+    }
+    @Test public void voices() throws Exception { voices("voices"); }
+    @Test @Config(qualifiers = SMALL, fontScale = 1.3f) public void hugeVoices() throws Exception { voices("huge-voices"); }
+    void voices(String size) throws Exception {
+        List<String> wrong = new ArrayList<>(); File design = new File(home, "square-post/design.json"); begin(); tap("Text"); tap("Add a big title"); settle(300); if (has("Done")) tap("Done"); tap("Magic"); settle(300); tap("Read aloud"); tap("Choose a voice"); settle(600); slide(size + " speakers", wrong); shot(size + "-speakers"); tap("Luna"); tap("Read this"); until("the voice", () -> read(design).contains("\"voice\"")); settle(700); shot(size + "-read");
+        slide(size + " film", wrong); tap("Auto sounds"); settle(900); shot(size + "-auto"); org.json.JSONObject d = new org.json.JSONObject(read(design)); System.out.println("VOICES " + d.getJSONArray("sounds")); none(wrong);
+    }
     @Test public void sticks() throws Exception {
         begin(); add(photo("chelsea.png")); tap("Done with this layer"); tap("Text"); tap("Add a big title"); settle(300); if (has("Done")) tap("Done"); tap("Magic"); tap("Stick to it"); settle(3000); shot("sticks"); tap("Take it off"); tap("Shiny"); settle(800); shot("sticks-foil"); tap("Gold"); settle(800); shot("sticks-gold"); tap("Take it off"); tap("Turn in 3D"); settle(600); shot("sticks-turn"); tap("Spin"); settle(900); shot("sticks-spin");
     }

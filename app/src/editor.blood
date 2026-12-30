@@ -64,7 +64,7 @@ fn editor(s: State, mut v: native.View<Msg>, look: Look) {
     } else {
         panel(s, mut v, look.raised(), tall - S)
     }
-    for what in ["cutout", "export", "auto", "sticker", "use", "sound", "talk", "beats", "key", "captions", "clean", "sharpen", "depth", "behind", "pack_from", "follow", "filmed", "pin", "loop", "smooth", "clones", "middle", "match"] {
+    for what in ["cutout", "export", "auto", "sticker", "use", "sound", "talk", "beats", "key", "captions", "clean", "sharpen", "depth", "behind", "pack_from", "follow", "filmed", "pin", "loop", "smooth", "clones", "middle", "match", "say", "parts", "hum", "hits"] {
         if s.busy(what) {
             v.col("busy", native.Style { position: .Absolute, left: 0.0, right: 0.0, top: top + S, align: .Center }) { mut v => v.row("pill", native.Style { height: TARGET, padding_left: L, padding_right: if films(s, what) { 0.0 } else { L + XS }, gap: S, align: .Center }) { mut v => {
                 glass(mut v, TARGET / 2.0, look)
@@ -77,7 +77,7 @@ fn editor(s: State, mut v: native.View<Msg>, look: Look) {
     }
 }
 
-priv fn films(s: State, what: str) -> bool { what == "sticker" || what == "captions" || what == "sharpen" || what == "follow" || what == "pin" || what == "loop" || what == "smooth" || what == "clones" || what == "middle" || what == "export" && (s.format == "mp4" || s.format == "gif") }
+priv fn films(s: State, what: str) -> bool { what == "sticker" || what == "captions" || what == "sharpen" || what == "follow" || what == "pin" || what == "loop" || what == "smooth" || what == "clones" || what == "say" || what == "parts" || what == "middle" || what == "export" && (s.format == "mp4" || s.format == "gif") }
 
 priv fn doing(s: State, what: str) -> str {
     let part = if s.progress > 0.0 { " ${std.num.min((s.progress * 100.0).to_i64(), 99)}%" } else { "" }
@@ -99,6 +99,10 @@ priv fn doing(s: State, what: str) -> str {
         "smooth" => "Making new frames$part"
         "clones" => "Cutting out copies$part"
         "match" => "Matching the cut"
+        "say" => "Reading it aloud$part"
+        "parts" => "Taking the song apart$part"
+        "hum" => "Finding the notes"
+        "hits" => "Adding sounds"
         _ => if s.format == "mp4" { "Making the video$part" } else if s.format == "gif" { "Making the GIF$part" } else { "Saving the file" }
     }
 }

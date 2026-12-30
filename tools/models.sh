@@ -26,5 +26,12 @@ lines.onnx ee40e80071ba3a320d4efda75f3e22047a7d049e9bf7bcaaf9daea23fc21b935 monk
 letters.onnx 4e16deb22c4da6468bdca539b2cd3c8687825538b67109177c47d359ab994cd7 monkt/paddleocr-onnx/resolve/7b02d0a30a07ba2b92ad1ff5a8941ae2c633de65/languages/english/rec.onnx
 between.onnx 702802d0862ab78f2d72133c6bc3768e7e89b81756f7cd51d1055a2fe3d06577 t9749/rife-4.25-lite-onnx/resolve/8d1488a82e19fd2f2ca5b3ee1d1bfacd6787b9df/rife_v425lite.onnx
 parts.onnx 26027c926d6f7043875dd0c0d41bf0220857121680a9b4c1c3a09fe7f6b17113 Healthykid/scnet-small-onnx/resolve/8b5c0b04596657ea37474640c688c87b47ab1af7/scnet_small_T476_f16w.onnx
-voice.onnx 42fa8809db319cd7c4c83b3c501e2313bf90edf610235291cad605e4adcb242d KittenML/kitten-tts-nano-0.2/resolve/9c81564aa56c6fb79f83780e87099357b88d6617/kitten_tts_nano_v0_2.onnx
 LIST
+# The voice needs a small change to sound right in the app's runtime (python3 with onnx).
+if ! have voice.onnx 7bae3a7588677e2de86967e6ada29501214e341664a5fb881f7f723f89f9353c; then
+  raw="$(mktemp)"; trap 'rm -f "$raw"' EXIT
+  echo "Fetching voice.onnx"
+  curl -fsSL --retry 4 --retry-delay 2 "https://huggingface.co/KittenML/kitten-tts-nano-0.2/resolve/9c81564aa56c6fb79f83780e87099357b88d6617/kitten_tts_nano_v0_2.onnx" -o "$raw"
+  have "$raw" 42fa8809db319cd7c4c83b3c501e2313bf90edf610235291cad605e4adcb242d || { echo "voice.onnx is not the file it should be" >&2; exit 1; }
+  python3 ../../../tools/voice.py "$raw" voice.onnx
+fi

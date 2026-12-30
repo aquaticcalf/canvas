@@ -24,10 +24,15 @@ fn film(s: State, mut v: native.View<Msg>, look: Look) {
         if s.tab == "voices" { v.strip("voices", native.Style { padding_x: L, gap: S, height: SLIDER + S, align: .Center }, BARE) { mut v => {
             for (key, label) in VOICES { chip(mut v, "o-$key", label, x.voice == key, look, .SoundVoice(key.clone())) }
         } } }
+        else if s.tab == "tuned" { v.strip("tuned", native.Style { padding_x: L, gap: S, height: SLIDER + S, align: .Center }, BARE) { mut v => {
+            for (key, label) in TUNED { chip(mut v, "p-$key", label, false, look, .PlayOn(key.clone())) }
+        } } }
         else { room(mut v, look) { mut v => slide(mut v, "sound", x.name, x.volume, 0.0, 1.5, 1.0, 100.0, "%", look) } }
         v.strip("one", native.Style { padding_x: S, padding_top: S, height: TOOL + S }, BARE) { mut v => {
             tool(mut v, "cut", "split", "Split", false, look, .Cut("cut"))
             tool(mut v, "fade", "volume-2", "Fade in and out", x.fade_in > 0.0, look, .SoundFade)
+            if x.kind != "effect" { tool(mut v, "tuned", "keyboard-music", "Hum to tune", s.tab == "tuned", look, .Tab(if s.tab == "tuned" { "" } else { "tuned" })) }
+            if x.kind == "music" { tool(mut v, "unmix", "blend", "Split song", false, look, .Unmix) }
             if x.kind == "voice" { tool(mut v, "talk", "audio-lines", "Cut pauses", false, look, .Talk) }
             else {
                 tool(mut v, "beats", "drum", "Find the beat", !x.beats.is_empty(), look, .Beats)
@@ -65,6 +70,8 @@ fn film(s: State, mut v: native.View<Msg>, look: Look) {
         tool(mut v, "reel", "clapperboard", "Auto reel", false, look, .Reel)
         tool(mut v, "music", "music", "Music", false, look, .Show(.Music))
         tool(mut v, "voice", "mic", "Voice-over", false, look, .Voice)
+        tool(mut v, "speak", "speech", "Read aloud", false, look, .Show(.Speak))
+        tool(mut v, "hits", "sparkles", "Auto sounds", false, look, .AutoHits)
         tool(mut v, "camera", "video", "Film", false, look, .Film)
         tool(mut v, "clip", "upload", "Video", false, look, .Show(.Photos))
         if s.doc.beats() { tool(mut v, "beat", "drum", "To the beat", false, look, .ToBeat) }

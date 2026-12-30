@@ -8,7 +8,7 @@ pub enum Panel {
     None, Elements, Text, Photos, Draw, Page, Size, Pages, Layers, More
     Color, Adjust, Filters, Shape, Border, Shadow, Outline, Position, Opacity
     Font, Style, Effect, Write, Crop, Magic, Brush, Export, Rename
-    Wipe, Film, Music, Clip, Motion, Stickers, Key, Captions, Depth, Someone, Spells, Words
+    Wipe, Film, Music, Clip, Motion, Stickers, Key, Captions, Depth, Someone, Spells, Words, Speak
 }
 
 @derive(Eq, std.Json)
@@ -95,6 +95,8 @@ pub struct State {
     words: Vec<Spoken> = []
     gone: Vec<u64> = []
     reeling: bool = false
+    speaker: u64 = 0
+    haste: str = "1.0"
     pen: str = "pen"
     ink: i64 = 0xFF0B4DDB
     thick: f64 = 14.0
@@ -393,6 +395,12 @@ pub enum Msg {
     WordUms
     WordsGo
     Reel
+    Speaker(u64)
+    Haste(str)
+    Speak(str)
+    Unmix
+    PlayOn(str)
+    AutoHits
 }
 
 @derive(std.Json)
@@ -689,7 +697,7 @@ fn side(t: str) -> i64 {
 /// What comes back late from a model and belongs to one design.
 priv fn smart(method: str) -> bool {
     match method {
-        "captions" | "clean" | "sharpen" | "depth" | "behind" | "pack_from" | "tones" | "follow" | "tag" | "film" | "filmed" | "cast" | "pin" | "loop" | "smooth" | "clones" | "middle" | "match" => true
+        "captions" | "clean" | "sharpen" | "depth" | "behind" | "pack_from" | "tones" | "follow" | "tag" | "film" | "filmed" | "cast" | "pin" | "loop" | "smooth" | "clones" | "middle" | "match" | "say" | "parts" | "hum" | "hits" => true
         _ => false
     }
 }

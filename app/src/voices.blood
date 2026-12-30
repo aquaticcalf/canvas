@@ -1,0 +1,210 @@
+namespace app
+
+// What can be heard without a microphone: words read out loud, songs taken apart, tunes that were hummed, and sounds for what moves.
+
+/// The voices, in the order Speech.java keeps them.
+const SPEAKERS: [(str, str); 8] = [("Bella", "Warm"), ("Jasper", "Calm"), ("Luna", "Bright"), ("Bruno", "Deep"), ("Rosie", "Soft"), ("Hugo", "Clear"), ("Kiki", "Lively"), ("Leo", "Friendly")]
+const TUNED: [(str, str); 7] = [("piano", "Piano"), ("guitar", "Guitar"), ("bells", "Bells"), ("strings", "Strings"), ("flute", "Flute"), ("bass", "Bass"), ("game", "Old game")]
+
+fn speak(s: State, mut v: native.View<Msg>, look: Look) {
+    v.strip("who", native.Style { padding_x: L, gap: S, height: tile_height(v.env) }, BARE) { mut v => {
+        for i in 0..8 { let (name, how) = SPEAKERS[i]
+            tile(mut v, "v$i", name, s.speaker == i, look.surface, look, .Speaker(i)) { mut v => v.col("mid", native.Style { flex: 1.0, align: .Center, justify: .Center, gap: XS }) { mut v => {
+                icon(mut v, "icon", "speech", 24.0, if s.speaker == i { look.act } else { look.ink })
+                say(mut v, "how", how, .Tiny, look.soft)
+            } } }
+        }
+    } }
+    v.space("gap", native.Style { height: S })
+    v.strip("fast", native.Style { padding_x: L, gap: S, height: PICKS }, BARE) { mut v => {
+        for (key, label) in [("0.8", "Slow"), ("1.0", "Normal"), ("1.2", "Quick")] { chip(mut v, "f-$key", label, s.haste == key, look, .Haste(key.clone())) }
+    } }
+    v.row("go", native.Style { padding_x: L, gap: S }) { mut v => {
+        if s.kind() == "text" { button(mut v, "one", "speech", "Read this", .Main, look, .Speak("one")) }
+        else { button(mut v, "page", "file-image", "This page", .Quiet, look, .Speak("page")) }
+        button(mut v, "all", "files", "All pages", if s.kind() == "text" { .Quiet } else { .Main }, look, .Speak("all"))
+    } }
+}
+
+/// What a page says, from top to bottom.
+fn Page.read(p: Page) -> str {
+    let rows: Vec<(f64, str)> = []
+    for l in p.layers {
+        if l.kind != "text" || l.hidden || l.caption != "" || l.text.trim() == "" { continue }
+        let i: u64 = 0
+        while i < rows.len() && rows[i].0 <= l.y { i += 1 }
+        rows.insert(i, (l.y, l.text.trim().clone())) catch { _ => () }
+    }
+    let out = ""
+    for r in rows { out = if out == "" { r.1.clone() } else { "$out\n${r.1}" } }
+    out
+}
+
+/// Puts what was read into the timeline, and lets pages wait until it is said.
+priv fn spoken(mut s: State, about: str, got: Vec<Heard>, mut cmds: native.Cmds<Msg>) {
+    s.step_all()
+    let n: u64 = 0
+    for place in about.split(",") {
+        let part = place.split("+")
+        if n >= got.len() || part.len() != 2 { break }
+        let p = std.num.parse_u64(part[0]) catch { _ => continue }
+        let later = std.num.parse_f64(part[1]) catch { _ => 0.0 }
+        if p >= s.doc.pages.len() { continue }
+        let x = got[n].clone()
+        n += 1
+        let long = s.doc.pages[p].long()
+        let need = later + x.long + 0.4
+        if need > long {
+            s.shift(s.begins(p) + long, need - long)
+            s.doc.pages[p].seconds = need
+        }
+        let id = s.next_sound()
+        let name = if x.name.len() > 24 { "${x.name[0..x.name.floor_char_boundary(24)]}…" } else { x.name.clone() }
+        s.doc.sounds.push(Sound { id, kind: "voice", src: x.src.clone(), name: move name, at: s.begins(p) + later, to: x.long, long: x.long })
+    }
+    s.picked = []
+    s.panel = .Film
+    s.chose = ""
+    s.push_all(mut cmds)
+    cmds.haptic(.Success)
+    s.say("It's in your timeline. Press play to listen")
+}
+
+@derive(Eq, std.Json)
+struct Hit { at: f64 = 0.0, name: str = "" }
+
+/// Which sound suits what moves, and when.
+fn hits_of(d: Design) -> Vec<Hit> {
+    let out: Vec<Hit> = []
+    let start = 0.0
+    for i in 0..d.pages.len() {
+        let p = d.pages[i].clone()
+        if i > 0 && p.turn != "" && p.turn != "fade" { out.push(Hit { at: start, name: "whoosh" }) }
+        for l in p.layers {
+            if l.hidden || l.enter == "" || l.caption != "" { continue }
+            let name = match l.enter { "pop" | "zoom" => "pop", "drop" => "boing", "type" | "draw" => "click", "fade" => "ding", _ => "whoosh" }
+            let at = start + l.starts
+            // Two of the same at once only get loud.
+            let twin = false
+            for h in out { if h.name == name && h.at > at - 0.12 && h.at < at + 0.12 { twin = true } }
+            if !twin && out.len() < 60 { out.push(Hit { at, name }) }
+        }
+        start += p.long()
+    }
+    out
+}
+
+fn voice_answer(mut s: State, ask: Ask, body: str, mut cmds: native.Cmds<Msg>) {
+    match ask.method {
+        "say" => spoken(mut s, ask.about, std.json.decode<Vec<Heard>>(body) catch { _ => return }, mut cmds)
+        "hits" => {
+            let got = std.json.decode<Vec<Heard>>(body) catch { _ => return }
+            s.step_all()
+            let n: i64 = 0
+            for h in hits_of(s.doc) { for x in got { if x.name == h.name {
+                // Asking twice doesn't make it twice as loud.
+                let there = false
+                for y in s.doc.sounds { if y.kind == "effect" && y.name == h.name && y.at > h.at - 0.15 && y.at < h.at + 0.15 { there = true } }
+                if there { continue }
+                let id = s.next_sound()
+                s.doc.sounds.push(Sound { id, kind: "effect", src: x.src.clone(), name: x.name.clone(), at: h.at, to: x.long, long: x.long, volume: if h.name == "click" { 0.6 } else { 0.45 } })
+                n += 1
+            } } }
+            s.push_all(mut cmds)
+            cmds.haptic(.Success)
+            cmds.call("stage", "taste", "[0]")
+            s.say(if n == 0 { "Everything that moves has its sound already" } else if n == 1 { "Added one sound" } else { "Added $n sounds, right when things move" })
+        }
+        "parts" | "hum" => {
+            let id = std.num.parse_i64(ask.about) catch { _ => return }
+            let at: Option<u64> = .None
+            for i in 0..s.doc.sounds.len() { if s.doc.sounds[i].id == id { at = .Some(i) } }
+            let .Some(i) = at else { return }
+            let was = s.doc.sounds[i].clone()
+            s.step_all()
+            if ask.method == "hum" {
+                let x = std.json.decode<Heard>(body) catch { _ => return }
+                s.doc.sounds[i] = Sound { kind: "music", src: x.src.clone(), name: "Your tune", from: 0.0, to: x.long, long: x.long, voice: "", beats: [], ..was }
+                s.push_all(mut cmds)
+                cmds.haptic(.Success)
+                s.say("That's your tune. Undo brings your voice back")
+                return
+            }
+            let got = std.json.decode<Vec<Heard>>(body) catch { _ => return }
+            let _ = s.doc.sounds.remove(i) catch { _ => return }
+            for x in got {
+                let next = s.next_sound()
+                let name = match x.name { "vocals" => "Vocals", "drums" => "Drums", "bass" => "Bass", _ => "Everything else" }
+                s.doc.sounds.push(Sound { id: next, src: x.src.clone(), name, long: x.long, voice: "", ..was.clone() })
+            }
+            s.chose = ""
+            s.push_all(mut cmds)
+            cmds.haptic(.Success)
+            s.say("Four sounds now. Delete or mute what you don't want")
+        }
+        _ => ()
+    }
+}
+
+fn voice_refused(mut s: State, ask: Ask, body: str) {
+    match ask.method {
+        "say" => s.say("There are no words to read here")
+        "parts" => s.say(if body == "long" { "This song is too long. Up to 7 minutes work" } else if body == "silent" { "There's nothing to hear in it" } else { "Couldn't take this song apart" })
+        "hum" => s.say("Couldn't hear a tune. Hum or whistle one note at a time")
+        _ => s.say("Couldn't add the sounds")
+    }
+}
+
+fn voice_msg(mut s: State, move msg: Msg, mut cmds: native.Cmds<Msg>) {
+    match move msg {
+        .Speaker(i) => {
+            s.speaker = i
+            cmds.haptic(.Select)
+        }
+        .Haste(key) => { s.haste = move key }
+        .Speak(what) => {
+            if s.busy("say") { return }
+            let texts: Vec<str> = []
+            let places = ""
+            if what == "one" {
+                let l = s.layer()
+                texts.push(l.text.clone())
+                places = "${s.page}+${l.starts + 0.2}"
+            } else { for i in 0..s.doc.pages.len() {
+                if what == "page" && i != s.page { continue }
+                let t = s.doc.pages[i].read()
+                if t == "" { continue }
+                texts.push(t)
+                places = if places == "" { "$i+0.3" } else { "$places,$i+0.3" }
+            } }
+            if texts.is_empty() {
+                s.say("Add some text first")
+                return
+            }
+            s.progress = 0.0
+            s.ask("say", "[${std.json.encode(texts)},${s.speaker},${s.haste}]", places)
+        }
+        .Unmix => {
+            let .Some(i) = s.sound() else { return }
+            if s.busy("parts") { return }
+            s.progress = 0.0
+            s.ask("parts", "[${native.quoted(s.doc.sounds[i].src)}]", "${s.doc.sounds[i].id}")
+        }
+        .PlayOn(how) => {
+            let .Some(i) = s.sound() else { return }
+            let x = s.doc.sounds[i].clone()
+            if !s.busy("hum") { s.ask("hum", "[${native.quoted(x.src)},${x.from},${x.to},\"$how\"]", "${x.id}") }
+        }
+        .AutoHits => {
+            if s.busy("hits") { return }
+            let names: Vec<str> = []
+            for h in hits_of(s.doc) { if !names.contains(h.name) { names.push(h.name.clone()) } }
+            if names.is_empty() {
+                s.say("Nothing moves yet. Give something an animation first")
+                return
+            }
+            s.ask("hits", std.json.encode(names), "")
+        }
+        other => idea_msg(mut s, move other, mut cmds)
+    }
+}

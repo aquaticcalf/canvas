@@ -13,6 +13,7 @@ fn deeds(l: Layer) -> Vec<Trick> {
         out.push(Trick { key: "match", label: "Match cut", art: "scan-eye", tell: "The next page starts where this one ends", does: [("next", "Next page"), ("all", "All pages")] })
     }
     if l.clip == "video" { out.push(Trick { key: "words", label: "Edit by words", art: "text-cursor-input", tell: "Tap words away and the video goes with them", does: [("go", "Show the words")] }) }
+    if l.kind == "text" { out.push(Trick { key: "say", label: "Read aloud", art: "speech", tell: "A voice reads what it says", does: [("go", "Choose a voice")] }) }
     out
 }
 
@@ -69,6 +70,7 @@ fn scene_do(mut s: State, what: str, how: str, mut cmds: native.Cmds<Msg>) {
         "middle" => s.ask("middle", "[]", "${l.id}:$how")
         "loop" => s.ask("loop", "[]", "${l.id}")
         "pin" => s.ask("pin", "[]", "${l.id}")
+        "say" => { s.panel = .Speak }
         "words" => {
             s.words = []
             s.gone = []
@@ -379,6 +381,6 @@ fn scene_msg(mut s: State, move msg: Msg, mut cmds: native.Cmds<Msg>) {
             cut_pauses(mut s, "${l.id}", kept(s.words, s.gone, l.clip_from, l.clip_to), "gone", mut cmds)
         }
         .Reel => { if !s.busy("pick") { s.ask("pick", "[30,\"\",\"media\"]", "reel:0") } }
-        other => idea_msg(mut s, move other, mut cmds)
+        other => voice_msg(mut s, move other, mut cmds)
     }
 }

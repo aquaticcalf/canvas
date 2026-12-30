@@ -28,6 +28,7 @@ fn panel_height(s: State, env: native.Env) -> f32 {
         .Magic => hint(env) + S + PICKS + TARGET
         .Spells => spells_height(s, env)
         .Words => 360.0
+        .Speak => tile_height(env) + S + PICKS + TARGET
         .Pages => PAGE + S + TARGET
         .Draw => TOOL + S + TARGET
         .Brush => PICKS + SLIDER + EDGES
@@ -62,6 +63,7 @@ priv fn name_of(p: Panel) -> str {
         .Someone => "Follow someone"
         .Spells => "Magic"
         .Words => "Edit by words"
+        .Speak => "Read aloud"
         .Motion => "Animate"
         .Stickers => "WhatsApp stickers"
         .Draw => "Draw"
@@ -149,6 +151,7 @@ fn panel(s: State, mut v: native.View<Msg>, look: Look, tall: f32) {
                 .Someone => someone(s, l, mut v, look)
                 .Spells => spells(s, l, mut v, look)
                 .Words => words_of(s, mut v, look)
+                .Speak => speak(s, mut v, look)
                 .Motion => motion(s, l, mut v, look)
                 .Brush => brush(s, mut v, look)
                 .Export => export(s, mut v, look)

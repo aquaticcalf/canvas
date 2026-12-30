@@ -257,6 +257,23 @@ final class Store {
                 });
                 return true;
             }
+            case "parts": {
+                File home = Photos.folder; Film.stop = false; think(token, () -> {
+                    Sounds.Pcm p = Sounds.get(new File(home, a.getString(0))); if (p == null) throw new IOException("silent"); if (p.seconds() > 420) throw new IOException("long"); File[] raw = new File[4]; for (int i = 0; i < 4; i++) raw[i] = File.createTempFile("part", ".raw", c.getCacheDir());
+                    try { Parts.split(p, raw); JSONArray out = new JSONArray(); for (int i = 0; i < 4; i++) { File f = Sounds.keep(raw[i], home, "sound"); Sounds.prepare(f, null); out.put(new JSONObject().put("name", Parts.NAMES[i]).put("src", "assets/" + f.getName()).put("long", p.seconds())); } return out; } finally { for (File f : raw) f.delete(); Brain.letGo(); }
+                }); return true;
+            }
+            case "say": {
+                File home = Photos.folder; Film.stop = false; think(token, () -> {
+                    JSONArray out = new JSONArray(), all = a.getJSONArray(0); for (int i = 0; i < all.length(); i++) { float[] x = Speech.say(all.getString(i), a.getInt(1), (float) a.getDouble(2)); String to = Magic.name("sound", ".wav"); Sounds.write(x, Speech.RATE, new File(home, to)); Sounds.prepare(new File(home, to), null); out.put(new JSONObject().put("src", to).put("name", all.getString(i)).put("long", x.length / (double) Speech.RATE)); } return out;
+                }); return true;
+            }
+            case "hum": {
+                File home = Photos.folder; work(token, () -> {
+                    Sounds.Pcm p = Sounds.get(new File(home, a.getString(0))); if (p == null) throw new IOException("silent"); double from = a.getDouble(1), to = a.getDouble(2); float[] x = Hum.play(Hum.notes(p, from, to), to - from, a.getString(3)); String f = Magic.name("sound", ".wav"); Sounds.write(x, Sounds.RATE, new File(home, f)); Sounds.prepare(new File(home, f), null); return new JSONObject().put("src", f).put("long", x.length / (double) Sounds.RATE);
+                }); return true;
+            }
+            case "hits": { File home = Photos.folder; work(token, () -> { JSONArray out = new JSONArray(); for (int i = 0; i < a.length(); i++) { JSONObject o = Library.use(home, Library.sound(c, "tune:" + a.getString(i))); Sounds.prepare(new File(home, o.getString("src")), null); out.put(o.put("name", a.getString(i))); } return out; }); return true; }
             case "pin": {
                 Doc.Layer l = Stage.live == null ? null : Stage.live.one(), v = l == null ? null : Painter.film(Stage.live.doc, l); if (v == null) { engine.reply(token, false, 404, "none"); return true; }
                 File home = Photos.folder; double now = Player.live() ? Player.inside(Player.time()) : 0; Film.stop = false; double r = Math.toRadians(-v.rot); float dx = l.x - v.x, dy = l.y - v.y; float x = (float) (dx * Math.cos(r) - dy * Math.sin(r)) / v.w * (v.flipX ? -1 : 1) + .5f, y = (float) (dx * Math.sin(r) + dy * Math.cos(r)) / v.h * (v.flipY ? -1 : 1) + .5f, u = v.cropX + x * v.cropW, w = v.cropY + y * v.cropH;

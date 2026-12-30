@@ -33,7 +33,7 @@ photos="${PHOTOS:-tests/photos}"
 if [ ! -f "$out/in/cat.mp4" ]; then
   # A cat in a round window that goes over a cup of coffee, and someone who speaks clearly.
   ffmpeg -v error -y -loop 1 -t 4 -r 24 -i "$photos/coffee.png" -loop 1 -t 4 -r 24 -i "$photos/chelsea.png" -filter_complex "[0]scale=640:480,setsar=1[a];[1]scale=240:160,format=rgba,geq=r='r(X,Y)':g='g(X,Y)':b='b(X,Y)':a='if(lt(hypot((X-120)/90,(Y-80)/70),1),255,0)'[b];[a][b]overlay=x='60+80*t':y='160+60*sin(2*t)',format=yuv420p" -c:v libx264 -crf 16 "$out/in/cat.mp4"
-  cp .build/whisper/samples/jfk.wav "$out/in/said.wav"
+  cp tests/screens/said.wav "$out/in/said.wav"
 fi
 cp tests/device/film.json tests/device/looks.json "$out/in/"
 # The runtime of the models for this kind of phone. The app only brings the one for arm64.

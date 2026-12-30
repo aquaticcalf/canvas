@@ -9,8 +9,8 @@
 | `follow-*.onnx`, `follow.bin` | EdgeTAM by Chong Zhou and others at Meta | Apache 2.0, the same text |
 | `sharpen.onnx` | Real-ESRGAN (general x4v3) by Xintao Wang and others | BSD 3-Clause, `RealESRGAN-LICENSE.txt` |
 | `clean.onnx` | DeepFilterNet 3 by Hendrik Schröter and others | MIT, `DeepFilterNet-LICENSE.txt` |
-| `ears.bin` | Whisper (tiny, English) by OpenAI | MIT, `Whisper-LICENSE.txt` |
-| `libears.so`, `libears82.so` | whisper.cpp by the ggml authors | MIT, `Whisper-LICENSE.txt` |
+| `ears.bin`, `libears.so` | tinyasr by Telegram, learned from YODAS v3 by ESPnet (CC BY 3.0) | Apache 2.0, the same text as EfficientSAM |
+| `speaking.onnx` | Silero VAD by the Silero Team | MIT, `Silero-LICENSE.txt` |
 | `faces.onnx` | YuNet by Shiqi Yu, from OpenCV Zoo | MIT, `YuNet-LICENSE.txt` |
 | `lines.onnx`, `letters.onnx`, `letters.txt` | PaddleOCR by the PaddlePaddle authors | Apache 2.0, the same text as EfficientSAM |
 | `between.onnx` | RIFE by hzwer | MIT, `RIFE-LICENSE.txt` |

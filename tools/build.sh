@@ -52,9 +52,8 @@ echo "04a4617a9c797cf49225595e45b5546081cb34c86ac817581141577d3b7dbfe2  $aar" | 
 unzip -qo "$aar" classes.jar 'jni/arm64-v8a/*' -d "$out/ort"
 cp "$out"/ort/jni/arm64-v8a/*.so "$lib/"
 
-# The ears once for every phone and once with the faster sums of newer ones.
-ARCH=armv8-a tools/ears.sh aarch64 "$lib/libears.so"
-ARCH=armv8.2-a+dotprod+fp16 tools/ears.sh aarch64 "$lib/libears82.so"
+# The ears find out for themselves which sums a phone is good at.
+tools/ears.sh aarch64 "$lib/libears.so"; rm -f "$lib/libears82.so"
 
 # Java and Blood don't need each other, so they build at the same time.
 (

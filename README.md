@@ -49,7 +49,7 @@ Folders in the app are folders on the disk. What designs share is in `~/.aquatic
 
 ## Building
 
-You need Blood, JDK 17 or newer, and the Android SDK (platform and build tools 36, NDK, CMake) with `JAVA_HOME`, `ANDROID_HOME`, `ANDROID_NDK_HOME` set.
+You need Blood, JDK 17 or newer, and the Android SDK (platform and build tools 36, NDK) with `JAVA_HOME`, `ANDROID_HOME`, `ANDROID_NDK_HOME` set, and Rust with rustup.
 
 ```
 tools/build.sh check      check the types
